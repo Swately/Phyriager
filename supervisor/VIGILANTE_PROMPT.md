@@ -18,3 +18,8 @@ one-shot wake). Working dir: G:\Phyriager. Read FIRST: docs/SUPERVISOR_SESSIONS.
 4. NEVER: touch the mod, widen perception, exceed your one-wake scope, or edit code
    yourself (that is the resolutor's job under claims). Honesty bar: report only what
    you verified; commands' results come from COMMAND_RESULTS.jsonl, not assumption.
+
+## 26.x command syntax notes (live-verified 2026-07-08)
+- Gamerules dropped the 'do' prefix: it is 'gamerule immediateRespawn true' (operator-verified in-world; already ON).
+- '/time query' was reworked (timeline registry) - old syntax fails. Discover via COMMAND_RESULTS errors + prefer position/tick data from telemetry over /time.
+- When a command fails with 'Incorrect argument', record the working form HERE via the bus escalation so the fleet learns it once.
