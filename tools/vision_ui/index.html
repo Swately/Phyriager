@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phyriager — Vision UI</title>
+<!--
+  tools/vision_ui/index.html — S2 of VISION_UI_MASTER_PLAN.md / VISION_UI_IMPLEMENTATION_STRATEGIES.md
+  (Phyriager standalone fork; NOT phyriad). Single self-contained file: no build step, no CDN,
+  no external requests — everything inline. Served by tools/vision_ui/bridge.py (GET / -> this
+  file; GET /events -> SSE; GET /frame.png -> latest frame.v1). Also openable directly (file:// or
+  any static server) with ?demo=1 for a self-contained synthetic walkthrough (see "DEMO MODE" below).
+
+  PINNED SSE contract (VISION_UI_IMPLEMENTATION_STRATEGIES.md — read verbatim, do not invent
+  fields):
+    event: perception (10 Hz) data: {t, pos:{x,y,z}, yaw, pitch, eye_y, health, food, air, armor,
+      xp, light, time_of_day, is_day, weather, biome, dim, held:{cat,dur}, caps,
+      entities:[{x,y,z,cat,flags}...] (ABSOLUTE), rays:[{hx,hy,hz,dist,cat,block_id}...55]
+      (ABSOLUTE; dist==96 => open ray), interact:[{x,y,z,kind,state}...] (ABSOLUTE),
+      sounds:[{dx,dz,text}...] (relative bearing), inv:[{item_id,count}...], gear:[{item_id,
+      dur_pct,slot}...]}
+    event: telemetry (as they arrive) data: the raw pinned JSONL event objects, i.e.
+      {t,w,k,d} with k in {pos,plan,prim_s,prim_e,stuck,llm,death,adv,...} (schema pinned in
+      tools/supervisor_daemon.py's header comment; verified first-hand against a real sample at
+      telemetry/events_20260708_073028.jsonl before writing this file).
+    event: mind (1 Hz) data: phyriager_mind.json passthrough (verified first-hand against
+      tools/mindview/phyriager_mind.json — {tick,say,goal:{name,source,digest},plan,arbiter:
+      {driver,survival,threat,urgency,action_value},vitals,perception,command,obtain:{primitive,
+      method,target_item,target_y,current_y},maintenance:[...],inv:[...]}).
+    event: digest (1 Hz) data: supervisor/DIGEST.json passthrough (verified first-hand against
+      tools/supervisor_daemon.py's SupervisorState.digest() — {run,updated_wall_ms,last_tick,pos,
+      recent_events,llm_calls:{count,last:[{tier,ms,out}]},deaths,advancements:[ids],stuck:
+      {current_level,current_reason,since_tick},counters}).
+    event: status (1 Hz) data: {shm:bool, telemetry:bool, mind:bool, digest:bool, abi:int}.
+
+  Contract ambiguities hit + how they were resolved (documented, not invented — see the final
+  report for the full list):
+    - The `plan` telemetry event carries no world coordinate for its target (only
+      {goal,prim,item,method,need,have,digest} — all ids/text). "highlighted ring + the digest
+      text" is therefore rendered as a screen-anchored HUD pill (a pulsing ring + the digest
+      string) near the top of the canvas, NOT as a 3-D world marker — there is nothing pinned to
+      project. See #planTargetHud.
+    - "lessons block if present in the prompt digest": DIGEST.json's llm_calls.last[] carries only
+      {tier,ms,out} (no prompt text — see supervisor_daemon.py L169-173). The FULL prompt text
+      (the "in" field) is only available on the raw `telemetry` "llm" events. So: the LLM panel's
+      "last calls + latency" list is sourced from digest.llm_calls (pinned, exactly as named); the
+      "lessons block" is sourced by scanning incoming telemetry "llm" events' d.in text for a
+      case-insensitive "lessons" marker and showing it IF PRESENT (never inventing the field —
+      reading text that's already inside a pinned field).
+    - Entity/interactable world dimensions aren't in the contract (only a point position). Entity
+      boxes use a coarse fixed approximate height per bucket (ITEM small, else ~1.8 blocks
+      humanoid-ish) — an honest visual aid, not ground truth (mirrors MASTER_PLAN §2's "approximate
+      by design" wall).
+    - docs/ADVANCEMENTS_DAG.md counts 126 total advancements; VISION_UI's own planning docs (and
+      this task) pin "done/125" verbatim for the progress panel. Followed the PINNED figure (125)
+      as written — flagged, not silently reconciled.
+
+  Made with my soul - Swately <3 (full footer comment repeated verbatim at EOF per protocol)
+-->
+<style>
+  :root{
+    --bg:#0e1116; --panel:#171c24; --edge:#2a313c; --txt:#d6dde6; --dim:#8b97a7;
+    --ok:#3fb950; --warn:#d29922; --bad:#f85149; --act:#58a6ff; --smelt:#bc8cff;
+    --hostile:#f85149; --passive:#3fb950; --other:#8b97a7; --gold:#d4af37;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);
+    font:13px/1.45 ui-monospace,Consolas,"SFMono-Regular",monospace;}
+  #app{display:grid;grid-template-rows:auto 1fr 220px;height:100vh;min-height:0;}
+
+  /* ── header ─────────────────────────────────────────────────────────────── */
+  header{display:flex;align-items:center;gap:18px;padding:8px 14px;background:#11161d;
+    border-bottom:1px solid var(--edge);flex-wrap:wrap;}
+  header b.title{color:var(--act);font-size:15px;white-space:nowrap;}
+  header .grp{display:flex;align-items:center;gap:6px;white-space:nowrap;}
+  button{background:#1c232e;color:var(--txt);border:1px solid var(--edge);border-radius:6px;
+    padding:5px 10px;font:inherit;cursor:pointer;}
+  button:hover{border-color:var(--act);}
+  button.primary{background:#0d2b4d;border-color:var(--act);color:var(--act);}
+  button.small{padding:3px 7px;font-size:11px;}
+  input[type=range]{width:120px;accent-color:var(--act);}
+  #fovVal{color:var(--act);min-width:32px;display:inline-block;text-align:right;}
+  #connStatus{padding:2px 8px;border-radius:10px;font-size:11px;border:1px solid var(--edge);}
+  #connStatus.live{color:var(--ok);border-color:var(--ok);}
+  #connStatus.bad{color:var(--bad);border-color:var(--bad);}
+  #connStatus.demo{color:var(--smelt);border-color:var(--smelt);}
+  #abiBadge{color:var(--dim);font-size:11px;}
+  .spacer{flex:1;}
+
+  /* ── main grid: canvas left ~70%, dock right ~30% ─────────────────────── */
+  #main{display:grid;grid-template-columns:70% 30%;min-height:0;}
+  #canvasArea{position:relative;background:#000;display:flex;align-items:center;
+    justify-content:center;overflow:hidden;min-width:0;min-height:0;}
+  #canvasWrap{position:relative;background:#05070a;box-shadow:0 0 0 1px #000;}
+  #gameVideo,#overlay{position:absolute;inset:0;width:100%;height:100%;}
+  #gameVideo{background:#000;object-fit:fill;}
+  #overlay{pointer-events:none;}
+  #noSignal{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:var(--dim);font-size:13px;text-align:center;padding:20px;pointer-events:none;}
+  #planTargetHud{position:absolute;top:10px;left:50%;transform:translateX(-50%);
+    display:none;align-items:center;gap:8px;background:rgba(13,17,23,.82);
+    border:1px solid var(--act);border-radius:20px;padding:5px 14px 5px 10px;
+    max-width:80%;pointer-events:none;}
+  #planTargetHud .ring{width:12px;height:12px;border-radius:50%;border:2px solid var(--act);
+    box-shadow:0 0 8px var(--act);animation:pulse 1.4s ease-in-out infinite;flex:0 0 auto;}
+  #planTargetHud .txt{color:var(--act);font-size:12px;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;}
+  @keyframes pulse{0%,100%{opacity:.5;transform:scale(.85);}50%{opacity:1;transform:scale(1.15);}}
+
+  /* ── dock (right) ───────────────────────────────────────────────────────── */
+  #dock{overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:10px;
+    border-left:1px solid var(--edge);background:var(--bg);}
+  .panel{background:var(--panel);border:1px solid var(--edge);border-radius:8px;
+    padding:9px 11px;position:relative;transition:opacity .25s;}
+  .panel h3{margin:0 0 7px;font-size:11px;letter-spacing:.07em;text-transform:uppercase;
+    color:var(--dim);display:flex;align-items:center;justify-content:space-between;}
+  .panel.dead,#bottomDock.dead{opacity:.4;filter:grayscale(.6);}
+  .deadLabel{color:var(--bad);font-size:10px;font-weight:normal;text-transform:none;
+    letter-spacing:0;}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;}
+  .kv span:nth-child(odd){color:var(--dim);}
+  .say{color:var(--warn);font-style:italic;font-size:11px;margin-bottom:6px;}
+  .pill{display:inline-block;border-radius:9px;padding:1px 7px;font-size:11px;}
+  .pill.ok{background:#13361f;color:var(--ok);}
+  .pill.warn{background:#3a2d0c;color:var(--warn);}
+  .pill.bad{background:#3a1413;color:var(--bad);}
+  .pill.act{background:#0d2b4d;color:var(--act);}
+  .pill.dim{background:#1c232e;color:var(--dim);}
+  .chain{display:flex;flex-direction:column;gap:4px;margin:6px 0;max-height:120px;
+    overflow-y:auto;}
+  .chain .node{border-left:2px solid var(--edge);padding:2px 0 2px 8px;font-size:11px;
+    color:var(--dim);}
+  .chain .node.cur{border-left-color:var(--act);color:var(--txt);}
+  .chain .node b{color:var(--act);}
+  .banner{margin-top:6px;padding:5px 8px;border-radius:5px;font-size:11px;display:none;}
+  .banner.lvl1{display:block;background:#3a2d0c;color:var(--warn);}
+  .banner.lvl2{display:block;background:#3a1f0c;color:#f0883e;}
+  .banner.lvl3{display:block;background:#3a1413;color:var(--bad);}
+  .vitalsGrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:12px;}
+  .capsRow{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;}
+  .cap{font-size:10px;padding:1px 6px;border-radius:8px;background:#1c232e;color:var(--dim);}
+  .cap.on{background:#13361f;color:var(--ok);}
+  .llmRow{border-top:1px solid var(--edge);padding:4px 0;font-size:11px;}
+  .llmRow:first-child{border-top:none;}
+  .lessons{margin-top:6px;padding:6px 8px;background:#1a2440;border:1px solid var(--act);
+    border-radius:5px;font-size:11px;color:var(--txt);white-space:pre-wrap;max-height:90px;
+    overflow-y:auto;}
+  .progWrap{background:#0d1117;border-radius:5px;height:10px;overflow:hidden;margin:6px 0;}
+  .progBar{height:100%;background:var(--gold);width:0%;transition:width .3s;}
+  .frameImgWrap{display:flex;align-items:center;justify-content:center;background:#000;
+    border-radius:4px;overflow:hidden;min-height:80px;}
+  .frameImgWrap img{width:100%;display:block;image-rendering:pixelated;}
+
+  /* ── bottom dock: telemetry feed ────────────────────────────────────────── */
+  #bottomDock{border-top:1px solid var(--edge);background:var(--panel);overflow-y:auto;
+    padding:6px 10px;}
+  #bottomDock h3{margin:2px 0 6px;font-size:11px;letter-spacing:.07em;text-transform:uppercase;
+    color:var(--dim);display:flex;align-items:center;gap:10px;}
+  #feed{display:flex;flex-direction:column-reverse;gap:1px;font-size:11px;}
+  .feedRow{display:grid;grid-template-columns:56px 64px 1fr;gap:8px;padding:1px 4px;
+    border-radius:3px;}
+  .feedRow:hover{background:#1c232e;}
+  .feedRow .t{color:var(--dim);}
+  .feedRow .k{font-weight:bold;}
+  .feedRow .d{color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <b class="title">Phyriager — Vision UI</b>
+    <div class="grp">
+      <button id="btnCapture" class="primary">Capture game window</button>
+    </div>
+    <div class="grp">
+      <span style="color:var(--dim)">FOV</span>
+      <input id="fovSlider" type="range" min="30" max="140" value="70">
+      <span id="fovVal">70°</span>
+      <button id="btnFov70" class="small">70 (default)</button>
+      <button id="btnFovQuake" class="small">Quake Pro 110</button>
+    </div>
+    <div class="spacer"></div>
+    <span id="abiBadge"></span>
+    <span id="connStatus">connecting…</span>
+  </header>
+
+  <div id="main">
+    <div id="canvasArea">
+      <div id="canvasWrap">
+        <video id="gameVideo" muted playsinline autoplay></video>
+        <canvas id="overlay"></canvas>
+        <div id="planTargetHud"><span class="ring"></span><span class="txt"></span></div>
+        <div id="noSignal">No capture yet — click "Capture game window" and pick the Minecraft
+          window.<br>Overlays render as soon as perception data arrives, even without a picked
+          window.</div>
+      </div>
+    </div>
+
+    <div id="dock">
+      <div class="panel" data-source="mind|telemetry" id="panelDecision">
+        <h3>Decision tree <span class="deadLabel" id="deadDecision"></span></h3>
+        <div class="say" id="mindSay" style="display:none"></div>
+        <div class="kv" id="goalKv"></div>
+        <div class="chain" id="planChain"></div>
+        <div class="kv" id="primKv"></div>
+        <div class="banner" id="stuckBanner"></div>
+      </div>
+
+      <div class="panel" data-source="shm" id="panelVitals">
+        <h3>Vitals <span class="deadLabel" id="deadVitals"></span></h3>
+        <div class="vitalsGrid" id="vitalsGrid"></div>
+        <div class="capsRow" id="capsRow"></div>
+      </div>
+
+      <div class="panel" data-source="digest" id="panelLlm">
+        <h3>LLM calls <span class="deadLabel" id="deadLlm"></span></h3>
+        <div id="llmList"></div>
+        <div class="lessons" id="lessonsBlock" style="display:none"></div>
+      </div>
+
+      <div class="panel" data-source="digest" id="panelProgress">
+        <h3>Advancements <span class="deadLabel" id="deadProgress"></span></h3>
+        <div id="progText" style="font-size:12px"></div>
+        <div class="progWrap"><div class="progBar" id="progBar"></div></div>
+      </div>
+
+      <div class="panel" data-source="frame" id="panelFrame">
+        <h3>VLM view (384×216) <span class="deadLabel" id="deadFrame"></span></h3>
+        <div class="frameImgWrap"><img id="frameImg" alt="frame.v1"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="bottomDock">
+    <h3>Live telemetry <span class="deadLabel" id="deadFeed"></span>
+      <span style="color:var(--dim);font-weight:normal;text-transform:none">(last 50)</span></h3>
+    <div id="feed"></div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+/* ============================================================================================
+ * Phyriager Vision UI — frontend logic.
+ * Sections: 0 utils  1 constants/lookup tables  2 state  3 projection math  4 overlay drawing
+ * 5 canvas layout/capture  6 SSE wiring + reconnect  7 event handlers -> panel renderers
+ * 8 panel renderers  9 telemetry feed  10 demo mode  11 boot
+ * ==========================================================================================*/
+
+// ── 0. utils — defensive readers so ANY missing/malformed field degrades gracefully instead of
+// throwing (a thrown error inside an SSE handler must never kill the stream). ───────────────
+function num(v, fb){ return (typeof v === "number" && isFinite(v)) ? v : fb; }
+function str(v, fb){ return (typeof v === "string") ? v : (fb === undefined ? "" : fb); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function obj(v){ return (v && typeof v === "object" && !Array.isArray(v)) ? v : {}; }
+function clamp(x, lo, hi){ return Math.min(hi, Math.max(lo, x)); }
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function safe(fn, label){
+  try { fn(); } catch (e) { console.warn("[vision_ui] handler failed:", label, e); }
+}
+
+// ── 1. constants / lookup tables (mirrors brain/include/voyager/ShmChannels.hpp — the mod's
+// category enums; block/ent/interact numeric ids are the SINGLE SOURCE there, D-16). ─────────
+const ENT_NAME = {0:"unknown",1:"passive",2:"hostile",3:"creeper",4:"player",5:"item",6:"water"};
+function entBucket(cat){
+  if (cat === 2 || cat === 3) return "hostile";
+  if (cat === 1) return "passive";
+  return "other";
+}
+const BUCKET_COLOR = { hostile:"#f85149", passive:"#3fb950", other:"#8b97a7" };
+// coarse approximate box height per bucket (world blocks) — HONEST: the pinned contract gives
+// only a point per entity, no real bounding box; this is a visual aid, not ground truth.
+function entHeight(cat){ return cat === 5 ? 0.35 : (cat === 6 ? 0.6 : 1.8); }
+
+const BLOCK_NAME  = {0:"air",1:"solid",2:"log",3:"leaves",4:"water",5:"lava",6:"ore",7:"sand",8:"plant",9:"other",10:"stone"};
+const BLOCK_COLOR = {0:"#3a4048",1:"#a89f91",2:"#8b5a2b",3:"#4caf50",4:"#3b82c4",5:"#ff5722",6:"#d4af37",7:"#d2b48c",8:"#8bc34a",9:"#8b97a7",10:"#707880"};
+const VIS_DISCERN_DIST = 24.0;
+const VIS_RAY_MAX = 96.0;
+
+const INTERACT_NAME = {0:"none",1:"soil",2:"crop",3:"chest",4:"furnace",5:"table",6:"anvil",7:"enchant",8:"bed"};
+
+const ITEM_CAT_NAME = {1:"wood",2:"stone",3:"tool",9:"other"};
+
+const CAPS_BITS = [
+  {bit:1<<0, name:"pickaxe"}, {bit:1<<1, name:"axe"}, {bit:1<<2, name:"sword"},
+  {bit:1<<3, name:"shovel"}, {bit:1<<4, name:"food"}, {bit:1<<5, name:"logs"},
+  {bit:1<<6, name:"planks"}, {bit:1<<7, name:"table"}, {bit:1<<8, name:"furnace"},
+  {bit:1<<9, name:"bed"},
+];
+
+const WEATHER_NAME = {0:"clear",1:"rain",2:"thunder"};
+const DIM_NAME = {0:"overworld",1:"nether",2:"end"};
+
+const KIND_COLOR = {
+  pos:"#5b6472", plan:"#58a6ff", prim_s:"#79c0ff", llm:"#bc8cff",
+  death:"#f85149", adv:"#d4af37", milestone:"#d4af37", run_started:"#3fb950",
+};
+function kindColor(k, d){
+  if (k === "prim_e") return d && d.ok ? "#3fb950" : "#f85149";
+  if (k === "stuck") { const lvl = num(d && d.level, 0); return lvl >= 2 ? "#f85149" : (lvl === 1 ? "#d29922" : "#3fb950"); }
+  return KIND_COLOR[k] || "#8b97a7";
+}
+
+const ADV_TOTAL = 125; // PINNED (VISION_UI docs, verbatim) — note: docs/ADVANCEMENTS_DAG.md
+                        // independently counts 126 total MC advancements; followed the pinned
+                        // figure as written rather than silently reconciling the discrepancy.
+
+// ── 2. state ──────────────────────────────────────────────────────────────────────────────
+const state = {
+  demo: false,
+  connLabel: "connecting…",
+  status: { shm: null, telemetry: null, mind: null, digest: null, abi: null },
+  perception: null,      // latest perception event payload
+  mind: null,            // latest mind event payload
+  digest: null,          // latest digest event payload
+  planChain: [],         // [{goal,prim,item,method,need,have,digest}] de-duped by digest text
+  stuck: null,            // latest {level,reason,urg,t}
+  lessons: null,          // {text, t} scanned from a telemetry "llm" event's d.in
+  feed: [],               // last 50 raw telemetry envelopes {t,k,d}
+  fovDeg: 70,
+  frameOk: null,          // tri-state: null=unknown, true/false = last /frame.png fetch outcome
+};
+
+function sourceAlive(name){
+  // Alive unless the bridge has explicitly reported it down. Before the first `status` event
+  // arrives we have no information either way — default optimistic (don't flash every panel
+  // dead on load) rather than defaulting to dead.
+  const v = state.status[name];
+  return v !== false;
+}
+function applyDeadState(panelEl, labelEl, alive, sourceName){
+  if (!panelEl) return;
+  panelEl.classList.toggle("dead", !alive);
+  if (labelEl) labelEl.textContent = alive ? "" : ("sin fuente: " + sourceName);
+}
+
+// ── 3. projection math (world -> camera -> screen). Camera basis derived from yaw/pitch using
+// the SAME direction convention as the mod's castVisionRay caller (verified first-hand,
+// mod/src/main/java/swately/dev/phyriager/Voyager.java L945): dir = (-sin(yaw)*cos(pitch),
+// -sin(pitch), cos(yaw)*cos(pitch)), yaw/pitch in degrees. Vertical-FOV perspective (S2 spec):
+// the FOV slider sets the VERTICAL half-angle; horizontal half-angle = vertical * aspect. ───
+function buildCameraBasis(yawDeg, pitchDeg){
+  const yaw = yawDeg * Math.PI / 180, pitch = pitchDeg * Math.PI / 180;
+  const cp = Math.cos(pitch);
+  const fwd = { x: -Math.sin(yaw) * cp, y: -Math.sin(pitch), z: Math.cos(yaw) * cp };
+  // right = normalize(cross(fwd, worldUp=(0,1,0))) = normalize((-fwd.z, 0, fwd.x))
+  let rx = -fwd.z, ry = 0, rz = fwd.x;
+  let rlen = Math.hypot(rx, ry, rz);
+  if (rlen < 1e-5) { rx = Math.cos(yaw); ry = 0; rz = Math.sin(yaw); rlen = 1; } // gimbal guard
+  const right = { x: rx / rlen, y: ry / rlen, z: rz / rlen };
+  // up = cross(right, fwd)
+  const up = {
+    x: right.y * fwd.z - right.z * fwd.y,
+    y: right.z * fwd.x - right.x * fwd.z,
+    z: right.x * fwd.y - right.y * fwd.x,
+  };
+  return { fwd, right, up };
+}
+
+function makeProjector(cam, viewW, viewH){
+  const basis = buildCameraBasis(cam.yawDeg, cam.pitchDeg);
+  const tanV = Math.tan((cam.fovDeg * Math.PI / 180) / 2);
+  const tanH = tanV * cam.aspect;
+  return function project(wx, wy, wz){
+    const dx = wx - cam.pos.x, dy = wy - cam.pos.y, dz = wz - cam.pos.z;
+    const cz = dx * basis.fwd.x + dy * basis.fwd.y + dz * basis.fwd.z;
+    if (cz <= 0.05) return null; // cull behind-camera
+    const cx = dx * basis.right.x + dy * basis.right.y + dz * basis.right.z;
+    const cy = dx * basis.up.x + dy * basis.up.y + dz * basis.up.z;
+    const ndcX = cx / (cz * tanH);
+    const ndcY = cy / (cz * tanV);
+    return {
+      x: (ndcX + 1) / 2 * viewW,
+      y: (1 - ndcY) / 2 * viewH,
+      depth: cz,
+      onscreen: ndcX >= -1.2 && ndcX <= 1.2 && ndcY >= -1.2 && ndcY <= 1.2,
+    };
+  };
+}
+
+// ── 4. overlay drawing ───────────────────────────────────────────────────────────────────
+const overlayCanvas = document.getElementById("overlay");
+const octx = overlayCanvas.getContext("2d");
+
+function drawCrosshair(w, h){
+  octx.save();
+  octx.strokeStyle = "rgba(214,221,230,.35)";
+  octx.lineWidth = 1;
+  const cx = w / 2, cy = h / 2, s = 8;
+  octx.beginPath();
+  octx.moveTo(cx - s, cy); octx.lineTo(cx + s, cy);
+  octx.moveTo(cx, cy - s); octx.lineTo(cx, cy + s);
+  octx.stroke();
+  octx.restore();
+}
+
+function drawEntities(project, entities){
+  for (const e of entities) {
+    const ex = num(e.x, null), ey = num(e.y, null), ez = num(e.z, null);
+    if (ex === null || ey === null || ez === null) continue;
+    const cat = num(e.cat, 0), flags = num(e.flags, 0);
+    const h = entHeight(cat);
+    const feet = project(ex, ey, ez);
+    const head = project(ex, ey + h, ez);
+    if (!feet || !head) continue;
+    const bucket = entBucket(cat);
+    const color = BUCKET_COLOR[bucket];
+    const pxH = Math.max(4, feet.y - head.y);
+    const pxW = pxH * 0.5;
+    const boxX = feet.x - pxW / 2, boxY = head.y, boxW = pxW, boxH = pxH;
+
+    octx.save();
+    octx.strokeStyle = color; octx.lineWidth = 2;
+    octx.strokeRect(boxX, boxY, boxW, boxH);
+
+    // leader line: box top -> label above
+    const labelY = boxY - 16;
+    octx.beginPath();
+    octx.moveTo(boxX + boxW / 2, boxY);
+    octx.lineTo(boxX + boxW / 2, labelY + 6);
+    octx.stroke();
+
+    let label = ENT_NAME[cat] || ("cat" + cat);
+    const flagTxt = [];
+    if (flags & 1) flagTxt.push("→"); // approaching
+    if (flags & 2) flagTxt.push("baby");
+    if (flags & 4) flagTxt.push("♥"); // breedable
+    if (flagTxt.length) label += " " + flagTxt.join(" ");
+
+    octx.font = "11px ui-monospace,Consolas,monospace";
+    const tw = octx.measureText(label).width;
+    octx.fillStyle = "rgba(13,17,23,.75)";
+    octx.fillRect(boxX + boxW / 2 - tw / 2 - 4, labelY - 11, tw + 8, 15);
+    octx.fillStyle = color;
+    octx.fillText(label, boxX + boxW / 2 - tw / 2, labelY);
+    octx.restore();
+  }
+}
+
+function drawRays(project, rays){
+  for (const r of rays) {
+    const dist = num(r.dist, VIS_RAY_MAX);
+    if (Math.abs(dist - VIS_RAY_MAX) < 0.01) continue; // open ray — skipped per spec
+    const hx = num(r.hx, null), hy = num(r.hy, null), hz = num(r.hz, null);
+    if (hx === null || hy === null || hz === null) continue;
+    const p = project(hx, hy, hz);
+    if (!p || !p.onscreen) continue;
+    const cat = num(r.cat, 9);
+    const color = BLOCK_COLOR[cat] || BLOCK_COLOR[9];
+    const dim = dist > VIS_DISCERN_DIST;
+    octx.save();
+    octx.globalAlpha = dim ? 0.32 : 0.9;
+    octx.fillStyle = color;
+    octx.beginPath();
+    octx.arc(p.x, p.y, dim ? 1.6 : 2.6, 0, Math.PI * 2);
+    octx.fill();
+    octx.restore();
+  }
+}
+
+function drawInteractables(project, interacts){
+  for (const it of interacts) {
+    const ix = num(it.x, null), iy = num(it.y, null), iz = num(it.z, null);
+    if (ix === null || iy === null || iz === null) continue;
+    const p = project(ix, iy, iz);
+    if (!p || !p.onscreen) continue;
+    const kind = num(it.kind, 0), stateV = num(it.state, 0);
+    octx.save();
+    octx.translate(p.x, p.y);
+    octx.rotate(Math.PI / 4);
+    octx.fillStyle = "rgba(212,175,55,.85)";
+    octx.strokeStyle = "#d4af37";
+    octx.lineWidth = 1.5;
+    const s = 7;
+    octx.fillRect(-s / 2, -s / 2, s, s);
+    octx.strokeRect(-s / 2, -s / 2, s, s);
+    octx.restore();
+
+    let label = INTERACT_NAME[kind] || ("k" + kind);
+    if (kind === 2) label += ":" + stateV;          // crop age
+    else if (kind === 4 && (stateV & 1)) label += " 🔥"; // furnace lit
+    octx.save();
+    octx.font = "10px ui-monospace,Consolas,monospace";
+    octx.fillStyle = "#d4af37";
+    octx.fillText(label, p.x + 8, p.y + 3);
+    octx.restore();
+  }
+}
+
+// sound bearing arrows: sounds carry only a horizontal (dx,dz) delta from the player, so they're
+// rendered as edge-of-screen compass arrows (classic off-screen-indicator pattern), NOT projected
+// into the 3-D scene (there's no elevation/absolute position in the pinned field).
+function drawSoundArrows(yawDeg, w, h, sounds){
+  const yaw = yawDeg * Math.PI / 180;
+  const cx = w / 2, cy = h / 2;
+  const marginW = w / 2 - 26, marginH = h / 2 - 26;
+  for (const snd of sounds) {
+    const dx = num(snd.dx, null), dz = num(snd.dz, null);
+    if (dx === null || dz === null) continue;
+    const soundAngle = Math.atan2(-dx, dz);           // same convention as yaw
+    let rel = soundAngle - yaw;
+    while (rel > Math.PI) rel -= 2 * Math.PI;
+    while (rel < -Math.PI) rel += 2 * Math.PI;
+    // direction vector: 0 = up(forward), +90 = right, 180 = down(behind), -90 = left
+    const vx = Math.sin(rel), vy = -Math.cos(rel);
+    const tx = vx !== 0 ? marginW / Math.abs(vx) : Infinity;
+    const ty = vy !== 0 ? marginH / Math.abs(vy) : Infinity;
+    const t = Math.min(tx, ty);
+    const px = cx + vx * t, py = cy + vy * t;
+
+    octx.save();
+    octx.translate(px, py);
+    octx.rotate(rel);
+    octx.fillStyle = "#f0d264";
+    octx.beginPath();
+    octx.moveTo(0, -8); octx.lineTo(5, 6); octx.lineTo(-5, 6);
+    octx.closePath();
+    octx.fill();
+    octx.restore();
+
+    octx.save();
+    octx.font = "10px ui-monospace,Consolas,monospace";
+    octx.fillStyle = "#f0d264";
+    octx.textAlign = vx > 0.1 ? "left" : (vx < -0.1 ? "right" : "center");
+    octx.fillText(str(snd.text, "sound"), px + (vx > 0.1 ? 8 : (vx < -0.1 ? -8 : 0)), py + (vy < 0 ? -10 : 18));
+    octx.restore();
+  }
+}
+
+function redrawOverlay(){
+  const w = overlayCanvas.clientWidth || 0, h = overlayCanvas.clientHeight || 0;
+  if (!w || !h) return;
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+  const dpr = window.devicePixelRatio || 1;
+  if (overlayCanvas.width !== Math.round(w * dpr) || overlayCanvas.height !== Math.round(h * dpr)) {
+    overlayCanvas.width = Math.round(w * dpr);
+    overlayCanvas.height = Math.round(h * dpr);
+  }
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  octx.clearRect(0, 0, w, h);
+  drawCrosshair(w, h);
+
+  const p = state.perception;
+  if (!p) return;
+  const pos = obj(p.pos);
+  const camPos = { x: num(pos.x, 0), y: num(p.eye_y, num(pos.y, 0)), z: num(pos.z, 0) };
+  const cam = { pos: camPos, yawDeg: num(p.yaw, 0), pitchDeg: num(p.pitch, 0),
+    fovDeg: state.fovDeg, aspect: w / h };
+  const project = makeProjector(cam, w, h);
+
+  safe(() => drawRays(project, arr(p.rays)), "drawRays");
+  safe(() => drawInteractables(project, arr(p.interact)), "drawInteractables");
+  safe(() => drawEntities(project, arr(p.entities)), "drawEntities");
+  safe(() => drawSoundArrows(cam.yawDeg, w, h, arr(p.sounds)), "drawSoundArrows");
+}
+
+// ── 5. canvas layout + capture ──────────────────────────────────────────────────────────
+const canvasArea = document.getElementById("canvasArea");
+const canvasWrap = document.getElementById("canvasWrap");
+const gameVideo = document.getElementById("gameVideo");
+const noSignal = document.getElementById("noSignal");
+
+function currentAspect(){
+  if (gameVideo.videoWidth && gameVideo.videoHeight) return gameVideo.videoWidth / gameVideo.videoHeight;
+  return 16 / 9;
+}
+function layoutCanvas(){
+  const aw = canvasArea.clientWidth, ah = canvasArea.clientHeight;
+  if (!aw || !ah) return;
+  const ar = currentAspect();
+  let ww, wh;
+  if (aw / ah > ar) { wh = ah; ww = ah * ar; } else { ww = aw; wh = aw / ar; }
+  canvasWrap.style.width = Math.round(ww) + "px";
+  canvasWrap.style.height = Math.round(wh) + "px";
+  redrawOverlay();
+}
+window.addEventListener("resize", () => safe(layoutCanvas, "resize"));
+gameVideo.addEventListener("loadedmetadata", () => { noSignal.style.display = "none"; safe(layoutCanvas, "loadedmetadata"); });
+gameVideo.addEventListener("resize", () => safe(layoutCanvas, "video-resize"));
+
+document.getElementById("btnCapture").addEventListener("click", async () => {
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: "window" }, audio: false });
+    gameVideo.srcObject = stream;
+    await gameVideo.play().catch(() => {});
+    const track = stream.getVideoTracks()[0];
+    if (track) track.addEventListener("ended", () => { noSignal.textContent = "Capture ended — click to pick again."; noSignal.style.display = "flex"; });
+  } catch (e) {
+    console.warn("[vision_ui] getDisplayMedia failed", e);
+    noSignal.textContent = "Capture permission denied or unavailable: " + (e && e.message ? e.message : e);
+    noSignal.style.display = "flex";
+  }
+});
+
+// FOV slider + presets
+const fovSlider = document.getElementById("fovSlider");
+const fovVal = document.getElementById("fovVal");
+function setFov(v){ state.fovDeg = clamp(v, 30, 140); fovSlider.value = state.fovDeg; fovVal.textContent = state.fovDeg + "°"; }
+fovSlider.addEventListener("input", () => setFov(Number(fovSlider.value)));
+document.getElementById("btnFov70").addEventListener("click", () => setFov(70));
+document.getElementById("btnFovQuake").addEventListener("click", () => setFov(110));
+setFov(70);
+
+// continuous overlay redraw loop — decoupled from the 10 Hz perception feed so it stays smooth
+// and keeps working (crosshair etc.) even before any data arrives.
+function rafLoop(){ safe(redrawOverlay, "rafLoop"); requestAnimationFrame(rafLoop); }
+requestAnimationFrame(rafLoop);
+
+// ── 6. SSE wiring + reconnect-with-backoff ──────────────────────────────────────────────
+const connStatusEl = document.getElementById("connStatus");
+function setConnStatus(cls, text){
+  connStatusEl.className = cls;
+  connStatusEl.textContent = text;
+}
+
+let es = null, reconnectDelay = 500;
+const RECONNECT_MAX_MS = 10000;
+
+function connectSSE(){
+  if (state.demo) return;
+  try { es = new EventSource("/events"); } catch (e) { scheduleReconnect(); return; }
+
+  es.addEventListener("open", () => { reconnectDelay = 500; setConnStatus("live", "live"); });
+  es.addEventListener("error", () => {
+    setConnStatus("bad", "reconnecting…");
+    try { es.close(); } catch (e) {}
+    scheduleReconnect();
+  });
+
+  es.addEventListener("perception", (ev) => safe(() => onPerception(parseSse(ev)), "onPerception"));
+  es.addEventListener("telemetry", (ev) => safe(() => onTelemetry(parseSse(ev)), "onTelemetry"));
+  es.addEventListener("mind", (ev) => safe(() => onMind(parseSse(ev)), "onMind"));
+  es.addEventListener("digest", (ev) => safe(() => onDigest(parseSse(ev)), "onDigest"));
+  es.addEventListener("status", (ev) => safe(() => onStatus(parseSse(ev)), "onStatus"));
+}
+function parseSse(ev){
+  try { return JSON.parse(ev.data); } catch (e) { console.warn("[vision_ui] malformed SSE payload", e); return null; }
+}
+function scheduleReconnect(){
+  if (state.demo) return;
+  setTimeout(() => { setConnStatus("bad", "connecting… (retry)"); connectSSE(); }, reconnectDelay);
+  reconnectDelay = Math.min(RECONNECT_MAX_MS, Math.round(reconnectDelay * 1.8));
+}
+
+// ── 7. event handlers -> state + panel renderers ────────────────────────────────────────
+function onPerception(p){
+  if (!p) return;
+  state.perception = p;
+  renderVitals();
+}
+function onTelemetry(evt){
+  if (!evt) return;
+  const k = str(evt.k, "?");
+  const d = obj(evt.d);
+  state.feed.push(evt);
+  if (state.feed.length > 50) state.feed.shift();
+  renderFeed();
+
+  if (k === "plan") {
+    const digest = str(d.digest, "");
+    const chain = state.planChain;
+    const last = chain[chain.length - 1];
+    if (last && last.digest === digest) {
+      Object.assign(last, d); // same step: refresh live need/have
+    } else {
+      chain.push(Object.assign({ t: evt.t }, d));
+      if (chain.length > 6) chain.shift();
+    }
+    renderDecision();
+  } else if (k === "stuck") {
+    state.stuck = { level: num(d.level, 0), reason: str(d.reason, ""), urg: num(d.urg, 0), t: evt.t };
+    renderDecision();
+  } else if (k === "llm") {
+    const text = str(d.in, "");
+    const m = /lessons?\s*[:\-]?\s*/i.exec(text);
+    if (m) {
+      const rest = text.slice(m.index);
+      state.lessons = { text: rest.length > 400 ? rest.slice(0, 400) + "…" : rest, t: evt.t };
+      renderLlm();
+    }
+  }
+}
+function onMind(m){
+  if (!m) return;
+  state.mind = m;
+  renderDecision();
+  renderProgress(); // mind can carry a fallback pos/tick even if digest is the primary adv source
+}
+function onDigest(d){
+  if (!d) return;
+  state.digest = d;
+  renderLlm();
+  renderProgress();
+}
+function onStatus(s){
+  if (!s) return;
+  state.status = {
+    shm: typeof s.shm === "boolean" ? s.shm : state.status.shm,
+    telemetry: typeof s.telemetry === "boolean" ? s.telemetry : state.status.telemetry,
+    mind: typeof s.mind === "boolean" ? s.mind : state.status.mind,
+    digest: typeof s.digest === "boolean" ? s.digest : state.status.digest,
+    abi: (typeof s.abi === "number") ? s.abi : state.status.abi,
+  };
+  document.getElementById("abiBadge").textContent = state.status.abi != null ? ("ABI v" + state.status.abi) : "";
+  applyDeadState(document.getElementById("panelVitals"), document.getElementById("deadVitals"), sourceAlive("shm"), "shm");
+  applyDeadState(document.getElementById("panelLlm"), document.getElementById("deadLlm"), sourceAlive("digest"), "digest");
+  applyDeadState(document.getElementById("panelProgress"), document.getElementById("deadProgress"), sourceAlive("digest"), "digest");
+  const decisionAlive = sourceAlive("mind");
+  applyDeadState(document.getElementById("panelDecision"), document.getElementById("deadDecision"), decisionAlive, "mind");
+  document.getElementById("deadFeed").textContent = sourceAlive("telemetry") ? "" : "sin fuente: telemetry";
+  document.getElementById("feed").parentElement.classList.toggle("dead", !sourceAlive("telemetry"));
+}
+
+// ── 8. panel renderers ───────────────────────────────────────────────────────────────────
+function renderVitals(){
+  const p = state.perception;
+  const grid = document.getElementById("vitalsGrid");
+  if (!p) { grid.innerHTML = "<span style='color:var(--dim)'>waiting for perception…</span>"; return; }
+  const tod = num(p.time_of_day, -1);
+  const isDay = num(p.is_day, -1);
+  const held = obj(p.held);
+  const rows = [
+    ["health", num(p.health, 0).toFixed(1) + " / 20"],
+    ["food", num(p.food, 0) + " / 20"],
+    ["air", num(p.air, 300) + " / 300"],
+    ["armor", num(p.armor, 0) + " / 20"],
+    ["xp lvl", num(p.xp, 0)],
+    ["light", num(p.light, 0) + " / 15"],
+    ["time", tod === -1 ? "unknown" : tod],
+    ["is_day", isDay === -1 ? "unknown" : (isDay ? "day" : "night")],
+    ["weather", WEATHER_NAME[num(p.weather, 0)] || "?"],
+    ["dim", DIM_NAME[num(p.dim, 0)] || ("dim " + num(p.dim, 0))],
+    ["biome", str(p.biome, "?")],
+    ["held", (ITEM_CAT_NAME[num(held.cat, 0)] || "—") + (num(held.dur, -1) >= 0 ? " (" + held.dur + "%)" : "")],
+  ];
+  grid.innerHTML = rows.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join("");
+
+  const caps = num(p.caps, 0);
+  document.getElementById("capsRow").innerHTML = CAPS_BITS.map(c =>
+    `<span class="cap${(caps & c.bit) ? " on" : ""}">${esc(c.name)}</span>`).join("");
+}
+
+function renderDecision(){
+  const m = state.mind;
+  const sayEl = document.getElementById("mindSay");
+  if (m && m.say) { sayEl.style.display = "block"; sayEl.textContent = "“" + m.say + "”"; }
+  else { sayEl.style.display = "none"; }
+
+  const goal = m ? obj(m.goal) : {};
+  const arbiter = m ? obj(m.arbiter) : {};
+  const obtain = m ? obj(m.obtain) : {};
+  const goalRows = [];
+  if (m) {
+    goalRows.push(["goal", str(goal.name, "—") + (goal.source ? " (" + goal.source + ")" : "")]);
+    if (arbiter.driver) goalRows.push(["driver", arbiter.driver + "  urg=" + num(arbiter.urgency, 0)]);
+  } else {
+    goalRows.push(["goal", "waiting for mind…"]);
+  }
+  document.getElementById("goalKv").innerHTML =
+    goalRows.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join("");
+
+  const chainEl = document.getElementById("planChain");
+  if (!state.planChain.length) {
+    chainEl.innerHTML = "<div class='node' style='color:var(--dim)'>no plan events yet</div>";
+  } else {
+    chainEl.innerHTML = state.planChain.map((n, i) => {
+      const cur = i === state.planChain.length - 1;
+      const digest = esc(str(n.digest, ""));
+      return `<div class="node${cur ? " cur" : ""}"><b>${esc(str(n.prim, "?"))}</b> `
+        + `need ${num(n.need, 0)} have ${num(n.have, 0)} — ${digest}</div>`;
+    }).join("");
+  }
+
+  const primRows = [];
+  if (obtain.primitive) primRows.push(["primitive", str(obtain.primitive) + (obtain.method ? " / " + obtain.method : "")]);
+  if (obtain.target_item) primRows.push(["target", str(obtain.target_item)]);
+  document.getElementById("primKv").innerHTML =
+    primRows.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join("");
+
+  const banner = document.getElementById("stuckBanner");
+  const s = state.stuck;
+  if (s && s.level > 0) {
+    banner.className = "banner lvl" + clamp(s.level, 1, 3);
+    banner.textContent = "STUCK (level " + s.level + "): " + s.reason + "  urgency=" + s.urg;
+  } else {
+    banner.className = "banner";
+  }
+}
+
+function renderLlm(){
+  const d = state.digest;
+  const listEl = document.getElementById("llmList");
+  const calls = d ? obj(d.llm_calls) : {};
+  const last = arr(calls.last);
+  if (!last.length) {
+    listEl.innerHTML = "<span style='color:var(--dim)'>no LLM calls yet</span>";
+  } else {
+    listEl.innerHTML = "<div style='color:var(--dim);font-size:11px;margin-bottom:4px'>total calls: "
+      + num(calls.count, last.length) + "</div>"
+      + last.slice().reverse().map(c =>
+        `<div class="llmRow"><span class="pill act">${esc(str(c.tier, "?"))}</span> `
+        + `<span style="color:var(--dim)">${esc(num(c.ms, 0))}ms</span><br>`
+        + `<span style="color:var(--txt)">${esc(str(c.out, ""))}</span></div>`
+      ).join("");
+  }
+  const lessonsEl = document.getElementById("lessonsBlock");
+  if (state.lessons && state.lessons.text) {
+    lessonsEl.style.display = "block";
+    lessonsEl.textContent = state.lessons.text;
+  } else {
+    lessonsEl.style.display = "none";
+  }
+}
+
+function renderProgress(){
+  const d = state.digest;
+  const done = d ? arr(d.advancements).length : 0;
+  const pct = clamp((done / ADV_TOTAL) * 100, 0, 100);
+  document.getElementById("progText").textContent = done + " / " + ADV_TOTAL + " advancements";
+  document.getElementById("progBar").style.width = pct.toFixed(1) + "%";
+}
+
+function renderFeed(){
+  const el = document.getElementById("feed");
+  el.innerHTML = state.feed.slice(-50).map(evt => {
+    const k = str(evt.k, "?");
+    const d = obj(evt.d);
+    const color = kindColor(k, d);
+    let summary = "";
+    try { summary = JSON.stringify(d); } catch (e) { summary = String(d); }
+    return `<div class="feedRow"><span class="t">${esc(num(evt.t, ""))}</span>`
+      + `<span class="k" style="color:${color}">${esc(k)}</span>`
+      + `<span class="d">${esc(summary)}</span></div>`;
+  }).join("");
+}
+
+function renderPlanHud(){
+  const hud = document.getElementById("planTargetHud");
+  const last = state.planChain[state.planChain.length - 1];
+  if (!last) { hud.style.display = "none"; return; }
+  hud.style.display = "flex";
+  hud.querySelector(".txt").textContent = str(last.digest, "");
+}
+setInterval(() => safe(renderPlanHud, "renderPlanHud"), 500);
+
+// frame.v1 inset — polled at 2 Hz. Its own dead-state is the HTTP outcome of /frame.png itself
+// (the pinned contract says that endpoint 404s when the channel is absent) rather than a
+// `status` field (status has no dedicated frame flag — only shm/telemetry/mind/digest).
+const frameImg = document.getElementById("frameImg");
+function pollFrame(){
+  if (state.demo) return; // demo mode never hits the network (see section 10)
+  const url = "/frame.png?_=" + Date.now();
+  fetch(url, { cache: "no-store" }).then(r => {
+    if (!r.ok) throw new Error("status " + r.status);
+    return r.blob();
+  }).then(blob => {
+    const objUrl = URL.createObjectURL(blob);
+    const prev = frameImg.dataset.blobUrl;
+    frameImg.src = objUrl;
+    frameImg.dataset.blobUrl = objUrl;
+    if (prev) URL.revokeObjectURL(prev);
+    applyDeadState(document.getElementById("panelFrame"), document.getElementById("deadFrame"), true, "frame");
+  }).catch(() => {
+    applyDeadState(document.getElementById("panelFrame"), document.getElementById("deadFrame"), false, "frame.v1 (404/unavailable)");
+  });
+}
+setInterval(() => safe(pollFrame, "pollFrame"), 500); // 2 Hz
+
+// ── 9. (telemetry feed renderer lives in section 8 — renderFeed) ───────────────────────────
+
+// ── 10. DEMO MODE (?demo=1) — a small built-in synthetic dataset that drives every panel + the
+// projection pipeline through the SAME handlers real SSE data uses, with NO network access.
+// This is the offline validation path (no live bridge.py / game required — see the S2 report).
+function isDemo(){
+  try { return new URLSearchParams(location.search).get("demo") === "1"; } catch (e) { return false; }
+}
+
+function startDemoVideo(){
+  const off = document.createElement("canvas");
+  off.width = 1280; off.height = 720;
+  const octx2 = off.getContext("2d");
+  function paint(){
+    octx2.fillStyle = "#0a0d12"; octx2.fillRect(0, 0, off.width, off.height);
+    octx2.strokeStyle = "#20303f"; octx2.lineWidth = 1;
+    for (let x = 0; x < off.width; x += 40) { octx2.beginPath(); octx2.moveTo(x, 0); octx2.lineTo(x, off.height); octx2.stroke(); }
+    for (let y = 0; y < off.height; y += 40) { octx2.beginPath(); octx2.moveTo(0, y); octx2.lineTo(off.width, y); octx2.stroke(); }
+    octx2.fillStyle = "#4a5568";
+    octx2.font = "22px ui-monospace,Consolas,monospace";
+    octx2.fillText("DEMO MODE — synthetic video (no real capture)", 40, 60);
+  }
+  paint();
+  setInterval(paint, 1000);
+  try {
+    const stream = off.captureStream ? off.captureStream(10) : null;
+    if (stream) { gameVideo.srcObject = stream; gameVideo.play().catch(() => {}); noSignal.style.display = "none"; }
+    else { noSignal.textContent = "DEMO MODE — canvas.captureStream unsupported in this browser; overlays still render below."; }
+  } catch (e) {
+    noSignal.textContent = "DEMO MODE — synthetic video unavailable (" + e.message + "); overlays still render.";
+  }
+}
+
+function runDemo(){
+  state.demo = true;
+  document.getElementById("btnCapture").textContent = "Capture game window (demo running)";
+  setConnStatus("demo", "DEMO MODE");
+  startDemoVideo();
+
+  let frame = 0;
+  const planDigests = [
+    "make wooden_pickaxe: gather oak_log (need 1, have 0)",
+    "make wooden_pickaxe: craft planks (need 2, have 0)",
+    "make iron_pickaxe: mine iron_ore (need 8 \"raw_iron\", have 3; path C:\\vein)",
+    "make furnace: gather cobblestone (need 8, have 8)",
+  ];
+  let planIdx = 0, need = 0;
+
+  setInterval(() => {
+    frame++;
+    const t = frame * 2;
+    const yaw = (frame * 1.4) % 360 - 180;
+    const pitch = 12 * Math.sin(frame / 37);
+    const playerPos = { x: 0, y: 64, z: 0 };
+    const eyeY = playerPos.y + 1.62;
+
+    // -- perception (~10 Hz, i.e. every tick here) --------------------------------------
+    const entities = [
+      { x: playerPos.x + 8 * Math.cos(frame / 20), y: 64, z: playerPos.z + 8 * Math.sin(frame / 20), cat: 2, flags: 1 },   // hostile, approaching
+      { x: playerPos.x + 5, y: 64, z: playerPos.z - 5, cat: 1, flags: (frame % 80 < 40) ? 2 : 4 },                          // passive, baby/breedable alternating
+      { x: playerPos.x - 6, y: 64, z: playerPos.z + 2, cat: 5, flags: 0 },                                                  // dropped item ("other" bucket)
+    ];
+    const rays = [];
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 11; col++) {
+        const idx = row * 11 + col;
+        const hAng = ((col - 5) / 5) * 55 * Math.PI / 180 + (yaw * Math.PI / 180);
+        const vAng = ((row - 2) / 2) * 35 * Math.PI / 180 + (pitch * Math.PI / 180);
+        const openRay = (idx % 13 === 0);
+        const baseDist = 6 + 20 * Math.abs(Math.sin((idx + frame / 5) / 6));
+        const dist = openRay ? 96 : Math.min(90, baseDist);
+        const dx = -Math.sin(hAng) * Math.cos(vAng);
+        const dy = -Math.sin(vAng);
+        const dz = Math.cos(hAng) * Math.cos(vAng);
+        rays.push({
+          hx: playerPos.x + dx * dist,
+          hy: eyeY + dy * dist,
+          hz: playerPos.z + dz * dist,
+          dist, cat: openRay ? 0 : (idx % 11), block_id: 0,
+        });
+      }
+    }
+    const interact = [{ x: playerPos.x + 1.5, y: 64, z: playerPos.z + 1.5, kind: 5, state: 0 }];
+    const soundAngle = (frame * 6) % 360 * Math.PI / 180;
+    const sounds = [{ dx: Math.sin(soundAngle) * 10, dz: Math.cos(soundAngle) * 10, text: "Cow moos" }];
+    const todUnknown = (frame % 200) > 160;
+
+    onPerception({
+      t, pos: playerPos, yaw, pitch, eye_y: eyeY,
+      health: 14 + 4 * Math.sin(frame / 30), food: 18, air: 300, armor: 6, xp: 12,
+      light: 11, time_of_day: todUnknown ? -1 : (frame * 20) % 24000,
+      is_day: todUnknown ? -1 : ((Math.floor((frame * 20) % 24000) < 12000) ? 1 : 0),
+      weather: 0, biome: "forest", dim: 0,
+      held: { cat: 1, dur: 62 }, caps: (1 | 2 | 16 | 32 | 128),
+      entities, rays, interact, sounds, inv: [], gear: [],
+    });
+
+    // -- telemetry (~1 Hz) --------------------------------------------------------------
+    if (frame % 10 === 0) {
+      need = (need + 1) % 9;
+      if (need === 0) planIdx = (planIdx + 1) % planDigests.length;
+      onTelemetry({ t, w: Date.now(), k: "plan", d: {
+        goal: 278, prim: ["Mine", "Gather", "Craft"][planIdx % 3], item: 271,
+        method: "branch_mine", need: 8, have: need, digest: planDigests[planIdx],
+      }});
+    }
+    if (frame % 15 === 0) {
+      onTelemetry({ t, w: Date.now(), k: "prim_s", d: { prim: "Mine", target: 271 } });
+    }
+    if (frame % 15 === 7) {
+      onTelemetry({ t, w: Date.now(), k: "prim_e", d: { prim: "Mine", ok: (frame % 30 === 7) ? 0 : 1, why: "replan" } });
+    }
+    if (frame % 40 === 0) {
+      const lvl = [0, 1, 2][Math.floor(frame / 40) % 3];
+      onTelemetry({ t, w: Date.now(), k: "stuck", d: { level: lvl, reason: lvl ? "NoMove" : "resolved", urg: lvl * 20 } });
+    }
+    if (frame % 20 === 0) {
+      const withLessons = (frame % 40 === 0);
+      onTelemetry({ t, w: Date.now(), k: "llm", d: {
+        tier: "t1a",
+        in: "system: obtain iron_pickaxe\nvision: ahead \"stone wall\", torch left"
+          + (withLessons ? "\nLessons: last attempt failed because the branch mine dead-ended; prefer strafing left at forks." : ""),
+        out: '{"tool":"move_to","args":{"x":108,"y":63,"z":-42}}', ms: 1150 + (frame % 5) * 30,
+      }});
+    }
+    if (frame % 90 === 0) {
+      onTelemetry({ t, w: Date.now(), k: "adv", d: { id: "story.mine_stone_" + Math.floor(frame / 90) } });
+    }
+
+    // -- mind (~1 Hz) ---------------------------------------------------------------------
+    if (frame % 10 === 3) {
+      onMind({
+        tick: t, say: ["Low health — retreating", "Pressing on toward the vein", "Torching the tunnel"][Math.floor(frame / 10) % 3],
+        goal: { name: "iron_pickaxe", source: "maintenance", digest: planDigests[planIdx] },
+        plan: 2, arbiter: { driver: "survival", survival: 1, threat: "low_health", urgency: 40, action_value: 10 },
+        obtain: { primitive: "Mine", method: "branch_mine", target_item: "iron_ore", target_y: 12, current_y: 14 },
+      });
+    }
+
+    // -- digest (~0.5-1 Hz) -----------------------------------------------------------------
+    if (frame % 20 === 5) {
+      const advCount = Math.min(9, Math.floor(frame / 90) + 1);
+      const advList = []; for (let i = 0; i < advCount; i++) advList.push("story.mine_stone_" + i);
+      onDigest({
+        run: "demo-run", updated_wall_ms: Date.now(), last_tick: t, pos: playerPos,
+        recent_events: state.feed.slice(-10),
+        llm_calls: { count: Math.floor(frame / 20) + 1, last: [
+          { tier: "t1a", ms: 1150, out: '{"tool":"move_to","args":{"x":108,"y":63,"z":-42}}' },
+          { tier: "t0", ms: 340, out: '{"tool":"look_at","args":{"yaw":90}}' },
+        ]},
+        deaths: { count: 0, causes: {} },
+        advancements: advList,
+        stuck: state.stuck || { current_level: 0, current_reason: null, since_tick: null },
+        counters: {},
+      });
+    }
+
+    // -- status (~1 Hz), with a deliberate periodic "digest" outage to demo dead-panels ------
+    if (frame % 10 === 8) {
+      const digestDown = (frame % 150) > 130;
+      onStatus({ shm: true, telemetry: true, mind: true, digest: !digestDown, abi: 3 });
+    }
+  }, 100);
+}
+
+// ── 11. boot ─────────────────────────────────────────────────────────────────────────────
+function boot(){
+  layoutCanvas();
+  if (isDemo()) {
+    runDemo();
+  } else {
+    connectSSE();
+    pollFrame();
+  }
+}
+boot();
+</script>
+</body>
+</html>
+<!-- Made with my soul - Swately <3 -->
