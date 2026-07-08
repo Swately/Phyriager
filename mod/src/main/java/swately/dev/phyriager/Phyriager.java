@@ -17,5 +17,8 @@ public class Phyriager implements ModInitializer {
 	public void onInitialize() {
 		LOGGER.info("[Phyriager] init — Phyriad autonomous agent. /phyriager start|stop");
 		Voyager.register();
+		// Build-phase supervisor command channel — a file side channel WHOLLY SEPARATE from the
+		// agent's grifo (the firewall). Gated on the SUPERVISOR_MODE.enabled marker; dead without it.
+		SupervisorCommands.register();
 	}
 }

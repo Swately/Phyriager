@@ -272,3 +272,69 @@ All three publish under ONE seqlock write window per snapshot (`begin_write`/RAI
 - **Sleep/respawn/bed-spawn state** — no field.
 
 
+
+---
+
+## SUPERVISOR CHANNEL (build-phase)
+
+**Status: build-phase tooling, operator-authorized 2026-07-08. This section documents a
+channel that is DELIBERATELY OUTSIDE the perception/actuation contract above.**
+
+The **supervisor command channel** lets an *external supervisor* (a human operator or a
+supervising LLM) inject vanilla Minecraft **server commands** — `/tp`, `/kill`,
+`/advancement revoke`, `/difficulty`, `/locate`, `/time query`, … — into the *running*
+singleplayer game, for build-phase setup, teardown, and reproduction of world states. It
+exists so a scenario can be arranged (or an agent unstuck) without hand-editing the world.
+
+It is implemented by `mod/.../SupervisorCommands.java` (registered from `Phyriager.java`)
+and driven from outside by `tools/game_command.py`.
+
+### It is NOT part of the agent's perception or actuation contract
+
+Everything the rest of this document specifies concerns what the **agent (brain)** may
+perceive and how it may act. The supervisor channel is a **separate authority**:
+
+- It is **not a perception field** — it delivers nothing to the brain's grifo, and the
+  brain cannot read `COMMANDS.jsonl` / `COMMAND_RESULTS.jsonl`.
+- It is **not an agent actuation** — commands run as the **server console** (permission
+  level 4) via the integrated server's own command dispatcher
+  (`createCommandSourceStack()` → `performPrefixedCommand`), **not** through the agent's
+  input path (no synthetic key/mouse, no `RawCommand`). It bypasses the honesty model on
+  purpose: it is the *operator's* lever, not the *agent's* capability. Nothing done over
+  this channel counts as, or informs, agent behavior.
+
+### The FIREWALL
+
+The channel and the agent's grifo share **no state**: `SupervisorCommands` never touches
+the bridge DLL, the SHM regions, `Voyager`'s command decode, or any brain field; the brain
+never reads the supervisor files. There is **no code path** from the brain / `RawCommand`
+into this channel or back. A supervisor can move the world; the agent cannot reach the
+lever that moves it.
+
+### The enable-file gate (the kill switch)
+
+The poller activates **only if the marker file exists**:
+
+    <base>/SUPERVISOR_MODE.enabled
+
+`<base>` defaults to `G:/Phyriager/supervisor/` and is overridable by the
+`-Dphyriager_supervisor.path=…` JVM system property or the `PHYRIAGER_SUPERVISOR_PATH`
+environment variable. With the marker **absent**, the server-tick poll returns immediately
+— it reads no commands and executes nothing. **A real run DELETES the marker**, which makes
+the channel provably dead; this document then describes the *only* interface to the game —
+the honest perception/actuation contract above.
+
+### Wire protocol (JSON Lines)
+
+| File | Direction | Line shape |
+|------|-----------|------------|
+| `<base>/COMMANDS.jsonl` | supervisor → mod | `{"id":N,"cmd":"tp @p 100 80 100"}` |
+| `<base>/COMMAND_RESULTS.jsonl` | mod → supervisor | `{"id":N,"cmd":"…","ok":true,"result":"<truncated feedback>"}` |
+| `<base>/SUPERVISOR_MODE.enabled` | gate | presence = armed; absence = dead |
+
+The mod polls `COMMANDS.jsonl` on the **server thread** at ~1 Hz (a 20-tick modulus on
+`END_SERVER_TICK`), executes each line whose `id` exceeds the last executed id, and appends
+a result line. The last executed id is **re-seeded at startup from the highest id in
+`COMMAND_RESULTS.jsonl`**, so a game restart never re-runs an already-executed command.
+`tools/game_command.py "tp @p ~ ~20 ~"` appends the next-id line and tails the results file
+for the matching id (default 10 s timeout), printing `ok` + feedback.
