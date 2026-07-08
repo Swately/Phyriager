@@ -193,6 +193,28 @@ void EventLog::llm(std::uint64_t tick, const char* tier, const char* in, const c
     commit_(p, w);
 }
 
+void EventLog::motion(std::uint64_t tick, const MotionRegion* regions, std::uint32_t n) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    // Envelope + n (the FULL region count, even if we truncate the array below to kMotionMax).
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"motion\",\"d\":{\"n\":%u,\"regions\":[",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<unsigned>(n)), kMaxLine);
+    const std::uint32_t emit = (n < kMotionMax) ? n : kMotionMax;
+    for (std::uint32_t i = 0u; regions && i < emit; ++i) {
+        const MotionRegion& r = regions[i];
+        // Each region composes into a bounded remainder; clamp_written stops it overrunning kMaxLine.
+        p += clamp_written(std::snprintf(line_ + p, kMaxLine - p,
+            "%s{\"cx\":%.1f,\"cy\":%.1f,\"size\":%d,\"mag\":%.1f,\"dir\":%.3f,\"conf\":%.3f}",
+            (i ? "," : ""), static_cast<double>(r.cx), static_cast<double>(r.cy), r.size,
+            static_cast<double>(r.mag), static_cast<double>(r.dir), static_cast<double>(r.conf)),
+            kMaxLine - p);
+    }
+    p = append_lit(line_, p, kMaxLine, "]}}\n");
+    commit_(p, w);
+}
+
 void EventLog::death(std::uint64_t tick, const char* cause) noexcept {
     if (!f_) return;
     const std::uint64_t w = now_epoch_ms();

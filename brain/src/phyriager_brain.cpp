@@ -18,6 +18,7 @@
 #include "voyager/VerifierHolon.hpp"
 #include "voyager/PerceptionCortex.hpp"   // FR-PHYRIAGER-4: Vista layer 2
 #include "voyager/FrameTap.hpp"           // FR-PHYRIAGER-5: Vista-2 frame transport (slice 5a)
+#include "voyager/MotionSense.hpp"        // S10: FG-adapted CPU motion/contour perception (rotation-compensated)
 #include "voyager/ObserveDecideCommit.hpp"// FR-PHYRIAGER-7: OBSERVE→DECIDE→COMMIT cycle
 #include "voyager/DropKnowledge.hpp"      // FR-PHYRIAGER-9: outcome-aware verification
 #include "voyager/BlockTable.hpp"         // FR-PHYRIAGER-10: fine block identity
@@ -451,6 +452,14 @@ int main() {
                 frame_tap.open(sh::kFrameName)
                     ? "attached — Vista-2 capture stream live (slice 5b active)"
                     : "not found — awaiting mod 5b capture hook (no-op)");
+
+    // ── S10 MotionSense — FG-adapted residual-motion perception over the SCOUT frame stream ──
+    // Static: its ~0.26 MB of fixed buffers (and the ~243 KB latest-frame scratch) stay OFF the
+    // loop stack frame, exactly as event_log's setvbuf does. Fed only on a genuinely new frame
+    // seq; emits the "motion" telemetry kind when residual-motion regions appear (≤~5 Hz).
+    static MotionSense      motion_sense;
+    static sh::FramePayload motion_frame;   // latest-frame RGB scratch (static — off-stack)
+    sh::FrameHeader         motion_hdr{};    // small scalar metadata (w/h/stamp_ns/game_tick)
 
     ctx.bb = &bb;
     bool reflex_engaged = false;
@@ -1657,6 +1666,35 @@ int main() {
                 static_cast<unsigned>(ctx.command.hold_slot),
                 static_cast<double>(ctx.perception.px), static_cast<double>(ctx.perception.pz),
                 ctx.command.say);
+        }
+
+        // ── S10 MotionSense (FG-adapted, CPU): residual-motion regions over frame.v1 ──────────
+        // Polled at ~5 Hz (every 4th loop of the 20 Hz cortex) to match the SCOUT frame cadence and
+        // the ≤5 Hz emit budget. FrameTap re-reads the latest frame each poll; MotionSense runs its
+        // Sobel/compensate/cluster work ONLY on a genuinely NEW frame seq (self-gated) — a repeated
+        // frame is a cheap no-op. The camera rotation is KNOWN (the perception yaw/pitch the brain
+        // commanded) → compensated exactly; each region's `conf` scales down with translation speed.
+        if (frame_tap.is_open() && ctx.have_perception && (loop_n % 4u) == 0u) {
+            if (frame_tap.try_latest(&motion_frame, &motion_hdr)) {
+                // New-frame id: prefer the capture wall-stamp; fall back to the game tick (synthetic).
+                const std::uint64_t fseq = motion_hdr.stamp_ns ? motion_hdr.stamp_ns
+                                                               : motion_hdr.game_tick;
+                const int mn = motion_sense.feed(
+                    motion_frame.px, motion_hdr.w, motion_hdr.h, fseq,
+                    ctx.perception.yaw, ctx.perception.pitch,
+                    ctx.perception.px, ctx.perception.py, ctx.perception.pz,
+                    ctx.perception.game_tick);
+                if (motion_sense.processed_last() && mn > 0) {
+                    EventLog::MotionRegion mr[MotionSense::kMaxRegions];
+                    const int nn = (mn < MotionSense::kMaxRegions) ? mn : MotionSense::kMaxRegions;
+                    const MotionSense::Region* rs = motion_sense.regions();
+                    for (int i = 0; i < nn; ++i) {
+                        mr[i].cx = rs[i].cx;  mr[i].cy = rs[i].cy;  mr[i].size = rs[i].size;
+                        mr[i].mag = rs[i].mag; mr[i].dir = rs[i].dir; mr[i].conf = rs[i].conf;
+                    }
+                    event_log.motion(ctx.perception.game_tick, mr, static_cast<std::uint32_t>(nn));
+                }
+            }
         }
 
         // ── S2 ProgressReader (~1 Hz call, self-throttled to >=2 s real reads): poll the read-only save

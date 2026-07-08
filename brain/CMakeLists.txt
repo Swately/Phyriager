@@ -156,6 +156,8 @@ add_library(phyriad_voyager_agent_lib STATIC
     src/Lessons.cpp
     # S2 — save read-back: advancements bitset + composite death truth
     src/ProgressReader.cpp
+    # S10 — MotionSense: FG-adapted motion/contour perception (CPU, rotation-compensated)
+    src/MotionSense.cpp
 )
 
 target_include_directories(phyriad_voyager_agent_lib PUBLIC
@@ -296,7 +298,8 @@ if(BUILD_TESTING OR PHYRIAD_BUILD_TESTS)
             voyager_invutil_test
             voyager_routegraph_test
             voyager_lessons_test
-            voyager_progress_test)
+            voyager_progress_test
+            voyager_motion_test)
         set(_src ${CMAKE_CURRENT_SOURCE_DIR}/tests/${_test_name}.cpp)
         if(EXISTS ${_src})
             add_executable(${_test_name} tests/${_test_name}.cpp)

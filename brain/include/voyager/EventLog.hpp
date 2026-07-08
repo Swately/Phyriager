@@ -22,6 +22,9 @@
 //   "death"  d={cause}                                    — the agent died
 //   "adv"    d={id}                                       — an advancement fired
 //   "pos"    d={x,y,z,dim}                                — periodic position (route reconstruction feed)
+//   "motion" d={n,regions:[{cx,cy,size,mag,dir,conf}]}    — S10 MotionSense residual-motion regions
+//            (cx,cy = frame px; size = 8×8 blocks; mag = mean edge-diff; dir = radians; conf = 0..1,
+//             scaled DOWN by self-motion speed). n = the number of regions (== regions.length).
 //
 // Types: ids/counts/level/id are JSON numbers; prim/method/reason/tier/cause/why/digest/in/out are
 // JSON strings. `prim`, `method`, `reason`, `tier` are caller-supplied CONTROLLED name strings (from
@@ -55,6 +58,17 @@ public:
     static constexpr std::uint32_t kFlushEvery = 64u;         // events between forced flushes
     static constexpr std::uint64_t kFlushMs    = 2000u;       // OR ms between forced flushes
 
+    // S10: one MotionSense region as the telemetry consumes it (domain-agnostic POD — the brain
+    // fills it from MotionSense::Region so EventLog keeps NO dependency on the perception module).
+    struct MotionRegion {
+        float cx, cy;   // centroid in frame pixels
+        int   size;     // active 8×8 block count
+        float mag;      // mean per-pixel edge-diff magnitude
+        float dir;      // motion direction (radians); 0 when not trackable
+        float conf;     // 0..1 confidence (down-scaled by self-motion speed)
+    };
+    static constexpr std::uint32_t kMotionMax = 16u;   // regions emitted per line (matches D-4 cap)
+
     EventLog() noexcept = default;
     ~EventLog() noexcept;
     EventLog(const EventLog&)            = delete;   // owns a FILE* + heap buffer
@@ -81,6 +95,9 @@ public:
     void death(std::uint64_t tick, const char* cause) noexcept;
     void adv(std::uint64_t tick, std::uint32_t id) noexcept;
     void pos(std::uint64_t tick, float x, float y, float z, std::uint8_t dim) noexcept;
+    // S10: residual-motion regions (emit only when n>0, gated ≤~5 Hz by the caller). Emits at most
+    // kMotionMax regions; `n` is written as the full count even if the array is longer (defensive).
+    void motion(std::uint64_t tick, const MotionRegion* regions, std::uint32_t n) noexcept;
 
 private:
     void commit_(std::size_t len, std::uint64_t now_ms) noexcept;   // fwrite one line + flush cadence
