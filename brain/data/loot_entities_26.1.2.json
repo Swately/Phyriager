@@ -1,0 +1,5481 @@
+{
+  "_count": 108,
+  "_mc_version": "26.1.2",
+  "_source": "minecraft-26.1.2-client.jar",
+  "loot_tables": {
+    "entities/allay": {
+      "raw": {
+        "random_sequence": "minecraft:entities/allay",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/allay.json",
+      "source_subdir": "entities"
+    },
+    "entities/armadillo": {
+      "raw": {
+        "random_sequence": "minecraft:entities/armadillo",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/armadillo.json",
+      "source_subdir": "entities"
+    },
+    "entities/armor_stand": {
+      "raw": {
+        "random_sequence": "minecraft:entities/armor_stand",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/armor_stand.json",
+      "source_subdir": "entities"
+    },
+    "entities/axolotl": {
+      "raw": {
+        "random_sequence": "minecraft:entities/axolotl",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/axolotl.json",
+      "source_subdir": "entities"
+    },
+    "entities/bat": {
+      "raw": {
+        "random_sequence": "minecraft:entities/bat",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/bat.json",
+      "source_subdir": "entities"
+    },
+    "entities/bee": {
+      "raw": {
+        "random_sequence": "minecraft:entities/bee",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/bee.json",
+      "source_subdir": "entities"
+    },
+    "entities/blaze": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:blaze_rod",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/blaze",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/blaze.json",
+      "source_subdir": "entities"
+    },
+    "entities/bogged": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:arrow",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:bone",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase",
+                    "limit": 1
+                  },
+                  {
+                    "function": "minecraft:set_potion",
+                    "id": "minecraft:poison"
+                  }
+                ],
+                "name": "minecraft:tipped_arrow",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/bogged",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/bogged.json",
+      "source_subdir": "entities"
+    },
+    "entities/breeze": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 2.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:breeze_rod",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/breeze",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/breeze.json",
+      "source_subdir": "entities"
+    },
+    "entities/camel": {
+      "raw": {
+        "random_sequence": "minecraft:entities/camel",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/camel.json",
+      "source_subdir": "entities"
+    },
+    "entities/camel_husk": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 2.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rotten_flesh",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/camel_husk",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/camel_husk.json",
+      "source_subdir": "entities"
+    },
+    "entities/cat": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:string",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/cat",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/cat.json",
+      "source_subdir": "entities"
+    },
+    "entities/cave_spider": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:string",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": -1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:spider_eye",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/cave_spider",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/cave_spider.json",
+      "source_subdir": "entities"
+    },
+    "entities/chicken": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:feather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:chicken",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/chicken",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/chicken.json",
+      "source_subdir": "entities"
+    },
+    "entities/cod": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "name": "minecraft:cod",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "chance": 0.05,
+                "condition": "minecraft:random_chance"
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:bone_meal",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/cod",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/cod.json",
+      "source_subdir": "entities"
+    },
+    "entities/copper_golem": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:copper_ingot",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/copper_golem",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/copper_golem.json",
+      "source_subdir": "entities"
+    },
+    "entities/cow": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:leather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:beef",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/cow",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/cow.json",
+      "source_subdir": "entities"
+    },
+    "entities/creaking": {
+      "raw": {
+        "random_sequence": "minecraft:entities/creaking",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/creaking.json",
+      "source_subdir": "entities"
+    },
+    "entities/creeper": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:gunpowder",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:entity_properties",
+                "entity": "attacker",
+                "predicate": {
+                  "type": "#minecraft:skeletons"
+                }
+              }
+            ],
+            "entries": [
+              {
+                "expand": true,
+                "name": "minecraft:creeper_drop_music_discs",
+                "type": "minecraft:tag"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/creeper",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/creeper.json",
+      "source_subdir": "entities"
+    },
+    "entities/dolphin": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "name": "minecraft:cod",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/dolphin",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/dolphin.json",
+      "source_subdir": "entities"
+    },
+    "entities/donkey": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:leather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/donkey",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/donkey.json",
+      "source_subdir": "entities"
+    },
+    "entities/drowned": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rotten_flesh",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.13,
+                  "per_level_above_first": 0.02,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.11
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:copper_ingot",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/drowned",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/drowned.json",
+      "source_subdir": "entities"
+    },
+    "entities/elder_guardian": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:prismarine_shard",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "name": "minecraft:cod",
+                "type": "minecraft:item",
+                "weight": 3
+              },
+              {
+                "functions": [
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:prismarine_crystals",
+                "type": "minecraft:item",
+                "weight": 2
+              },
+              {
+                "type": "minecraft:empty"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:wet_sponge",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.035,
+                  "per_level_above_first": 0.01,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.025
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "type": "minecraft:loot_table",
+                "value": "minecraft:gameplay/fishing/fish"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "type": "minecraft:empty",
+                "weight": 4
+              },
+              {
+                "name": "minecraft:tide_armor_trim_smithing_template",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/elder_guardian",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/elder_guardian.json",
+      "source_subdir": "entities"
+    },
+    "entities/ender_dragon": {
+      "raw": {
+        "random_sequence": "minecraft:entities/ender_dragon",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/ender_dragon.json",
+      "source_subdir": "entities"
+    },
+    "entities/enderman": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:ender_pearl",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/enderman",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/enderman.json",
+      "source_subdir": "entities"
+    },
+    "entities/endermite": {
+      "raw": {
+        "random_sequence": "minecraft:entities/endermite",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/endermite.json",
+      "source_subdir": "entities"
+    },
+    "entities/evoker": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:totem_of_undying",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:emerald",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/evoker",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/evoker.json",
+      "source_subdir": "entities"
+    },
+    "entities/fox": {
+      "raw": {
+        "random_sequence": "minecraft:entities/fox",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/fox.json",
+      "source_subdir": "entities"
+    },
+    "entities/frog": {
+      "raw": {
+        "random_sequence": "minecraft:entities/frog",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/frog.json",
+      "source_subdir": "entities"
+    },
+    "entities/ghast": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:ghast_tear",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:gunpowder",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:damage_source_properties",
+                "predicate": {
+                  "direct_entity": {
+                    "type": "minecraft:fireball"
+                  },
+                  "tags": [
+                    {
+                      "expected": true,
+                      "id": "minecraft:is_projectile"
+                    }
+                  ]
+                }
+              },
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:music_disc_tears",
+                "type": "minecraft:item"
+              }
+            ],
+            "functions": [
+              {
+                "add": false,
+                "count": 1.0,
+                "function": "minecraft:set_count"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/ghast",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/ghast.json",
+      "source_subdir": "entities"
+    },
+    "entities/giant": {
+      "raw": {
+        "random_sequence": "minecraft:entities/giant",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/giant.json",
+      "source_subdir": "entities"
+    },
+    "entities/glow_squid": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:glow_ink_sac",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/glow_squid",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/glow_squid.json",
+      "source_subdir": "entities"
+    },
+    "entities/goat": {
+      "raw": {
+        "random_sequence": "minecraft:entities/goat",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/goat.json",
+      "source_subdir": "entities"
+    },
+    "entities/guardian": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:prismarine_shard",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "name": "minecraft:cod",
+                "type": "minecraft:item",
+                "weight": 2
+              },
+              {
+                "functions": [
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:prismarine_crystals",
+                "type": "minecraft:item",
+                "weight": 2
+              },
+              {
+                "type": "minecraft:empty"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.035,
+                  "per_level_above_first": 0.01,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.025
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "type": "minecraft:loot_table",
+                "value": "minecraft:gameplay/fishing/fish"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/guardian",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/guardian.json",
+      "source_subdir": "entities"
+    },
+    "entities/happy_ghast": {
+      "raw": {
+        "random_sequence": "minecraft:entities/happy_ghast",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/happy_ghast.json",
+      "source_subdir": "entities"
+    },
+    "entities/hoglin": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 4.0,
+                      "min": 2.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:porkchop",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:leather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/hoglin",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/hoglin.json",
+      "source_subdir": "entities"
+    },
+    "entities/horse": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:leather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/horse",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/horse.json",
+      "source_subdir": "entities"
+    },
+    "entities/husk": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rotten_flesh",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "conditions": [
+                  {
+                    "condition": "minecraft:entity_properties",
+                    "entity": "this",
+                    "predicate": {
+                      "vehicle": {
+                        "type": "minecraft:camel_husk"
+                      }
+                    }
+                  }
+                ],
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rabbit_foot",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.035,
+                  "per_level_above_first": 0.01,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.025
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:iron_ingot",
+                "type": "minecraft:item"
+              },
+              {
+                "name": "minecraft:carrot",
+                "type": "minecraft:item"
+              },
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "name": "minecraft:potato",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/husk",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/husk.json",
+      "source_subdir": "entities"
+    },
+    "entities/illusioner": {
+      "raw": {
+        "random_sequence": "minecraft:entities/illusioner",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/illusioner.json",
+      "source_subdir": "entities"
+    },
+    "entities/iron_golem": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:poppy",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 5.0,
+                      "min": 3.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:iron_ingot",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/iron_golem",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/iron_golem.json",
+      "source_subdir": "entities"
+    },
+    "entities/llama": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:leather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/llama",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/llama.json",
+      "source_subdir": "entities"
+    },
+    "entities/magma_cube": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "conditions": [
+                  {
+                    "condition": "minecraft:inverted",
+                    "term": {
+                      "condition": "minecraft:damage_source_properties",
+                      "predicate": {
+                        "source_entity": {
+                          "type": "minecraft:frog"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "condition": "minecraft:entity_properties",
+                    "entity": "this",
+                    "predicate": {
+                      "type_specific": {
+                        "size": {
+                          "min": 2
+                        },
+                        "type": "minecraft:slime"
+                      }
+                    }
+                  }
+                ],
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": -2.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:magma_cream",
+                "type": "minecraft:item"
+              },
+              {
+                "conditions": [
+                  {
+                    "condition": "minecraft:damage_source_properties",
+                    "predicate": {
+                      "source_entity": {
+                        "components": {
+                          "minecraft:frog/variant": "minecraft:warm"
+                        },
+                        "type": "minecraft:frog"
+                      }
+                    }
+                  }
+                ],
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:pearlescent_froglight",
+                "type": "minecraft:item"
+              },
+              {
+                "conditions": [
+                  {
+                    "condition": "minecraft:damage_source_properties",
+                    "predicate": {
+                      "source_entity": {
+                        "components": {
+                          "minecraft:frog/variant": "minecraft:cold"
+                        },
+                        "type": "minecraft:frog"
+                      }
+                    }
+                  }
+                ],
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:verdant_froglight",
+                "type": "minecraft:item"
+              },
+              {
+                "conditions": [
+                  {
+                    "condition": "minecraft:damage_source_properties",
+                    "predicate": {
+                      "source_entity": {
+                        "components": {
+                          "minecraft:frog/variant": "minecraft:temperate"
+                        },
+                        "type": "minecraft:frog"
+                      }
+                    }
+                  }
+                ],
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:ochre_froglight",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/magma_cube",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/magma_cube.json",
+      "source_subdir": "entities"
+    },
+    "entities/mannequin": {
+      "raw": {
+        "random_sequence": "minecraft:entities/mannequin",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/mannequin.json",
+      "source_subdir": "entities"
+    },
+    "entities/mooshroom": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:leather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:beef",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/mooshroom",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/mooshroom.json",
+      "source_subdir": "entities"
+    },
+    "entities/mule": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:leather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/mule",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/mule.json",
+      "source_subdir": "entities"
+    },
+    "entities/nautilus": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.060000002,
+                  "per_level_above_first": 0.01,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.05
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:nautilus_shell",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/nautilus",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/nautilus.json",
+      "source_subdir": "entities"
+    },
+    "entities/ocelot": {
+      "raw": {
+        "random_sequence": "minecraft:entities/ocelot",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/ocelot.json",
+      "source_subdir": "entities"
+    },
+    "entities/panda": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:bamboo",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/panda",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/panda.json",
+      "source_subdir": "entities"
+    },
+    "entities/parched": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:arrow",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:bone",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase",
+                    "limit": 1
+                  },
+                  {
+                    "function": "minecraft:set_potion",
+                    "id": "minecraft:weakness"
+                  }
+                ],
+                "name": "minecraft:tipped_arrow",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/parched",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/parched.json",
+      "source_subdir": "entities"
+    },
+    "entities/parrot": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:feather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/parrot",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/parrot.json",
+      "source_subdir": "entities"
+    },
+    "entities/phantom": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:phantom_membrane",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/phantom",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/phantom.json",
+      "source_subdir": "entities"
+    },
+    "entities/pig": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:porkchop",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/pig",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/pig.json",
+      "source_subdir": "entities"
+    },
+    "entities/piglin": {
+      "raw": {
+        "random_sequence": "minecraft:entities/piglin",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/piglin.json",
+      "source_subdir": "entities"
+    },
+    "entities/piglin_brute": {
+      "raw": {
+        "random_sequence": "minecraft:entities/piglin_brute",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/piglin_brute.json",
+      "source_subdir": "entities"
+    },
+    "entities/pillager": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:entity_properties",
+                "entity": "this",
+                "predicate": {
+                  "type_specific": {
+                    "is_captain": true,
+                    "type": "minecraft:raider"
+                  }
+                }
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "amplifier": {
+                      "max": 4.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_ominous_bottle_amplifier"
+                  }
+                ],
+                "name": "minecraft:ominous_bottle",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/pillager",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/pillager.json",
+      "source_subdir": "entities"
+    },
+    "entities/player": {
+      "raw": {
+        "random_sequence": "minecraft:entities/player",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/player.json",
+      "source_subdir": "entities"
+    },
+    "entities/polar_bear": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  },
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:cod",
+                "type": "minecraft:item",
+                "weight": 3
+              },
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  },
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:salmon",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/polar_bear",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/polar_bear.json",
+      "source_subdir": "entities"
+    },
+    "entities/pufferfish": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:pufferfish",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "chance": 0.05,
+                "condition": "minecraft:random_chance"
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:bone_meal",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/pufferfish",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/pufferfish.json",
+      "source_subdir": "entities"
+    },
+    "entities/rabbit": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rabbit_hide",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rabbit",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.13,
+                  "per_level_above_first": 0.03,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.1
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:rabbit_foot",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/rabbit",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/rabbit.json",
+      "source_subdir": "entities"
+    },
+    "entities/ravager": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:saddle",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/ravager",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/ravager.json",
+      "source_subdir": "entities"
+    },
+    "entities/salmon": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "name": "minecraft:salmon",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "chance": 0.05,
+                "condition": "minecraft:random_chance"
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:bone_meal",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/salmon",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/salmon.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:mutton",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "children": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "white"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/white"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "orange"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/orange"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "magenta"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/magenta"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "light_blue"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/light_blue"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "yellow"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/yellow"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "lime"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/lime"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "pink"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/pink"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "gray"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/gray"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "light_gray"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/light_gray"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "cyan"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/cyan"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "purple"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/purple"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "blue"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/blue"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "brown"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/brown"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "green"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/green"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "red"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/red"
+                  },
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:entity_properties",
+                        "entity": "this",
+                        "predicate": {
+                          "components": {
+                            "minecraft:sheep/color": "black"
+                          },
+                          "type_specific": {
+                            "sheared": false,
+                            "type": "minecraft:sheep"
+                          }
+                        }
+                      }
+                    ],
+                    "type": "minecraft:loot_table",
+                    "value": "minecraft:entities/sheep/black"
+                  }
+                ],
+                "type": "minecraft:alternatives"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/black": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:black_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/black",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/black.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/blue": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:blue_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/blue",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/blue.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/brown": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:brown_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/brown",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/brown.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/cyan": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:cyan_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/cyan",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/cyan.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/gray": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:gray_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/gray",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/gray.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/green": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:green_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/green",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/green.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/light_blue": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:light_blue_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/light_blue",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/light_blue.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/light_gray": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:light_gray_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/light_gray",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/light_gray.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/lime": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:lime_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/lime",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/lime.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/magenta": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:magenta_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/magenta",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/magenta.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/orange": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:orange_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/orange",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/orange.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/pink": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:pink_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/pink",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/pink.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/purple": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:purple_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/purple",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/purple.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/red": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:red_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/red",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/red.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/white": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:white_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/white",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/white.json",
+      "source_subdir": "entities"
+    },
+    "entities/sheep/yellow": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:yellow_wool",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/sheep/yellow",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sheep/yellow.json",
+      "source_subdir": "entities"
+    },
+    "entities/shulker": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.5625,
+                  "per_level_above_first": 0.0625,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.5
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:shulker_shell",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/shulker",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/shulker.json",
+      "source_subdir": "entities"
+    },
+    "entities/silverfish": {
+      "raw": {
+        "random_sequence": "minecraft:entities/silverfish",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/silverfish.json",
+      "source_subdir": "entities"
+    },
+    "entities/skeleton": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:arrow",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:bone",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/skeleton",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/skeleton.json",
+      "source_subdir": "entities"
+    },
+    "entities/skeleton_horse": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:bone",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/skeleton_horse",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/skeleton_horse.json",
+      "source_subdir": "entities"
+    },
+    "entities/slime": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:entity_properties",
+                "entity": "this",
+                "predicate": {
+                  "type_specific": {
+                    "size": 1,
+                    "type": "minecraft:slime"
+                  }
+                }
+              }
+            ],
+            "entries": [
+              {
+                "conditions": [
+                  {
+                    "condition": "minecraft:inverted",
+                    "term": {
+                      "condition": "minecraft:damage_source_properties",
+                      "predicate": {
+                        "source_entity": {
+                          "type": "minecraft:frog"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:slime_ball",
+                "type": "minecraft:item"
+              },
+              {
+                "conditions": [
+                  {
+                    "condition": "minecraft:damage_source_properties",
+                    "predicate": {
+                      "source_entity": {
+                        "type": "minecraft:frog"
+                      }
+                    }
+                  }
+                ],
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:slime_ball",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/slime",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/slime.json",
+      "source_subdir": "entities"
+    },
+    "entities/sniffer": {
+      "raw": {
+        "random_sequence": "minecraft:entities/sniffer",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/sniffer.json",
+      "source_subdir": "entities"
+    },
+    "entities/snow_golem": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 15.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:snowball",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/snow_golem",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/snow_golem.json",
+      "source_subdir": "entities"
+    },
+    "entities/spider": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:string",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": -1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:spider_eye",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/spider",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/spider.json",
+      "source_subdir": "entities"
+    },
+    "entities/squid": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:ink_sac",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/squid",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/squid.json",
+      "source_subdir": "entities"
+    },
+    "entities/stray": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:arrow",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:bone",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase",
+                    "limit": 1
+                  },
+                  {
+                    "function": "minecraft:set_potion",
+                    "id": "minecraft:slowness"
+                  }
+                ],
+                "name": "minecraft:tipped_arrow",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/stray",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/stray.json",
+      "source_subdir": "entities"
+    },
+    "entities/strider": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 5.0,
+                      "min": 2.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:string",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/strider",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/strider.json",
+      "source_subdir": "entities"
+    },
+    "entities/tadpole": {
+      "raw": {
+        "random_sequence": "minecraft:entities/tadpole",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/tadpole.json",
+      "source_subdir": "entities"
+    },
+    "entities/trader_llama": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:leather",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/trader_llama",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/trader_llama.json",
+      "source_subdir": "entities"
+    },
+    "entities/tropical_fish": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": 1.0,
+                    "function": "minecraft:set_count"
+                  }
+                ],
+                "name": "minecraft:tropical_fish",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "chance": 0.05,
+                "condition": "minecraft:random_chance"
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:bone_meal",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/tropical_fish",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/tropical_fish.json",
+      "source_subdir": "entities"
+    },
+    "entities/turtle": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:seagrass",
+                "type": "minecraft:item",
+                "weight": 3
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:damage_source_properties",
+                "predicate": {
+                  "tags": [
+                    {
+                      "expected": true,
+                      "id": "minecraft:is_lightning"
+                    }
+                  ]
+                }
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:bowl",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/turtle",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/turtle.json",
+      "source_subdir": "entities"
+    },
+    "entities/vex": {
+      "raw": {
+        "random_sequence": "minecraft:entities/vex",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/vex.json",
+      "source_subdir": "entities"
+    },
+    "entities/villager": {
+      "raw": {
+        "random_sequence": "minecraft:entities/villager",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/villager.json",
+      "source_subdir": "entities"
+    },
+    "entities/vindicator": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:emerald",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/vindicator",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/vindicator.json",
+      "source_subdir": "entities"
+    },
+    "entities/wandering_trader": {
+      "raw": {
+        "random_sequence": "minecraft:entities/wandering_trader",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/wandering_trader.json",
+      "source_subdir": "entities"
+    },
+    "entities/warden": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "name": "minecraft:sculk_catalyst",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/warden",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/warden.json",
+      "source_subdir": "entities"
+    },
+    "entities/witch": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:glowstone_dust",
+                "type": "minecraft:item"
+              },
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:sugar",
+                "type": "minecraft:item"
+              },
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:spider_eye",
+                "type": "minecraft:item"
+              },
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:glass_bottle",
+                "type": "minecraft:item"
+              },
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:gunpowder",
+                "type": "minecraft:item"
+              },
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:stick",
+                "type": "minecraft:item",
+                "weight": 2
+              }
+            ],
+            "rolls": {
+              "max": 3.0,
+              "min": 1.0,
+              "type": "minecraft:uniform"
+            }
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 8.0,
+                      "min": 4.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:redstone",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/witch",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/witch.json",
+      "source_subdir": "entities"
+    },
+    "entities/wither": {
+      "raw": {
+        "random_sequence": "minecraft:entities/wither",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/wither.json",
+      "source_subdir": "entities"
+    },
+    "entities/wither_skeleton": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": -1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:coal",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:bone",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.035,
+                  "per_level_above_first": 0.01,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.025
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:wither_skeleton_skull",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/wither_skeleton",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/wither_skeleton.json",
+      "source_subdir": "entities"
+    },
+    "entities/wolf": {
+      "raw": {
+        "random_sequence": "minecraft:entities/wolf",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/wolf.json",
+      "source_subdir": "entities"
+    },
+    "entities/zoglin": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 1.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rotten_flesh",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/zoglin",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/zoglin.json",
+      "source_subdir": "entities"
+    },
+    "entities/zombie": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rotten_flesh",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "conditions": [
+                  {
+                    "condition": "minecraft:entity_properties",
+                    "entity": "this",
+                    "predicate": {
+                      "vehicle": {
+                        "type": "minecraft:zombie_horse"
+                      }
+                    }
+                  }
+                ],
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:red_mushroom",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.035,
+                  "per_level_above_first": 0.01,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.025
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:iron_ingot",
+                "type": "minecraft:item"
+              },
+              {
+                "name": "minecraft:carrot",
+                "type": "minecraft:item"
+              },
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "name": "minecraft:potato",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:entity_properties",
+                "entity": "this",
+                "predicate": {
+                  "flags": {
+                    "is_baby": true
+                  },
+                  "vehicle": {
+                    "type": "minecraft:chicken"
+                  }
+                }
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:music_disc_lava_chicken",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/zombie",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/zombie.json",
+      "source_subdir": "entities"
+    },
+    "entities/zombie_horse": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 2.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rotten_flesh",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/zombie_horse",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/zombie_horse.json",
+      "source_subdir": "entities"
+    },
+    "entities/zombie_nautilus": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              }
+            ],
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 3.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rotten_flesh",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/zombie_nautilus",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/zombie_nautilus.json",
+      "source_subdir": "entities"
+    },
+    "entities/zombie_villager": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 2.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rotten_flesh",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.035,
+                  "per_level_above_first": 0.01,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.025
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:iron_ingot",
+                "type": "minecraft:item"
+              },
+              {
+                "name": "minecraft:carrot",
+                "type": "minecraft:item"
+              },
+              {
+                "functions": [
+                  {
+                    "conditions": [
+                      {
+                        "condition": "minecraft:any_of",
+                        "terms": [
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "this",
+                            "predicate": {
+                              "flags": {
+                                "is_on_fire": true
+                              }
+                            }
+                          },
+                          {
+                            "condition": "minecraft:entity_properties",
+                            "entity": "direct_attacker",
+                            "predicate": {
+                              "equipment": {
+                                "mainhand": {
+                                  "predicates": {
+                                    "minecraft:enchantments": [
+                                      {
+                                        "enchantments": "#minecraft:smelts_loot"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "function": "minecraft:furnace_smelt"
+                  }
+                ],
+                "name": "minecraft:potato",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/zombie_villager",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/zombie_villager.json",
+      "source_subdir": "entities"
+    },
+    "entities/zombified_piglin": {
+      "raw": {
+        "pools": [
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:rotten_flesh",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "entries": [
+              {
+                "functions": [
+                  {
+                    "add": false,
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "function": "minecraft:set_count"
+                  },
+                  {
+                    "count": {
+                      "max": 1.0,
+                      "min": 0.0,
+                      "type": "minecraft:uniform"
+                    },
+                    "enchantment": "minecraft:looting",
+                    "function": "minecraft:enchanted_count_increase"
+                  }
+                ],
+                "name": "minecraft:gold_nugget",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          },
+          {
+            "bonus_rolls": 0.0,
+            "conditions": [
+              {
+                "condition": "minecraft:killed_by_player"
+              },
+              {
+                "condition": "minecraft:random_chance_with_enchanted_bonus",
+                "enchanted_chance": {
+                  "base": 0.035,
+                  "per_level_above_first": 0.01,
+                  "type": "minecraft:linear"
+                },
+                "enchantment": "minecraft:looting",
+                "unenchanted_chance": 0.025
+              }
+            ],
+            "entries": [
+              {
+                "name": "minecraft:gold_ingot",
+                "type": "minecraft:item"
+              }
+            ],
+            "rolls": 1.0
+          }
+        ],
+        "random_sequence": "minecraft:entities/zombified_piglin",
+        "type": "minecraft:entity"
+      },
+      "source_path": "data/minecraft/loot_table/entities/zombified_piglin.json",
+      "source_subdir": "entities"
+    }
+  }
+}
