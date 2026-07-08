@@ -7,6 +7,12 @@ cmake-build-*/
 # P4 telemetry event logs (runtime output; PHYRIAGER_TELEMETRY_DIR default)
 telemetry/
 
+# Runtime persistent agent state (routes/lessons; PHYRIAGER_STATE_DIR default)
+state/
+
+# Supervisor daemon outputs (DIGEST.json / INBOX.jsonl)
+supervisor/
+
 # Vendored WebView2 / large runtime blobs (if any land later)
 *.cab
 
