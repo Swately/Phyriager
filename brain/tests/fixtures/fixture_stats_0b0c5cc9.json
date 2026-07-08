@@ -1,0 +1,100 @@
+{
+  "stats": {
+    "minecraft:custom": {
+      "minecraft:interact_with_crafting_table": 1,
+      "minecraft:talked_to_villager": 1,
+      "minecraft:time_since_rest": 106842,
+      "minecraft:walk_one_cm": 787665,
+      "minecraft:leave_game": 27,
+      "minecraft:walk_under_water_one_cm": 1643,
+      "minecraft:damage_taken": 6425,
+      "minecraft:play_time": 2031467,
+      "minecraft:jump": 12442,
+      "minecraft:time_since_death": 0,
+      "minecraft:drop": 2,
+      "minecraft:sprint_one_cm": 170856,
+      "minecraft:sleep_in_bed": 1,
+      "minecraft:fall_one_cm": 89458,
+      "minecraft:total_world_time": 2079395,
+      "minecraft:swim_one_cm": 982,
+      "minecraft:fly_one_cm": 32558,
+      "minecraft:walk_on_water_one_cm": 53233,
+      "minecraft:climb_one_cm": 42,
+      "minecraft:deaths": 8
+    },
+    "minecraft:dropped": {
+      "minecraft:lime_bed": 1,
+      "minecraft:oak_log": 1
+    },
+    "minecraft:crafted": {
+      "minecraft:torch": 32,
+      "minecraft:furnace": 2,
+      "minecraft:stick": 36,
+      "minecraft:jungle_planks": 8,
+      "minecraft:wooden_pickaxe": 3,
+      "minecraft:oak_planks": 80,
+      "minecraft:birch_planks": 16,
+      "minecraft:stone_pickaxe": 3,
+      "minecraft:crafting_table": 16
+    },
+    "minecraft:picked_up": {
+      "minecraft:egg": 1,
+      "minecraft:lime_bed": 1,
+      "minecraft:diorite": 222,
+      "minecraft:dirt": 312,
+      "minecraft:stick": 2,
+      "minecraft:cobblestone": 100,
+      "minecraft:white_wool": 1,
+      "minecraft:raw_copper": 288,
+      "minecraft:torch": 1,
+      "minecraft:leaf_litter": 6,
+      "minecraft:coal": 8,
+      "minecraft:oak_log": 21,
+      "minecraft:sand": 16,
+      "minecraft:birch_log": 5,
+      "minecraft:wheat_seeds": 3,
+      "minecraft:mutton": 1,
+      "minecraft:jungle_log": 2
+    },
+    "minecraft:mined": {
+      "minecraft:tall_grass": 5,
+      "minecraft:bush": 1,
+      "minecraft:dirt": 30,
+      "minecraft:vine": 5,
+      "minecraft:lime_bed": 1,
+      "minecraft:diorite": 29,
+      "minecraft:coal_ore": 8,
+      "minecraft:grass_block": 49,
+      "minecraft:cobblestone": 1,
+      "minecraft:short_grass": 20,
+      "minecraft:wall_torch": 1,
+      "minecraft:sand": 16,
+      "minecraft:oak_leaves": 18,
+      "minecraft:birch_log": 5,
+      "minecraft:leaf_litter": 2,
+      "minecraft:oak_log": 23,
+      "minecraft:jungle_log": 2,
+      "minecraft:dead_bush": 2,
+      "minecraft:copper_ore": 7,
+      "minecraft:stone": 123
+    },
+    "minecraft:killed_by": {
+      "minecraft:husk": 1
+    },
+    "minecraft:used": {
+      "minecraft:sand": 16,
+      "minecraft:jungle_planks": 8,
+      "minecraft:wooden_pickaxe": 64,
+      "minecraft:egg": 1,
+      "minecraft:torch": 2,
+      "minecraft:stone_pickaxe": 191,
+      "minecraft:dirt": 6,
+      "minecraft:cobblestone": 7
+    },
+    "minecraft:broken": {
+      "minecraft:stone_pickaxe": 1,
+      "minecraft:wooden_pickaxe": 1
+    }
+  },
+  "DataVersion": 4790
+}
