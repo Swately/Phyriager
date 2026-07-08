@@ -16,6 +16,7 @@
 
 #include <voyager/VoyagerPlannerLogic.hpp>
 #include <voyager/EventLog.hpp>          // P4 (ADVANCEMENT_GRAPH S5): "llm" round-trip telemetry
+#include <voyager/Lessons.hpp>           // P7 (ADVANCEMENT_GRAPH S8): bounded lessons digest block
 #include <voyager/ActionTranslator.hpp>  // action_from_tool_call (§4/§5, Phase 1c)
 #include <voyager/FrameTap.hpp>          // FR-PHYRIAGER-5 5c: non-fatal frame reader (SCOUT)
 #include <voyager/FrameHiTap.hpp>        // FR-PHYRIAGER-6: hi-res INSPECT reader
@@ -984,6 +985,27 @@ void VoyagerPlannerLogic::compose_prompt_and_start_async_() noexcept
             mj = str_append(s_messages_json, mj, (int)sizeof(s_messages_json), "\\nvision: ");
             mj = json_esc_append(s_messages_json, mj, (int)sizeof(s_messages_json),
                                   s_vlm_digest, std::strlen(s_vlm_digest));
+        }
+    }
+
+    // ── P7 (ADVANCEMENT_GRAPH S8): inject bounded lessons digest block ────────
+    // ctx key = "planner|biome<N>": this tick loop does not track a WorldGraph goal/primitive
+    // (WorldGraph.hpp/next_goal() is not wired into VoyagerPlannerLogic as of P7 — that
+    // integration is separate, later work), so `biome` is the only stable per-cycle context
+    // signal available here; "planner" names this generic text-planner routine (there is no
+    // finer-grained primitive selector at this call site to key on instead). compose_lessons_block
+    // itself enforces the <=512-char, whole-entries-only bound (Lessons.hpp); a nullptr lessons_
+    // (tests/standalone) or an empty result skips the block entirely, same as the vision digest.
+    if (lessons_ != nullptr) {
+        char lessons_ctx_key[64];
+        std::snprintf(lessons_ctx_key, sizeof(lessons_ctx_key), "planner|biome%u", biome);
+        char lessons_block[Lessons::kDigestMaxChars + 1];
+        const std::size_t ll = compose_lessons_block(*lessons_, lessons_ctx_key,
+                                                       lessons_block, sizeof(lessons_block));
+        if (ll > 0) {
+            mj = str_append(s_messages_json, mj, (int)sizeof(s_messages_json), "\\n");
+            mj = json_esc_append(s_messages_json, mj, (int)sizeof(s_messages_json),
+                                  lessons_block, ll);
         }
     }
 

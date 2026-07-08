@@ -44,6 +44,7 @@ namespace phyriad::voyager {
 namespace pa = phyriad::architecture;
 
 class EventLog;   // P4 (ADVANCEMENT_GRAPH S5): the telemetry sink for the "llm" round-trip record.
+class Lessons;    // P7 (ADVANCEMENT_GRAPH S8): the context-keyed lessons store (digest injection).
 
 // ── VoyagerChatResult ─────────────────────────────────────────────────────────
 // Mirrors master::ChatResultCode; no dep on master_holon_lib.
@@ -121,7 +122,9 @@ namespace VoyagerOllamaClientShutdown {
 //   tap_ DataTap (5 fn pointers + ctx = 6 × 8)                         48 B
 //   VoyagerOllamaClient (264 B)                                       264 B
 //   model_[64]                                                         64 B
-//   Total                                                             416 B ✓ (≤ 4 KiB)
+//   event_log_ + llm_start_ms_ + llm_start_tick_ (P4)                  24 B
+//   lessons_ pointer (P7)                                               8 B
+//   Total                                                             448 B ✓ (≤ 4 KiB)
 struct VoyagerPlannerLogic {
     // HolonLogic concept members.  Empty type lists since the DataTap abstraction
     // is the perception layer; no direct Blackboard/ring wiring in v0.
@@ -187,6 +190,15 @@ struct VoyagerPlannerLogic {
     // True while a plan is in flight (an async LLM call has been started, not yet processed).
     [[nodiscard]] bool is_planning() const noexcept { return dispatch_state_ == 1u; }
 
+    // ── P7 (ADVANCEMENT_GRAPH S8): lessons digest injection ───────────────────
+    // Wire the context-keyed lessons store; compose_prompt_and_start_async_() then appends a
+    // bounded "lessons: ..." block (compose_lessons_block(), Lessons.hpp) to the prompt digest
+    // for the current context (routine="planner" + the perceived biome — see the .cpp for why:
+    // this tick loop does not yet track a WorldGraph goal/primitive, so biome is the only stable
+    // context signal available at the injection point today). Not owned; nullptr = no lessons
+    // block (tests/standalone, matching the event_log_ nullptr convention above).
+    void set_lessons(const Lessons* lessons) noexcept { lessons_ = lessons; }
+
     // ── Constants ─────────────────────────────────────────────────────────────
     // Real model tags confirmed by audit #1 (HOLONIUM_AUDIT_LOG.md):
     //   Planner  → qwen3:14b (4090, §1 Models)
@@ -215,6 +227,8 @@ struct VoyagerPlannerLogic {
     EventLog*             event_log_          = nullptr;  // telemetry sink (not owned; nullptr = off)
     uint64_t              llm_start_ms_       = 0;        // wall epoch ms when the in-flight call started
     uint64_t              llm_start_tick_     = 0;        // game tick the in-flight call was composed at
+    // P7 lessons digest injection (+8 B → still ≪ 4 KiB budget; see set_lessons() above).
+    const Lessons*         lessons_            = nullptr;  // context-keyed lessons store (not owned; nullptr = off)
 
 private:
     // ── Helpers (implemented in VoyagerPlannerLogic.cpp) ──────────────────────
