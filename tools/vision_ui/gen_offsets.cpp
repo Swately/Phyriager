@@ -115,6 +115,24 @@ int main() {
         SZ(FramePayload), (unsigned)frame::kW, (unsigned)frame::kH, (unsigned)frame::kC);
     std::printf("    },\n");
 
+    // ── LocalMapHeader / LocalMapPayload (localmap.v1, for /localmap.bin) ───
+    std::printf("    'localmap': {\n");
+    std::printf("        'name': 'phyriager.localmap.v1', 'magic': 0x%08X, 'version': %u,\n",
+        (unsigned)kLocalMapMagic, (unsigned)kLocalMapVersion);
+    std::printf("        'header_size': %lu, 'h_magic': %lu, 'h_version': %lu, 'h_seq': %lu, 'h_pid': %lu,\n",
+        SZ(LocalMapHeader), OFF(LocalMapHeader, magic), OFF(LocalMapHeader, version),
+        OFF(LocalMapHeader, seq), OFF(LocalMapHeader, agent_pid));
+    std::printf("        'payload_size': %lu,\n", SZ(LocalMapPayload));
+    std::printf("        'origin_x': %lu, 'origin_y': %lu, 'origin_z': %lu,\n",
+        OFF(LocalMapPayload, origin_x), OFF(LocalMapPayload, origin_y), OFF(LocalMapPayload, origin_z));
+    std::printf("        'eye_yaw': %lu, 'eye_pitch': %lu, 'active_r': %lu, 'game_tick': %lu,\n",
+        OFF(LocalMapPayload, eye_yaw), OFF(LocalMapPayload, eye_pitch),
+        OFF(LocalMapPayload, active_r), OFF(LocalMapPayload, game_tick));
+    std::printf("        'cell': %lu, 'light': %lu, 'side': %d, 'cells': %lu\n",
+        OFF(LocalMapPayload, cell), OFF(LocalMapPayload, light),
+        localmap::kSide, (unsigned long)localmap::kCells);
+    std::printf("    },\n");
+
     std::printf("}\n");
     return 0;
 }

@@ -6,7 +6,9 @@
 # + magic/ABI gated), reconstructs ABSOLUTE geometry (ray hit points + entity /
 # interactable world positions — mirroring Voyager.java's exact fan formula),
 # tails the newest telemetry JSONL (torn-line tolerant), passes through mind.json
-# + supervisor DIGEST.json, and serves index.html + an SSE stream + /frame.png.
+# + supervisor DIGEST.json, and serves index.html + an SSE stream + /frame.png
+# (seq-guarded: X-Frame-Seq/ETag, unchanged => 304) + /localmap.bin (PIVOT #2:
+# the honest 3-D local map, raw little-endian header+cells+light).
 #
 # It CONSUMES every source read-only: another SHM reader (never a writer — it uses
 # OpenFileMapping(FILE_MAP_READ), so it can NEVER create a phantom region that
@@ -74,6 +76,14 @@ OFFSETS_V3 = {
         'h_w': 16, 'h_h': 20, 'h_channels': 24, 'h_game_tick': 32,
         'h_stamp_ns': 40, 'h_flip_v': 48,
         'payload_size': 248832, 'w': 384, 'h': 216, 'channels': 3
+    },
+    'localmap': {
+        'name': 'phyriager.localmap.v1', 'magic': 0x50484C4D, 'version': 2,
+        'header_size': 16, 'h_magic': 0, 'h_version': 4, 'h_seq': 8, 'h_pid': 12,
+        'payload_size': 235336,
+        'origin_x': 0, 'origin_y': 4, 'origin_z': 8,
+        'eye_yaw': 12, 'eye_pitch': 16, 'active_r': 20, 'game_tick': 24,
+        'cell': 32, 'light': 117681, 'side': 49, 'cells': 117649
     },
 }
 
@@ -421,8 +431,16 @@ class FrameReader:
             return False
         return True
 
+    def seq(self):
+        """Current publish counter (the seqlock seq), or None when not live. Even =
+        consistent; the PIVOT frame-skip contract keys off this value."""
+        if not self.live():
+            return None
+        return self.shm.u32(self.F['h_seq'])
+
     def read_rgb(self, retries=3):
-        """Seqlock-consistent read of the frame. Returns (w, h, rgb_bytes, flip_v) or None."""
+        """Seqlock-consistent read of the frame. Returns (w, h, rgb_bytes, flip_v, seq)
+        or None."""
         if not self.live():
             return None
         F = self.F
@@ -437,8 +455,78 @@ class FrameReader:
             rgb = self.shm.copy(F['header_size'], F['payload_size'])
             s1 = self.shm.u32(seq_off)
             if s0 == s1 and (s1 & 1) == 0:
-                return (w, h, rgb, flip_v)
+                return (w, h, rgb, flip_v, s1)
         return None
+
+
+# ── localmap.v1 reader (PIVOT DELTA #2 — /localmap.bin) ────────────────────────
+class LocalMapReader:
+    """Seqlock-consistent reader for phyriager.localmap.v1 (magic 0x50484C4D, v2).
+    Serves the raw little-endian /localmap.bin body:
+      header {origin x,y,z i32*3, active_r i32, game_tick u64, side u32=49}
+      + cell[side^3] u8 + light[side^3] u8.
+    Same gate + <=3-retry contract as the other channels; keeps the last good body
+    across torn reads (mirrors ipc's keep-previous-snapshot contract)."""
+
+    def __init__(self, retries=3):
+        self.shm = WinShm()
+        self.L = OFFSETS_V3['localmap']
+        self.name = self.L['name']
+        self.total = self.L['header_size'] + self.L['payload_size']
+        self.retries = retries
+        self._refused = False
+        self._last = None
+
+    def live(self):
+        if self._refused:
+            return False
+        if not self.shm.attach(self.name, self.total):
+            return False
+        magic = self.shm.u32(self.L['h_magic'])
+        if magic == 0:
+            return False
+        if magic != self.L['magic']:
+            sys.stderr.write("[bridge] REFUSED localmap grifo: magic 0x%08X != 0x%08X\n"
+                             % (magic, self.L['magic']))
+            self._refused = True
+            self.shm.detach()
+            return False
+        ver = self.shm.u32(self.L['h_version'])
+        if ver != self.L['version']:
+            sys.stderr.write("[bridge] REFUSED localmap grifo: version %d != %d\n"
+                             % (ver, self.L['version']))
+            self._refused = True
+            self.shm.detach()
+            return False
+        return True
+
+    def read_bin(self):
+        """Compose the /localmap.bin response body from a consistent snapshot.
+        Returns bytes, the last good body on a persistently torn read, or None
+        when the channel is absent/refused and nothing good was ever read."""
+        if not self.live():
+            return None
+        L = self.L
+        seq_off = L['h_seq']
+        for _ in range(self.retries):
+            s0 = self.shm.u32(seq_off)
+            if s0 & 1:
+                continue  # writer mid-update — spin
+            payload = self.shm.copy(L['header_size'], L['payload_size'])
+            s1 = self.shm.u32(seq_off)
+            if s0 == s1 and (s1 & 1) == 0:
+                ox = struct.unpack_from('<i', payload, L['origin_x'])[0]
+                oy = struct.unpack_from('<i', payload, L['origin_y'])[0]
+                oz = struct.unpack_from('<i', payload, L['origin_z'])[0]
+                active_r = struct.unpack_from('<I', payload, L['active_r'])[0]
+                tick = struct.unpack_from('<Q', payload, L['game_tick'])[0]
+                n = L['cells']
+                body = (struct.pack('<iiiiQI', ox, oy, oz, active_r, tick, L['side'])
+                        + payload[L['cell']:L['cell'] + n]
+                        + payload[L['light']:L['light'] + n])
+                self._last = body
+                return body
+        return self._last  # torn beyond retries: last good body (None if never read)
 
 
 def encode_png(width, height, rgb, flip_v=0):
@@ -538,6 +626,7 @@ class Sources:
     def __init__(self, args):
         self.perc = PerceptionReader()
         self.frame = FrameReader()
+        self.localmap = LocalMapReader()
         self.telemetry_dir = args.telemetry_dir
         self.mind_path = args.mind
         self.digest_path = args.digest
@@ -557,21 +646,33 @@ class Sources:
             return d
 
     def frame_png(self):
+        """Returns (png_bytes, seq) or None."""
         with self.lock:
             got = self.frame.read_rgb()
         if got is None:
             return None
-        w, h, rgb, flip_v = got
-        return encode_png(w, h, rgb, flip_v)
+        w, h, rgb, flip_v, seq = got
+        return (encode_png(w, h, rgb, flip_v), seq)
+
+    def frame_seq(self):
+        """Current frame publish counter (cheap — no pixel copy), or None."""
+        with self.lock:
+            return self.frame.seq()
+
+    def localmap_bin(self):
+        """Raw /localmap.bin body or None (channel absent/refused, nothing cached)."""
+        with self.lock:
+            return self.localmap.read_bin()
 
     def status(self):
         with self.lock:
             shm = self.perc.live()
+            lm = self.localmap.live()
         tel = TelemetryTailer(self.telemetry_dir).has_source()
         mind = read_json_file(self.mind_path) is not None
         digest = read_json_file(self.digest_path) is not None
         return {'shm': shm, 'telemetry': tel, 'mind': mind, 'digest': digest,
-                'abi': OFFSETS_V3['version']}
+                'localmap': lm, 'abi': OFFSETS_V3['version']}
 
 
 PLACEHOLDER_HTML = """<!doctype html><html><head><meta charset="utf-8">
@@ -611,6 +712,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_events()
         if path == '/frame.png':
             return self._serve_frame()
+        if path == '/localmap.bin':
+            return self._serve_localmap()
         if path == '/' or path == '/index.html':
             return self._serve_index()
         return self._serve_static(path)
@@ -648,16 +751,47 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _serve_frame(self):
-        png = self.sources.frame_png()
-        if png is None:
+        # PIVOT frame-skip contract: the client echoes the last X-Frame-Seq it saw
+        # (or an If-None-Match ETag); an unchanged, consistent (even) seq => 304, no
+        # body, no 243 KB pixel copy, no PNG encode.
+        client_seq = self.headers.get('X-Frame-Seq')
+        if client_seq is None:
+            inm = self.headers.get('If-None-Match')
+            if inm:
+                client_seq = inm.strip().strip('"')
+        if client_seq is not None:
+            cur = self.sources.frame_seq()
+            if cur is not None and (cur & 1) == 0 and str(cur) == client_seq.strip():
+                self.send_response(304)
+                self.send_header('X-Frame-Seq', str(cur))
+                self.send_header('ETag', '"%d"' % cur)
+                self.end_headers()
+                return
+        got = self.sources.frame_png()
+        if got is None:
             self.send_error(404, 'frame.v1 channel absent')
             return
+        png, seq = got
         self.send_response(200)
         self.send_header('Content-Type', 'image/png')
         self.send_header('Content-Length', str(len(png)))
         self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Frame-Seq', str(seq))
+        self.send_header('ETag', '"%d"' % seq)
         self.end_headers()
         self.wfile.write(png)
+
+    def _serve_localmap(self):
+        body = self.sources.localmap_bin()
+        if body is None:
+            self.send_error(404, 'localmap.v1 channel absent')
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/octet-stream')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
 
     def _serve_events(self):
         self.send_response(200)
@@ -737,7 +871,8 @@ def main(argv=None):
     sys.stderr.write("[bridge] serving on http://127.0.0.1:%d  (ABI v%d)\n"
                      "[bridge]   /            index.html (%s)\n"
                      "[bridge]   /events      SSE: perception 10Hz | telemetry live | mind/digest/status 1Hz\n"
-                     "[bridge]   /frame.png   latest frame.v1 (404 if absent)\n"
+                     "[bridge]   /frame.png   latest frame.v1 (404 if absent; X-Frame-Seq guarded, 304 on match)\n"
+                     "[bridge]   /localmap.bin latest localmap.v1 raw dump (404 if absent)\n"
                      "[bridge]   telemetry=%s  mind=%s  digest=%s\n"
                      % (args.port, OFFSETS_V3['version'],
                         'present' if os.path.isfile(os.path.join(args.state_dir, 'index.html')) else 'placeholder',

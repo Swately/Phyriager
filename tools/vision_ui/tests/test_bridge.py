@@ -11,6 +11,8 @@
 #   D  /frame.png: synthetic frame.v1 ⇒ a valid stdlib PNG
 #   E  end-to-end SSE: /events yields a perception + status frame; a telemetry line
 #      appended to the tail dir is passed through; a real smoke file is tailed too.
+#   G  PIVOT deltas: /localmap.bin (404 absent; synthetic 49^3 round-trip: origin +
+#      sampled cells/light; status.localmap) + /frame.png X-Frame-Seq/ETag 304 skip.
 #
 # Run:  python tests/test_bridge.py        (from tools/vision_ui/)
 #
@@ -259,7 +261,8 @@ def test_D_frame():
     got = fr.read_rgb()
     check(got is not None, "seqlock frame read")
     if got:
-        w, h, rgb, flip = got
+        w, h, rgb, flip, seq = got
+        check(seq == 0, "frame read returns the publish seq (%d)" % seq)
         png = bridge.encode_png(w, h, rgb, flip)
     check(png is not None and png[:8] == b'\x89PNG\r\n\x1a\n', "PNG signature present")
     if png:
@@ -352,8 +355,9 @@ def test_E_sse(mm, telemetry_dir):
               % (pj['t'], pj['pos'], pj['yaw'], len(pj['rays']), pj['entities'][0] if pj['entities'] else None))
     if captured['status']:
         sj = bridge.json.loads(captured['status'])
-        check(sj['shm'] is True and sj['abi'] == 3 and sj['digest'] is False,
-              "status: shm=True abi=3 digest=False (degrade)  ->  %r" % sj)
+        check(sj['shm'] is True and sj['abi'] == 3 and sj['digest'] is False
+              and sj.get('localmap') is False,
+              "status: shm=True abi=3 digest=False localmap=False (degrade)  ->  %r" % sj)
     if captured['telemetry']:
         print("   telemetry SSE: %s" % captured['telemetry'])
         tj = bridge.json.loads(captured['telemetry'])
@@ -361,6 +365,120 @@ def test_E_sse(mm, telemetry_dir):
               "telemetry passthrough is the raw pinned envelope {t,w,k,d}")
 
     httpd.shutdown()
+    fm.close()
+
+
+def test_G_localmap_and_304(mm, telemetry_dir):
+    print("[G] PIVOT deltas: /localmap.bin round-trip + /frame.png X-Frame-Seq 304 path")
+    L = OFF['localmap']
+    LM_TOTAL = L['header_size'] + L['payload_size']
+    write_perception(mm, version=3, seq=0)
+
+    class Args:
+        pass
+    a = Args()
+    a.telemetry_dir = telemetry_dir
+    a.mind = 'G:/Phyriager/tools/mindview/phyriager_mind.json'
+    a.digest = 'G:/Phyriager/does_not_exist/DIGEST.json'
+    bridge.Handler.sources = bridge.Sources(a)
+    bridge.Handler.state_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    httpd = bridge.Server(('127.0.0.1', 0), bridge.Handler)
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    time.sleep(0.2)
+    base_url = 'http://127.0.0.1:%d' % port
+
+    # a) channel ABSENT -> 404
+    try:
+        urllib.request.urlopen(base_url + '/localmap.bin', timeout=3)
+        check(False, "GET /localmap.bin with absent channel should 404")
+    except urllib.error.HTTPError as e:
+        check(e.code == 404, "GET /localmap.bin (channel absent) -> %d" % e.code)
+
+    # b) create the synthetic localmap region: deterministic 49^3 pattern
+    lm = mmap.mmap(-1, LM_TOTAL, tagname=L['name'], access=mmap.ACCESS_WRITE)
+    lm[0:LM_TOTAL] = b'\x00' * LM_TOTAL
+    w_u32(lm, L['h_seq'], 0)
+    w_u32(lm, L['h_version'], L['version'])
+    pb = L['header_size']
+    GT_ORIGIN = (-124, 15, 987)
+    GT_R, GT_TICK = 12, 777888
+    w_i32(lm, pb + L['origin_x'], GT_ORIGIN[0])
+    w_i32(lm, pb + L['origin_y'], GT_ORIGIN[1])
+    w_i32(lm, pb + L['origin_z'], GT_ORIGIN[2])
+    w_u32(lm, pb + L['active_r'], GT_R)
+    w_u64(lm, pb + L['game_tick'], GT_TICK)
+    n = L['cells']
+    cells_pat = bytes(((i * 7 + 3) & 0xFF) for i in range(n))
+    light_pat = bytes((i % 16) for i in range(n))
+    lm[pb + L['cell']: pb + L['cell'] + n] = cells_pat
+    lm[pb + L['light']: pb + L['light'] + n] = light_pat
+    w_u32(lm, L['h_magic'], L['magic'])   # magic last
+
+    # c) round-trip over HTTP: header + sampled cells/light
+    try:
+        with urllib.request.urlopen(base_url + '/localmap.bin', timeout=3) as resp:
+            body = resp.read()
+        expect_len = 28 + 2 * n
+        check(len(body) == expect_len, "/localmap.bin body length %d (28 + 2*%d)" % (len(body), n))
+        ox, oy, oz, ar, tick, side = struct.unpack_from('<iiiiQI', body, 0)
+        check((ox, oy, oz) == GT_ORIGIN, "origin round-trips -> (%d,%d,%d)" % (ox, oy, oz))
+        check(ar == GT_R and tick == GT_TICK and side == 49,
+              "active_r/game_tick/side round-trip -> r=%d tick=%d side=%d" % (ar, tick, side))
+        cells = body[28:28 + n]
+        light = body[28 + n:28 + 2 * n]
+        # sample: first, an arbitrary interior index, the center cell (24,24,24), the last
+        center = ((24 * 49 + 24) * 49 + 24)
+        for idx in (0, 1234, center, n - 1):
+            check(cells[idx] == cells_pat[idx] and light[idx] == light_pat[idx],
+                  "cell+light[%d] match pattern (cell=%d light=%d)" % (idx, cells[idx], light[idx]))
+        # status now reports the channel live
+        st = bridge.Handler.sources.status()
+        check(st['localmap'] is True, "status.localmap flips True when the channel is up -> %r" % st)
+    except Exception as e:
+        check(False, "/localmap.bin round-trip raised: %r" % e)
+
+    # d) /frame.png 304 path: fresh frame region with an EVEN nonzero seq
+    F = OFF['frame']
+    fm = mmap.mmap(-1, FRAME_TOTAL, tagname=F['name'], access=mmap.ACCESS_WRITE)
+    fm[0:FRAME_TOTAL] = b'\x00' * FRAME_TOTAL
+    w_u32(fm, F['h_seq'], 6)
+    w_u32(fm, F['h_version'], F['version'])
+    w_u32(fm, F['h_w'], F['w'])
+    w_u32(fm, F['h_h'], F['h'])
+    w_u32(fm, F['h_channels'], F['channels'])
+    w_u32(fm, F['h_magic'], F['magic'])
+    try:
+        with urllib.request.urlopen(base_url + '/frame.png', timeout=3) as r1:
+            _ = r1.read()
+            seq_hdr = r1.headers.get('X-Frame-Seq')
+        check(seq_hdr == '6', "200 response carries X-Frame-Seq (%r)" % seq_hdr)
+        # matching seq -> 304, no body
+        req = urllib.request.Request(base_url + '/frame.png', headers={'X-Frame-Seq': seq_hdr})
+        try:
+            urllib.request.urlopen(req, timeout=3)
+            check(False, "matching X-Frame-Seq should yield 304")
+        except urllib.error.HTTPError as e:
+            check(e.code == 304 and e.headers.get('X-Frame-Seq') == '6' and e.read() == b'',
+                  "matching X-Frame-Seq -> 304, empty body, echoes X-Frame-Seq")
+        # stale seq -> full 200 again
+        req = urllib.request.Request(base_url + '/frame.png', headers={'X-Frame-Seq': '4'})
+        with urllib.request.urlopen(req, timeout=3) as r3:
+            body3 = r3.read()
+        check(r3.status == 200 and body3[:8] == b'\x89PNG\r\n\x1a\n',
+              "stale X-Frame-Seq -> full 200 PNG (%d bytes)" % len(body3))
+        # If-None-Match ETag form also honoured
+        req = urllib.request.Request(base_url + '/frame.png', headers={'If-None-Match': '"6"'})
+        try:
+            urllib.request.urlopen(req, timeout=3)
+            check(False, "matching If-None-Match should yield 304")
+        except urllib.error.HTTPError as e:
+            check(e.code == 304, "matching If-None-Match ETag -> 304")
+    except Exception as e:
+        check(False, "/frame.png 304-path raised: %r" % e)
+
+    httpd.shutdown()
+    lm.close()
     fm.close()
 
 
@@ -398,6 +516,7 @@ def main():
         test_D_frame()
         test_E_sse(mm, tmpdir)
         test_F_real_telemetry()
+        test_G_localmap_and_304(mm, tmpdir)
     finally:
         mm.close()
     print("\n=== %s ===" % ("ALL PASS" if not _fails else "FAILURES: %d" % len(_fails)))
