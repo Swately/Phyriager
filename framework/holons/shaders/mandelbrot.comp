@@ -1,0 +1,62 @@
+#version 450
+// mandelbrot.comp — a REAL float workload for the heterogeneous bridge showcase. One float
+// partial per fragment: invocation j sums the smooth escape-time over fragment (base+j)'s
+// pixel range [f*per, min(f*per+per, total_items)). FLOAT math, so CPU and GPU partials
+// diverge slightly (FMA / reassociation) — the correctness gate is "within float tolerance",
+// NOT bit-exact (cf. the integer-exact frag_sum.comp). Must match the C++ host_mandel in
+// framework/holons/tests/test_mandelbrot.cpp op-for-op. Buffer addressed by 64-bit device
+// address (buffer_reference), like the other kernels.
+// Regenerate (then re-wrap the words into shaders/mandelbrot_spv.h):
+//   glslc -O --target-env=vulkan1.2 framework/holons/shaders/mandelbrot.comp -mfmt=num -o -
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer F32Buf {
+    float v[];
+};
+
+layout(push_constant) uniform Push {
+    F32Buf out_;          // 64-bit device address of the per-fragment float partial buffer
+    uint   base;          // first fragment index this dispatch owns
+    uint   count;         // number of fragments in this dispatch
+    uint   per;           // pixels per fragment
+    uint   total_items;   // total pixels (width*height)
+    uint   width;
+    uint   height;
+    uint   max_iter;
+    uint   _pad;          // keep the block 8-byte aligned (40 B), matching the C++ struct
+} pc;
+
+float smooth_escape(uint idx) {
+    uint  px = idx % pc.width;
+    uint  py = idx / pc.width;
+    float cx = -2.5  + (3.5 * float(px)) / float(pc.width);
+    float cy = -1.25 + (2.5 * float(py)) / float(pc.height);
+    float zx = 0.0, zy = 0.0;
+    uint  n = 0u;
+    for (; n < pc.max_iter; ++n) {
+        float x2 = zx * zx, y2 = zy * zy;
+        if (x2 + y2 > 4.0) break;
+        float t = x2 - y2 + cx;
+        zy = 2.0 * zx * zy + cy;
+        zx = t;
+    }
+    if (n >= pc.max_iter) return float(pc.max_iter);
+    float mag = sqrt(zx * zx + zy * zy);
+    return float(n) + 1.0 - log2(log2(max(mag, 1.0000001)));
+}
+
+void main() {
+    uint j = gl_GlobalInvocationID.x;
+    if (j >= pc.count) return;
+    uint f  = pc.base + j;
+    uint lo = f * pc.per;
+    if (lo >= pc.total_items) { pc.out_.v[j] = 0.0; return; }   // empty trailing fragment
+    uint hi = (lo + pc.per < pc.total_items) ? (lo + pc.per) : pc.total_items;
+    float s = 0.0;
+    for (uint i = lo; i < hi; ++i) s += smooth_escape(i);
+    pc.out_.v[j] = s;
+}
+// Made with my soul - Swately <3

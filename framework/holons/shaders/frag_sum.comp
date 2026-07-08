@@ -1,0 +1,41 @@
+#version 450
+// frag_sum.comp — the P3 heterogeneous determinism kernel: one uint32 partial per
+// fragment. Invocation j computes partial[j] = Σ g(i) for i in fragment (base+j)'s
+// item range [f*per, min(f*per+per, total_items)), with g(i) = i*2654435761u +
+// 0x9E3779B9u in WRAPPING uint32 — bit-identical to the CPU frag_fn. Integer-exact
+// (GLSL uint wraps mod 2^32, like C uint32_t), so CPU and GPU partials match by
+// construction: a difference in the reduce = a reduce bug, NOT float divergence.
+// Buffer addressed by 64-bit device address (buffer_reference), like double_buf.comp.
+// Regenerate (then re-wrap the words into shaders/frag_sum_spv.h):
+//   glslc -O --target-env=vulkan1.2 framework/holons/shaders/frag_sum.comp -mfmt=num -o -
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32Buf {
+    uint v[];
+};
+
+layout(push_constant) uniform Push {
+    U32Buf out_;       // 64-bit device address of the per-fragment partial buffer
+    uint   base;       // first fragment index this dispatch owns
+    uint   count;      // number of fragments in this dispatch
+    uint   per;        // items per fragment (ceil(total_items / total_fragments))
+    uint   total_items;
+} pc;
+
+uint g(uint i) { return i * 2654435761u + 0x9E3779B9u; }
+
+void main() {
+    uint j = gl_GlobalInvocationID.x;
+    if (j >= pc.count) return;
+    uint f  = pc.base + j;
+    uint lo = f * pc.per;
+    if (lo >= pc.total_items) { pc.out_.v[j] = 0u; return; }   // empty trailing fragment
+    uint ihi = (lo + pc.per < pc.total_items) ? (lo + pc.per) : pc.total_items;
+    uint s = 0u;
+    for (uint i = lo; i < ihi; ++i) s += g(i);
+    pc.out_.v[j] = s;
+}
+// Made with my soul - Swately <3

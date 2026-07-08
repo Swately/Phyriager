@@ -1,0 +1,1027 @@
+{
+"_count": 108,
+"_source": "minecraft-common-043a8b3edf-26.1.2.jar",
+"drops": {
+"allay": [],
+"armadillo": [],
+"armor_stand": [],
+"axolotl": [],
+"bat": [],
+"bee": [],
+"black": [
+{
+"chance": 1.0,
+"item": "black_wool",
+"max": 1,
+"min": 1
+}
+],
+"blaze": [
+{
+"chance": 1.0,
+"item": "blaze_rod",
+"max": 1,
+"min": 0
+}
+],
+"blue": [
+{
+"chance": 1.0,
+"item": "blue_wool",
+"max": 1,
+"min": 1
+}
+],
+"bogged": [
+{
+"chance": 1.0,
+"item": "arrow",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "bone",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "tipped_arrow",
+"max": 1,
+"min": 0
+}
+],
+"breeze": [
+{
+"chance": 1.0,
+"item": "breeze_rod",
+"max": 2,
+"min": 1
+}
+],
+"brown": [
+{
+"chance": 1.0,
+"item": "brown_wool",
+"max": 1,
+"min": 1
+}
+],
+"camel": [],
+"camel_husk": [
+{
+"chance": 1.0,
+"item": "rotten_flesh",
+"max": 3,
+"min": 2
+}
+],
+"cat": [
+{
+"chance": 1.0,
+"item": "string",
+"max": 2,
+"min": 0
+}
+],
+"cave_spider": [
+{
+"chance": 1.0,
+"item": "string",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "spider_eye",
+"max": 1,
+"min": 0
+}
+],
+"chicken": [
+{
+"chance": 1.0,
+"item": "feather",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "chicken",
+"max": 1,
+"min": 1
+}
+],
+"cod": [
+{
+"chance": 1.0,
+"item": "cod",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.05,
+"item": "bone_meal",
+"max": 1,
+"min": 1
+}
+],
+"copper_golem": [
+{
+"chance": 1.0,
+"item": "copper_ingot",
+"max": 3,
+"min": 1
+}
+],
+"cow": [
+{
+"chance": 1.0,
+"item": "leather",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "beef",
+"max": 3,
+"min": 1
+}
+],
+"creaking": [],
+"creeper": [
+{
+"chance": 1.0,
+"item": "gunpowder",
+"max": 2,
+"min": 0
+}
+],
+"cyan": [
+{
+"chance": 1.0,
+"item": "cyan_wool",
+"max": 1,
+"min": 1
+}
+],
+"dolphin": [
+{
+"chance": 1.0,
+"item": "cod",
+"max": 1,
+"min": 0
+}
+],
+"donkey": [
+{
+"chance": 1.0,
+"item": "leather",
+"max": 2,
+"min": 0
+}
+],
+"drowned": [
+{
+"chance": 1.0,
+"item": "rotten_flesh",
+"max": 2,
+"min": 0
+},
+{
+"chance": 0.11,
+"item": "copper_ingot",
+"max": 1,
+"min": 1
+}
+],
+"elder_guardian": [
+{
+"chance": 1.0,
+"item": "prismarine_shard",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "cod",
+"max": 1,
+"min": 1
+},
+{
+"chance": 1.0,
+"item": "prismarine_crystals",
+"max": 1,
+"min": 1
+},
+{
+"chance": 1.0,
+"item": "wet_sponge",
+"max": 1,
+"min": 1
+},
+{
+"chance": 1.0,
+"item": "tide_armor_trim_smithing_template",
+"max": 1,
+"min": 1
+}
+],
+"ender_dragon": [],
+"enderman": [
+{
+"chance": 1.0,
+"item": "ender_pearl",
+"max": 1,
+"min": 0
+}
+],
+"endermite": [],
+"evoker": [
+{
+"chance": 1.0,
+"item": "totem_of_undying",
+"max": 1,
+"min": 1
+},
+{
+"chance": 1.0,
+"item": "emerald",
+"max": 1,
+"min": 0
+}
+],
+"fox": [],
+"frog": [],
+"ghast": [
+{
+"chance": 1.0,
+"item": "ghast_tear",
+"max": 1,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "gunpowder",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"cond": true,
+"item": "music_disc_tears",
+"max": 1,
+"min": 1
+}
+],
+"giant": [],
+"glow_squid": [
+{
+"chance": 1.0,
+"item": "glow_ink_sac",
+"max": 3,
+"min": 1
+}
+],
+"goat": [],
+"gray": [
+{
+"chance": 1.0,
+"item": "gray_wool",
+"max": 1,
+"min": 1
+}
+],
+"green": [
+{
+"chance": 1.0,
+"item": "green_wool",
+"max": 1,
+"min": 1
+}
+],
+"guardian": [
+{
+"chance": 1.0,
+"item": "prismarine_shard",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "cod",
+"max": 1,
+"min": 1
+},
+{
+"chance": 1.0,
+"item": "prismarine_crystals",
+"max": 1,
+"min": 1
+}
+],
+"happy_ghast": [],
+"hoglin": [
+{
+"chance": 1.0,
+"item": "porkchop",
+"max": 4,
+"min": 2
+},
+{
+"chance": 1.0,
+"item": "leather",
+"max": 1,
+"min": 0
+}
+],
+"horse": [
+{
+"chance": 1.0,
+"item": "leather",
+"max": 2,
+"min": 0
+}
+],
+"husk": [
+{
+"chance": 1.0,
+"item": "rotten_flesh",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"cond": true,
+"item": "rabbit_foot",
+"max": 1,
+"min": 0
+},
+{
+"chance": 0.025,
+"item": "iron_ingot",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.025,
+"item": "carrot",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.025,
+"item": "potato",
+"max": 1,
+"min": 1
+}
+],
+"illusioner": [],
+"iron_golem": [
+{
+"chance": 1.0,
+"item": "poppy",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "iron_ingot",
+"max": 5,
+"min": 3
+}
+],
+"light_blue": [
+{
+"chance": 1.0,
+"item": "light_blue_wool",
+"max": 1,
+"min": 1
+}
+],
+"light_gray": [
+{
+"chance": 1.0,
+"item": "light_gray_wool",
+"max": 1,
+"min": 1
+}
+],
+"lime": [
+{
+"chance": 1.0,
+"item": "lime_wool",
+"max": 1,
+"min": 1
+}
+],
+"llama": [
+{
+"chance": 1.0,
+"item": "leather",
+"max": 2,
+"min": 0
+}
+],
+"magenta": [
+{
+"chance": 1.0,
+"item": "magenta_wool",
+"max": 1,
+"min": 1
+}
+],
+"magma_cube": [
+{
+"chance": 1.0,
+"cond": true,
+"item": "magma_cream",
+"max": 1,
+"min": 0
+},
+{
+"chance": 1.0,
+"cond": true,
+"item": "pearlescent_froglight",
+"max": 1,
+"min": 1
+},
+{
+"chance": 1.0,
+"cond": true,
+"item": "verdant_froglight",
+"max": 1,
+"min": 1
+},
+{
+"chance": 1.0,
+"cond": true,
+"item": "ochre_froglight",
+"max": 1,
+"min": 1
+}
+],
+"mannequin": [],
+"mooshroom": [
+{
+"chance": 1.0,
+"item": "leather",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "beef",
+"max": 3,
+"min": 1
+}
+],
+"mule": [
+{
+"chance": 1.0,
+"item": "leather",
+"max": 2,
+"min": 0
+}
+],
+"nautilus": [
+{
+"chance": 0.05,
+"item": "nautilus_shell",
+"max": 1,
+"min": 1
+}
+],
+"ocelot": [],
+"orange": [
+{
+"chance": 1.0,
+"item": "orange_wool",
+"max": 1,
+"min": 1
+}
+],
+"panda": [
+{
+"chance": 1.0,
+"item": "bamboo",
+"max": 1,
+"min": 1
+}
+],
+"parched": [
+{
+"chance": 1.0,
+"item": "arrow",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "bone",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "tipped_arrow",
+"max": 1,
+"min": 0
+}
+],
+"parrot": [
+{
+"chance": 1.0,
+"item": "feather",
+"max": 2,
+"min": 1
+}
+],
+"phantom": [
+{
+"chance": 1.0,
+"item": "phantom_membrane",
+"max": 1,
+"min": 0
+}
+],
+"pig": [
+{
+"chance": 1.0,
+"item": "porkchop",
+"max": 3,
+"min": 1
+}
+],
+"piglin": [],
+"piglin_brute": [],
+"pillager": [
+{
+"chance": 1.0,
+"cond": true,
+"item": "ominous_bottle",
+"max": 1,
+"min": 1
+}
+],
+"pink": [
+{
+"chance": 1.0,
+"item": "pink_wool",
+"max": 1,
+"min": 1
+}
+],
+"player": [],
+"polar_bear": [
+{
+"chance": 1.0,
+"item": "cod",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "salmon",
+"max": 2,
+"min": 0
+}
+],
+"pufferfish": [
+{
+"chance": 1.0,
+"item": "pufferfish",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.05,
+"item": "bone_meal",
+"max": 1,
+"min": 1
+}
+],
+"purple": [
+{
+"chance": 1.0,
+"item": "purple_wool",
+"max": 1,
+"min": 1
+}
+],
+"rabbit": [
+{
+"chance": 1.0,
+"item": "rabbit_hide",
+"max": 1,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "rabbit",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.1,
+"item": "rabbit_foot",
+"max": 1,
+"min": 1
+}
+],
+"ravager": [
+{
+"chance": 1.0,
+"item": "saddle",
+"max": 1,
+"min": 1
+}
+],
+"red": [
+{
+"chance": 1.0,
+"item": "red_wool",
+"max": 1,
+"min": 1
+}
+],
+"salmon": [
+{
+"chance": 1.0,
+"item": "salmon",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.05,
+"item": "bone_meal",
+"max": 1,
+"min": 1
+}
+],
+"sheep": [
+{
+"chance": 1.0,
+"item": "mutton",
+"max": 2,
+"min": 1
+}
+],
+"shulker": [
+{
+"chance": 0.5,
+"item": "shulker_shell",
+"max": 1,
+"min": 1
+}
+],
+"silverfish": [],
+"skeleton": [
+{
+"chance": 1.0,
+"item": "arrow",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "bone",
+"max": 2,
+"min": 0
+}
+],
+"skeleton_horse": [
+{
+"chance": 1.0,
+"item": "bone",
+"max": 2,
+"min": 0
+}
+],
+"slime": [
+{
+"chance": 1.0,
+"cond": true,
+"item": "slime_ball",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"cond": true,
+"item": "slime_ball",
+"max": 1,
+"min": 1
+}
+],
+"sniffer": [],
+"snow_golem": [
+{
+"chance": 1.0,
+"item": "snowball",
+"max": 15,
+"min": 0
+}
+],
+"spider": [
+{
+"chance": 1.0,
+"item": "string",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "spider_eye",
+"max": 1,
+"min": 0
+}
+],
+"squid": [
+{
+"chance": 1.0,
+"item": "ink_sac",
+"max": 3,
+"min": 1
+}
+],
+"stray": [
+{
+"chance": 1.0,
+"item": "arrow",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "bone",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "tipped_arrow",
+"max": 1,
+"min": 0
+}
+],
+"strider": [
+{
+"chance": 1.0,
+"item": "string",
+"max": 5,
+"min": 2
+}
+],
+"tadpole": [],
+"trader_llama": [
+{
+"chance": 1.0,
+"item": "leather",
+"max": 2,
+"min": 0
+}
+],
+"tropical_fish": [
+{
+"chance": 1.0,
+"item": "tropical_fish",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.05,
+"item": "bone_meal",
+"max": 1,
+"min": 1
+}
+],
+"turtle": [
+{
+"chance": 1.0,
+"item": "seagrass",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"cond": true,
+"item": "bowl",
+"max": 1,
+"min": 1
+}
+],
+"vex": [],
+"villager": [],
+"vindicator": [
+{
+"chance": 1.0,
+"item": "emerald",
+"max": 1,
+"min": 0
+}
+],
+"wandering_trader": [],
+"warden": [
+{
+"chance": 1.0,
+"item": "sculk_catalyst",
+"max": 1,
+"min": 1
+}
+],
+"white": [
+{
+"chance": 1.0,
+"item": "white_wool",
+"max": 1,
+"min": 1
+}
+],
+"witch": [
+{
+"chance": 1.0,
+"item": "glowstone_dust",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "sugar",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "spider_eye",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "glass_bottle",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "gunpowder",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "stick",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "redstone",
+"max": 8,
+"min": 4
+}
+],
+"wither": [],
+"wither_skeleton": [
+{
+"chance": 1.0,
+"item": "coal",
+"max": 1,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "bone",
+"max": 2,
+"min": 0
+},
+{
+"chance": 0.025,
+"item": "wither_skeleton_skull",
+"max": 1,
+"min": 1
+}
+],
+"wolf": [],
+"yellow": [
+{
+"chance": 1.0,
+"item": "yellow_wool",
+"max": 1,
+"min": 1
+}
+],
+"zoglin": [
+{
+"chance": 1.0,
+"item": "rotten_flesh",
+"max": 3,
+"min": 1
+}
+],
+"zombie": [
+{
+"chance": 1.0,
+"item": "rotten_flesh",
+"max": 2,
+"min": 0
+},
+{
+"chance": 1.0,
+"cond": true,
+"item": "red_mushroom",
+"max": 1,
+"min": 0
+},
+{
+"chance": 0.025,
+"item": "iron_ingot",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.025,
+"item": "carrot",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.025,
+"item": "potato",
+"max": 1,
+"min": 1
+},
+{
+"chance": 1.0,
+"cond": true,
+"item": "music_disc_lava_chicken",
+"max": 1,
+"min": 1
+}
+],
+"zombie_horse": [
+{
+"chance": 1.0,
+"item": "rotten_flesh",
+"max": 3,
+"min": 2
+}
+],
+"zombie_nautilus": [
+{
+"chance": 1.0,
+"item": "rotten_flesh",
+"max": 3,
+"min": 0
+}
+],
+"zombie_villager": [
+{
+"chance": 1.0,
+"item": "rotten_flesh",
+"max": 2,
+"min": 0
+},
+{
+"chance": 0.025,
+"item": "iron_ingot",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.025,
+"item": "carrot",
+"max": 1,
+"min": 1
+},
+{
+"chance": 0.025,
+"item": "potato",
+"max": 1,
+"min": 1
+}
+],
+"zombified_piglin": [
+{
+"chance": 1.0,
+"item": "rotten_flesh",
+"max": 1,
+"min": 0
+},
+{
+"chance": 1.0,
+"item": "gold_nugget",
+"max": 1,
+"min": 0
+},
+{
+"chance": 0.025,
+"item": "gold_ingot",
+"max": 1,
+"min": 1
+}
+]
+}
+}

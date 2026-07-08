@@ -1,0 +1,42 @@
+# Build output
+build/
+build-*/
+out/
+cmake-build-*/
+
+# Vendored WebView2 / large runtime blobs (if any land later)
+*.cab
+
+# Java / Gradle (mod/)
+.gradle/
+mod/build/
+mod/.gradle/
+*.class
+
+# Native (native/)
+native/build/
+*.obj
+*.pdb
+*.ilk
+*.exp
+
+# Compiled artifacts
+*.exe
+*.dll
+*.so
+*.a
+*.lib
+
+# IDE / editor
+.vs/
+.idea/
+.vscode/
+*.user
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+Thumbs.db
+.DS_Store

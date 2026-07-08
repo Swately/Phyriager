@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<!-- Phyriager MIND-VIEW — live supervision dashboard for the brain's logic.
+     SERVE FROM apps/voyager_agent:  python -m http.server 8777 --directory apps/voyager_agent
+     OPEN: http://localhost:8777/tools/mindview/phyriager_mind.html
+     (so it can read both ./phyriager_mind.json [brain dump] and /data/recipes_*.json [the tech tree]).
+     The graph is the REAL dependency DAG: a node depends on its ingredients / its production step,
+     built from recipes_*.json (by_result). Click a maintenance row to inspect that goal's tree. -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Phyriager — Mind View</title>
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+<style>
+  :root { --bg:#0e1116; --panel:#171c24; --edge:#2a313c; --txt:#d6dde6; --dim:#8b97a7;
+          --ok:#3fb950; --warn:#d29922; --bad:#f85149; --act:#58a6ff; --smelt:#bc8cff; }
+  *{box-sizing:border-box;} body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.45 ui-monospace,Consolas,monospace;}
+  header{padding:10px 16px;background:#11161d;border-bottom:1px solid var(--edge);display:flex;gap:24px;align-items:baseline;flex-wrap:wrap;}
+  header b{color:var(--act);font-size:15px;} .say{color:var(--warn);font-style:italic;} .stale{color:var(--bad);}
+  .wrap{display:grid;grid-template-columns:340px 1fr;gap:12px;padding:12px;}
+  .col{display:flex;flex-direction:column;gap:12px;}
+  .panel{background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:10px 12px;}
+  .panel h3{margin:0 0 8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;} .kv span:nth-child(odd){color:var(--dim);}
+  .pill{padding:1px 7px;border-radius:10px;font-size:11px;}
+  .pill.ok{background:#13361f;color:var(--ok);}.pill.warn{background:#3a2d0c;color:var(--warn);}
+  .pill.bad{background:#3a1413;color:var(--bad);}.pill.act{background:#0d2b4d;color:var(--act);}
+  table{width:100%;border-collapse:collapse;} th,td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--edge);}
+  th{color:var(--dim);font-weight:normal;font-size:11px;} tr{cursor:pointer;} tr:hover td{background:#1c232e;}
+  tr.act td{background:#0d2440;} tr.sel td{outline:1px solid var(--act);}
+  #graph{height:620px;background:var(--panel);border:1px solid var(--edge);border-radius:8px;}
+  .legend{display:flex;gap:14px;font-size:11px;color:var(--dim);padding:4px 2px;}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle;}
+</style>
+</head>
+<body>
+<header>
+  <b>PHYRIAGER · MIND VIEW</b>
+  <span>tick <span id="tick">—</span></span>
+  <span class="say" id="say">…</span>
+  <span id="conn" class="stale">esperando brain…</span>
+</header>
+<div class="wrap">
+  <div class="col">
+    <div class="panel"><h3>Meta actual</h3><div class="kv" id="goal"></div></div>
+    <div class="panel"><h3>Estrategia de obtención — cómo lograrlo</h3><div id="obtain"></div></div>
+    <div class="panel"><h3>Árbitro (qué decide)</h3><div class="kv" id="arb"></div></div>
+    <div class="panel"><h3>Percepción honesta</h3><div class="kv" id="vitals"></div></div>
+    <div class="panel"><h3>Comando</h3><div class="kv" id="cmd"></div></div>
+  </div>
+  <div class="col">
+    <div class="panel" style="padding:6px 10px;">
+      <h3 style="margin:2px 0;">Árbol de dependencias — <span id="treeRoot" style="color:var(--act)">…</span>
+        <span style="color:var(--dim);font-weight:normal;font-size:11px"> (clic una meta abajo · arrastra/rueda para navegar · auto-encuadra al cambiar de meta)</span></h3>
+      <div class="legend">
+        <span><i class="dot" style="background:#3fb950"></i>obtenido</span>
+        <span><i class="dot" style="background:#d29922"></i>craftear</span>
+        <span><i class="dot" style="background:#bc8cff"></i>fundir</span>
+        <span><i class="dot" style="background:#f85149"></i>obtener (minar/recolectar)</span>
+        <span><i class="dot" style="background:#58a6ff"></i>meta</span>
+        <span><i class="dot" style="background:#58a6ff;box-shadow:0 0 6px #58a6ff"></i>◀ obteniendo AHORA</span>
+        <span><span style="display:inline-block;width:14px;height:0;border-top:3px solid #58a6ff;margin-right:4px;vertical-align:middle"></span>rama activa (camino al objetivo)</span>
+      </div>
+      <div id="graph"></div>
+    </div>
+    <div class="panel"><h3>Metas de mantenimiento (selector) — clic para ver su árbol</h3>
+      <table><thead><tr><th>tipo</th><th>ítem</th><th>have/need</th><th>prio</th><th>estado</th></tr></thead>
+      <tbody id="mtbody"></tbody></table>
+    </div>
+  </div>
+</div>
+<script>
+const KIND=["None","Tool","Weapon","Armor","FoodStock","Light","ProcessRaw","BaseInfra"];
+const PLAN={0:"NoPlan",1:"Done",2:"Gather",3:"Craft"};   // PlanKind (RecipePlanner) — matches the brain emit exactly
+const ISDAY={"1":["DÍA","ok"],"0":["NOCHE","warn"],"-1":["DESCONOCIDO","bad"]};
+let RBY=null, RRECS=null, net=null, netNodes=null, netEdges=null, lastTreeGoal=null,
+    lastTick=-1, misses=0, selected=null, autoSel=true, lastInv={}, curFrontier=null, posHist=[];
+
+function kv(el,p){el.innerHTML=p.map(([k,v])=>`<span>${k}</span><span>${v}</span>`).join("");}
+function pill(t,c){return `<span class="pill ${c}">${t}</span>`;}
+function bar(frac,color){const p=Math.max(0,Math.min(1,frac||0))*100;
+  return `<div style="background:#0d1117;border-radius:4px;height:8px;margin-top:3px;overflow:hidden"><div style="width:${p.toFixed(0)}%;height:100%;background:${color}"></div></div>`;}
+// Honest safety proxy from PERCEIVED vitals (Phase A's obtain.safety, with armour/water, supersedes this).
+function computeSafety(v){ if(!v) return null;
+  let s=0.6*((v.health||0)/20)+0.25*((v.food||0)/20)+0.15*((v.light>=8)?1:((v.light||0)/8));
+  if(v.on_fire) s-=0.5; return Math.max(0,Math.min(1,s)); }
+
+async function loadRecipes(){
+  try{ const r=await fetch("/data/recipes_26.1.2.json",{cache:"force-cache"}); const d=await r.json(); RBY=d.by_result; RRECS=d.recipes; }
+  catch(e){ console.warn("no recipes",e); }
+}
+function recipeOf(item){ if(!RBY) return null; let idx=RBY[item]; if(idx===undefined) return null; if(Array.isArray(idx)) idx=idx[0]; return RRECS[idx]; }
+
+// Build the dependency DAG for `goal` from the recipe tree, marking held from invMap.
+function buildDeps(goal, invMap){
+  const N=[], E=[], seen=new Set(), parent={};
+  function rep(choices){ for(const c of choices) if((invMap[c]||0)>0) return c; return choices[0]; }
+  function walk(item, need, depth, isRoot){
+    if(seen.has(item)||depth>12) return; seen.add(item);   // deep enough for the full chain (diamond gear)
+    const rec=recipeOf(item);
+    const smelt = rec && /blast|smelt|smoking|campfire/.test(rec.type||"");
+    const have=invMap[item]||0, sat=have>=need;
+    let bg,bd;
+    if(isRoot){bg="#0d2b4d";bd="#58a6ff";}
+    else if(sat){bg="#13361f";bd="#3fb950";}
+    else if(!rec){bg="#3a1413";bd="#f85149";}           // raw → must mine/gather
+    else if(smelt){bg="#2a1a3d";bd="#bc8cff";}          // smelt step
+    else {bg="#3a2d0c";bd="#d29922";}                   // craft step
+    const tag = !rec ? "⛏ obtener" : (smelt?"♨ fundir":"⚒ craftear");
+    const frontier = (item===curFrontier);              // the item the brain reports it is obtaining NOW
+    if(frontier) bd="#58a6ff";
+    N.push({id:item,label:item+"\n"+have+"/"+need+(isRoot?"":"  "+tag)+(frontier?"  ◀ AHORA":""),shape:"box",
+            color:{background:bg,border:bd},font:{color:"#d6dde6",multi:true,size:11},
+            borderWidth:isRoot?3:(frontier?4:1),shadow:frontier?{enabled:true,color:"#58a6ff",size:18}:false});
+    if(rec) for(const ing of rec.ingredients){ const c=rep(ing.choices);
+            if(parent[c]===undefined && c!==goal) parent[c]=item;   // first parent → for tracing the active branch
+            E.push({from:item,to:c,label:String(ing.count||1),
+            font:{color:"#8b97a7",size:9},color:{color:"#2a313c"},arrows:"to",width:1}); walk(c, ing.count||1, depth+1,false); }
+  }
+  walk(goal,1,0,true);
+  return {N,E,parent};
+}
+// Mark the ACTIVE BRANCH: the path from the current obtain target (frontier) up to the goal — the chain
+// the agent is executing right now. Highlights those nodes + edges so the live branch stands out.
+function markBranch(N,E,parent){
+  const bn=new Set(), be=new Set();
+  if(curFrontier){ let cur=curFrontier, guard=0;
+    while(cur!==undefined && guard++<64){ bn.add(cur); const pa=parent[cur];
+      if(pa!==undefined) be.add(pa+">"+cur); cur=pa; } }
+  for(const n of N) if(bn.has(n.id)){ n.color.border="#58a6ff";
+      n.borderWidth=Math.max(n.borderWidth||1,3); n.shadow={enabled:true,color:"#1f6feb",size:12}; }
+  for(const e of E){ if(be.has(e.from+">"+e.to)){ e.color={color:"#58a6ff"}; e.width=3; } else { e.width=1; } }
+}
+function drawTree(goal,invMap){
+  document.getElementById("treeRoot").textContent=goal||"—";
+  const gEl=document.getElementById("graph");
+  if(!goal||!RBY){ if(net){net.destroy();net=null;} lastTreeGoal=null; return; }
+  const {N,E,parent}=buildDeps(goal,invMap);
+  markBranch(N,E,parent);
+  if(goal!==lastTreeGoal || !net){
+    // Structure changed (new goal) → (re)build + FIT so the WHOLE graph is visible at once.
+    netNodes=new vis.DataSet(N); netEdges=new vis.DataSet(E);
+    const opts={layout:{hierarchical:{enabled:true,direction:"UD",sortMethod:"directed",nodeSpacing:120,levelSeparation:95}},
+                physics:false,
+                interaction:{hover:true,dragNodes:true,dragView:true,zoomView:true,navigationButtons:true,keyboard:false}};
+    if(net) net.destroy();
+    net=new vis.Network(gEl,{nodes:netNodes,edges:netEdges},opts);
+    net.once("afterDrawing",()=>{ try{ net.fit({animation:false}); }catch(e){} });   // zoom to show everything
+    lastTreeGoal=goal;
+  } else {
+    // Same goal → refresh counts/colours/branch IN PLACE (don't reset the operator's zoom/pan each tick).
+    netNodes.update(N); netEdges.update(E);
+  }
+}
+
+function render(d){
+  document.getElementById("tick").textContent=d.tick;
+  document.getElementById("say").textContent='“'+(d.say||"")+'”';
+  const id=ISDAY[String(d.vitals.is_day)]||["?","warn"];
+  kv(document.getElementById("goal"),[["objetivo","<b>"+(d.goal.name||"—")+"</b>"],
+    ["fuente",pill(d.goal.source,d.goal.source==="maintenance"?"act":"warn")],
+    ["plan",PLAN[d.plan]??d.plan],["worldgraph","<span style='color:var(--dim)'>"+(d.goal.digest||"—")+"</span>"]]);
+  const a=d.arbiter;
+  kv(document.getElementById("arb"),[["driver",pill(a.driver,a.driver==="survival"?"bad":(a.driver==="explore"?"warn":"act"))],
+    ["amenaza",a.threat==="none"?"—":pill(a.threat,"bad")],["urgencia vs acción",`${a.urgency} vs ${a.action_value}`],
+    ["override",a.survival?pill("SURVIVAL","bad"):"no"]]);
+  const v=d.vitals;
+  kv(document.getElementById("vitals"),[["is_day (honesto)",pill(id[0],id[1])],["vida",`${v.health}/20`],["comida",`${v.food}/20`],
+    ["ve el cielo",v.can_see_sky?"sí":"no"],["luz",v.light],["en fuego",v.on_fire?pill("SÍ","bad"):"no"],["clima",v.weather],["XP",v.xp]]);
+  const c=d.command;
+  // movement tracker — surfaces the locomotion blocker: wants to move (has_move=1) but pos barely changes.
+  if(!posHist.length||posHist[posHist.length-1].t!==d.tick){posHist.push({t:d.tick,x:c.pos[0],z:c.pos[2]});if(posHist.length>8)posHist.shift();}
+  let mv="—";
+  if(posHist.length>=4){const a=posHist[0],b=posHist[posHist.length-1];
+    const dist=Math.hypot(b.x-a.x,b.z-a.z),secs=Math.max(1,Math.round((b.t-a.t)/20));
+    const stuck=dist<1.0&&c.has_move;
+    mv=dist.toFixed(1)+` bl ~${secs}s `+(stuck?pill("⚠ ESTANCADO","bad"):(dist<3?pill("lento","warn"):pill("ok","ok")));}
+  kv(document.getElementById("cmd"),[["mover/walk",`${c.has_move}/${c.walk}`],["atacar/usar",`${c.attack}/${c.use}`],
+    ["craft/smelt",`${c.craft}/${c.smelt}`],["pos",`(${c.pos[0]}, ${c.pos[1]}, ${c.pos[2]})`],["movimiento",mv],
+    ["entidades",`${d.perception.entities} (host ${d.perception.hostiles}·pasiv ${d.perception.passives})`]]);
+  // inventory map for the tree
+  lastInv={}; (d.inv||[]).forEach(it=>lastInv[it.name]=it.count);
+  // maintenance table (clickable)
+  const m=[...d.maintenance].sort((x,y)=>y.prio-x.prio);
+  document.getElementById("mtbody").innerHTML=m.map(g=>{
+    const cls=(g.active?"act ":"")+(g.name===selected?"sel ":"");
+    const st=g.sat?pill("✓","ok"):pill("⚠","warn");
+    return `<tr class="${cls}" data-item="${g.name}"><td>${KIND[g.kind]||g.kind}</td><td>${g.name}</td><td>${g.have}/${g.need}</td><td>${g.prio}</td><td>${st}${g.active?" "+pill("ACTIVA","act"):""}</td></tr>`;
+  }).join("");
+  document.querySelectorAll("#mtbody tr").forEach(tr=>tr.onclick=()=>{selected=tr.dataset.item;autoSel=false;drawTree(selected,lastInv);});
+  curFrontier=(d.obtain&&d.obtain.target_item)||null;   // honest: only what the brain reports obtaining
+  renderObtain(d);
+  if(autoSel) selected=d.goal.name;
+  drawTree(selected,lastInv);
+}
+
+// The "how to get it" panel. Reads d.obtain (emitted by the brain once Phase A wires the obtain
+// executor); until then it shows the planner verdict + an honest safety proxy, and labels the
+// risk/alternatives parts as pending their phase — never fabricates numbers the brain didn't report.
+function renderObtain(d){
+  const el=document.getElementById("obtain"); if(!el) return;
+  const o=d.obtain||null;
+  const strat=(o&&o.primitive)?o.primitive:(PLAN[d.plan]??("plan "+d.plan));
+  const tgt=(o&&o.target_item)?o.target_item:((d.goal&&d.goal.name)||"—");
+  const safety=(o&&o.safety!=null)?o.safety:computeSafety(d.vitals);
+  const risk=(o&&o.risk!=null)?o.risk:null;
+  const method=(o&&o.method)?o.method:null;
+  const rows=[];
+  rows.push(["estrategia",`${pill(strat,strat==="NoPlan"?"bad":"act")} → <b>${tgt}</b>`]);
+  rows.push(["método", method?pill(method,method==="dig_down"?"bad":"ok")
+                            :"<span style='color:var(--dim)'>— (Phase A)</span>"]);
+  if(o&&o.target_y!=null&&o.current_y!=null)
+    rows.push(["descenso",`Y ${o.current_y} → ${o.target_y}`]);
+  rows.push(["seguridad", safety!=null
+    ? Math.round(safety*100)+"% "+bar(safety,safety>0.5?"var(--ok)":"var(--bad)") : "—"]);
+  rows.push(["riesgo método", risk!=null
+    ? Math.round(risk*100)+"% "+bar(risk,risk>0.5?"var(--bad)":"var(--warn)")
+    : "<span style='color:var(--dim)'>— (Phase C)</span>"]);
+  let html=`<div class="kv">`+rows.map(([k,v])=>`<span>${k}</span><span>${v}</span>`).join("")+`</div>`;
+  if(o&&Array.isArray(o.alts)&&o.alts.length){
+    html+=`<table style="margin-top:7px"><thead><tr><th>alternativa</th><th>costo</th><th>riesgo</th><th></th></tr></thead><tbody>`
+      +o.alts.map(a=>`<tr${a.chosen?' class="act"':''}><td>${a.method}</td><td>${(a.cost||0).toFixed(1)}</td><td>${Math.round((a.risk||0)*100)}%</td><td>${a.chosen?pill("elegido","act"):""}</td></tr>`).join("")
+      +`</tbody></table>`;
+  } else {
+    html+=`<div style="color:var(--dim);font-size:11px;margin-top:7px">alternativas costo/riesgo (branch-mine vs dig-down) — al implementar Phase C</div>`;
+  }
+  el.innerHTML=html;
+}
+
+async function poll(){
+  if(!RBY) await loadRecipes();
+  try{
+    const r=await fetch("phyriager_mind.json?_="+Date.now(),{cache:"no-store"});
+    const d=await r.json(); const conn=document.getElementById("conn");
+    if(d.tick===lastTick){misses++; if(misses>4){conn.textContent="brain pausado / sin percepción";conn.className="stale";}}
+    else{lastTick=d.tick;misses=0;conn.textContent="● en vivo";conn.className="";conn.style.color="var(--ok)";}
+    render(d);
+  }catch(e){const conn=document.getElementById("conn");conn.textContent="sin JSON (¿brain+MC? ¿http.server en apps/voyager_agent?)";conn.className="stale";}
+}
+setInterval(poll,1000); poll();
+</script>
+</body>
+</html>

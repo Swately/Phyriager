@@ -1,0 +1,286 @@
+package swately.dev.phyriager.client;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.HitResult;
+import swately.dev.phyriager.Phyriager;
+import swately.dev.phyriager.Voyager;
+
+/**
+ * Client-side input driver for the Phyriager agent. (Piece C + BUILD-C).
+ *
+ * The external brain (via the grifo) decides; the server tick decodes its command into
+ * {@link Voyager}'s shared state. Here, each CLIENT tick, we drive the player with REAL
+ * input that faithfully executes the brain's discrete micro-steps:
+ *
+ * <ul>
+ *   <li><b>MINING</b> (has_move=0, cmdAttack, crosshair on block): aim at brain's look via smooth
+ *       MAX_TURN rate; hold keyAttack ONLY while {@code p.onGround()} — never while airborne,
+ *       which would invoke the 5× block-break-time penalty (logged when skipped).</li>
+ *   <li><b>COMBAT</b> (cmdAttack, crosshair on entity): pulse keyAttack only when
+ *       {@code p.getAttackStrengthScale(0f) >= 0.9f} (full-damage hits; logged when fired).</li>
+ *   <li><b>STEPPING</b> (has_move=1, !cmdAttack): walk toward the target; hop on horizontal
+ *       collision or water; sprint on a clear far straightaway.</li>
+ *   <li><b>PLACE</b> (has_move=0, cmdUse, holdSlotReq≥0, crosshair on block face): aim at
+ *       brain's look (MAX_TURN), then pulse keyUse ONCE per command seq while on ground and
+ *       the crosshair is a block face — de-duped so a single brain command places exactly one
+ *       block (not a stack). Logged for observability. (BUILD-C)</li>
+ * </ul>
+ *
+ * KEYBOARD SAFETY: while INACTIVE the driver touches NO input, so normal play is never
+ * overridden. Keys are released exactly ONCE on the active→inactive transition.
+ */
+public class PhyriagerClient implements ClientModInitializer {
+
+    private static boolean wasDriving    = false;
+    private static float   scanPhase     = 0.0f;   // drives the look-around sweep while stepping far
+
+    // BUILD-C: de-dupe for PLACE — track the last cmdSeq for which we fired keyUse so that a
+    // single brain command (one seq) places exactly one block even though the client runs at 20 Hz
+    // while the brain updates at ~1-5 Hz (the same command stays live for several client ticks).
+    private static long    lastPlaceSeq  = -1L;
+
+    // Active vision: head turns at a human rate (no instant snap) so the FOV sweeps the scene
+    // as it moves (active perception), and side-to-side while wandering far targets.
+    private static final float  MAX_TURN  = 7.0f;   // degrees per tick (~140°/s)
+    private static final float  SCAN_AMP  = 28.0f;  // ± horizontal sweep while exploring
+    private static final float  PITCH_AMP = 18.0f;  // ± vertical glance while exploring
+    private static final double SCAN_FAR  = 18.0;   // beyond this distance sweep; closer, focus
+    // NAV-C: aim-settled threshold for the MINING gate — don't swing while still turning toward the
+    // target cell. Once within AIM_EPS degrees of the brain's commanded look on both axes the aim
+    // is considered settled and the attack key may be held (subject to onGround + onBlock).
+    private static final float  AIM_EPS   = 12.0f;  // degrees
+
+    /** Turn {@code cur} toward {@code target} by at most {@code maxStep}° (shortest-arc). */
+    private static float approachAngle(float cur, float target, float maxStep) {
+        return cur + Mth.clamp(Mth.wrapDegrees(target - cur), -maxStep, maxStep);
+    }
+
+    @Override
+    public void onInitializeClient() {
+        ClientTickEvents.END_CLIENT_TICK.register(PhyriagerClient::onClientTick);
+        // FR-PHYRIAGER-5b: Vista-2 frame capture hook (LevelRenderEvents.END_MAIN).
+        // Registers once; fires only while Voyager.active and handle != 0.
+        FrameCapture.register();
+    }
+
+    private static void onClientTick(Minecraft mc) {
+        final LocalPlayer p = mc.player;
+        if (p == null) return;
+        final var keyForward = mc.options.keyUp;
+        final var keyJump    = mc.options.keyJump;
+        final var keyAttack  = mc.options.keyAttack;
+        final var keyUse     = mc.options.keyUse;
+        final var keySprint  = mc.options.keySprint;
+
+        // ── Inactive: do NOT touch input. Release once on the active→inactive edge. ──
+        if (!Voyager.active) {
+            if (wasDriving) {
+                keyForward.setDown(false);
+                keyJump.setDown(false);
+                keyAttack.setDown(false);
+                keyUse.setDown(false);
+                keySprint.setDown(false);
+                wasDriving = false;
+            }
+            return;
+        }
+        wasDriving = true;
+
+        // FR-WORLDMODEL B2 — hold_slot mirror: the brain forces a hotbar tool BEFORE mine/attack.
+        // The server already set its selectedSlot (authoritative for the drop); here we keep the
+        // CLIENT in lockstep so it mines/places with the right item (full break speed + correct HUD).
+        // -1 = leave the hotbar alone (normal play untouched).
+        final int wantSlot = Voyager.holdSlotReq;
+        if (wantSlot >= 0 && wantSlot < 9 && p.getInventory().getSelectedSlot() != wantSlot) {
+            p.getInventory().setSelectedSlot(wantSlot);
+        }
+
+        // Use key: default to brain's cmdUse (handles INTERACT — hold furnace, open chest, etc.).
+        // The PLACE branch below overrides this to a one-shot pulse when de-dupe applies.
+        keyUse.setDown(Voyager.cmdUse);
+
+        // ── BRANCH A: has a move target — STEPPING or MOVING COMBAT ──────────────────
+        if (Voyager.hasTarget) {
+            final double dx   = Voyager.targetX - p.getX();
+            final double dz   = Voyager.targetZ - p.getZ();
+            final double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist < 1.0) {                  // arrived → stop, await next command
+                Voyager.hasTarget = false;
+                keyForward.setDown(false);
+                keyJump.setDown(false);
+                keySprint.setDown(false);
+                keyAttack.setDown(false);
+                return;
+            }
+
+            // Face the move target (smooth turn at MAX_TURN).
+            final float targetYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+
+            if (!Voyager.cmdAttack) {
+                // ── STEPPING: move to target, no attack ─────────────────────────────
+                float desiredPitch = 0.0f;
+                float desiredYaw   = targetYaw;
+                if (dist > SCAN_FAR) {
+                    // Glance around while wandering far: horizontal AND vertical sweep so the
+                    // FOV samples the scene — not tunnel-vision on the waypoint.
+                    scanPhase += 0.12f;
+                    desiredYaw   += (float) (Math.sin(scanPhase) * SCAN_AMP);
+                    desiredPitch  = (float) (Math.sin(scanPhase * 0.6) * PITCH_AMP);
+                }
+                p.setYRot(approachAngle(p.getYRot(), desiredYaw,   MAX_TURN));
+                p.setXRot(approachAngle(p.getXRot(), desiredPitch, MAX_TURN));
+
+                keyForward.setDown(true);
+                keyJump.setDown(p.horizontalCollision || p.isInWater());   // hop steps / swim
+                // Sprint on the open straightaway: not colliding, far enough, fed enough.
+                keySprint.setDown(dist > 3.0 && !p.horizontalCollision
+                                  && p.getFoodData().getFoodLevel() > 6);
+                keyAttack.setDown(false);
+                return;
+            }
+
+            // ── MOVING COMBAT (has_move=1, cmdAttack=1): chase + hit when cooldown ready ─
+            // Face the target; keep pitch neutral (the entity is at roughly eye level).
+            p.setYRot(approachAngle(p.getYRot(), targetYaw, MAX_TURN));
+            p.setXRot(approachAngle(p.getXRot(), 0.0f,      MAX_TURN));
+
+            final HitResult hr = mc.hitResult;
+            if (hr != null && hr.getType() == HitResult.Type.ENTITY) {
+                // COMBAT: pulse keyAttack only at full-scale damage (cooldown ready).
+                final float scale = p.getAttackStrengthScale(0f);
+                final boolean fullHit = scale >= 0.9f;
+                keyAttack.setDown(fullHit);
+                if (fullHit) {
+                    Phyriager.LOGGER.info(
+                        "[Phyriager] [combat] full-scale hit fired (scale={}, moving)",
+                        String.format("%.2f", scale));
+                }
+            } else {
+                // Crosshair not on entity while moving-attack: don't swing blindly.
+                keyAttack.setDown(false);
+            }
+
+            keyForward.setDown(true);
+            keyJump.setDown(p.horizontalCollision || p.isInWater());
+            // No sprint during active combat (can't close + swing at full speed reliably).
+            keySprint.setDown(false);
+            return;
+        }
+
+        // ── BRANCH B: no move target — MINING, STANDING COMBAT, PLACE, or LOOK ──────
+        keyForward.setDown(false);
+        keyJump.setDown(false);
+        keySprint.setDown(false);
+
+        if (Voyager.cmdAttack) {
+            // The brain sends has_move=0 + attack=1 for dig-steps. Aim at its per-cell look
+            // (smooth MAX_TURN approach: the look is recalculated each tick in applyCommand).
+            p.setYRot(approachAngle(p.getYRot(), Voyager.lookYaw,   MAX_TURN));
+            p.setXRot(approachAngle(p.getXRot(), Voyager.lookPitch, MAX_TURN));
+
+            final HitResult hr = mc.hitResult;
+            if (hr != null && hr.getType() == HitResult.Type.ENTITY) {
+                // ── STANDING COMBAT: entity walked into melee range while the brain aimed ──
+                // Pulse keyAttack only when the attack cooldown is fully charged (full damage).
+                final float scale = p.getAttackStrengthScale(0f);
+                final boolean fullHit = scale >= 0.9f;
+                keyAttack.setDown(fullHit);
+                if (fullHit) {
+                    Phyriager.LOGGER.info(
+                        "[Phyriager] [combat] full-scale hit fired (scale={}, standing)",
+                        String.format("%.2f", scale));
+                }
+            } else {
+                // ── MINING (NAV-C): reach + aim gate ──────────────────────────────────
+                // Hold keyAttack ONLY when ALL three conditions hold:
+                //   onGround — preserves the 5× airborne break-time penalty rationale.
+                //   onBlock  — the crosshair (mc.hitResult) is a BLOCK within the game's
+                //              ~4.5-block reach; a MISS means the target is out of arm's
+                //              reach and holding the attack key is wasted effort.
+                //   settled  — the smooth-turn (approachAngle above) has brought the look
+                //              within AIM_EPS degrees of the brain's commanded yaw/pitch
+                //              on both axes; never swing mid-turn (the crosshair is still
+                //              sweeping across unintended blocks).
+                // This makes it structurally impossible to hold the click on an out-of-reach
+                // block: when out of reach the brain's NAV (NAV-A/B) steps the agent closer.
+                final boolean onGround = p.onGround();
+                final boolean onBlock  = (hr != null && hr.getType() == HitResult.Type.BLOCK);
+                final boolean settled  = Math.abs(Mth.degreesDifference(p.getYRot(), Voyager.lookYaw))   < AIM_EPS
+                                      && Math.abs(Mth.degreesDifference(p.getXRot(), Voyager.lookPitch)) < AIM_EPS;
+                keyAttack.setDown(onGround && onBlock && settled);
+                if (onGround && !onBlock) {
+                    // Target is out of reach or no block at the crosshair: don't swing.
+                    // The brain should issue a move-closer command; NAV-A/B provides this.
+                    Phyriager.LOGGER.info(
+                        "[Phyriager] [mine] target out of reach / no block at crosshair"
+                        + " — not swinging (brain should move closer)");
+                }
+                if (!onGround) {
+                    Phyriager.LOGGER.info(
+                        "[Phyriager] [mine] airborne — skipping attack (5× break-time penalty avoided)");
+                }
+            }
+            return;
+        }
+
+        // ── BUILD-C: PLACE branch — symmetric to MINING ─────────────────────────────
+        // Triggered when the brain requests a block placement:
+        //   cmdUse=1  — use key (place a block / interact with a surface)
+        //   holdSlotReq≥0 — the brain pinned a specific hotbar slot (the block to place)
+        //   has_move=0 (hasTarget=false, already handled above)
+        //   lookYaw/lookPitch pointing at the support face (set by the brain each tick)
+        //
+        // Distinguishes PLACE from pure INTERACT (open chest, use furnace): those have
+        // holdSlotReq=-1 (no pinned slot) and fall through to BRANCH C below.
+        if (Voyager.cmdUse && Voyager.holdSlotReq >= 0) {
+            // Smooth aim at the brain's look (the support face centre, recalculated each tick).
+            p.setYRot(approachAngle(p.getYRot(), Voyager.lookYaw,   MAX_TURN));
+            p.setXRot(approachAngle(p.getXRot(), Voyager.lookPitch, MAX_TURN));
+            keyAttack.setDown(false);
+
+            // De-dupe: fire keyUse for EXACTLY ONE client tick per brain command seq.
+            // Without this, a single brain tick (1 command) would remain active for ~4-20 client
+            // ticks and place a stack of blocks instead of one. cmdSeq is set in applyCommand
+            // (server thread, volatile) and increments with every new brain command.
+            final HitResult hr = mc.hitResult;
+            final boolean blockFace = hr != null && hr.getType() == HitResult.Type.BLOCK;
+            final boolean canPlace  = p.onGround() && blockFace;
+
+            if (canPlace && Voyager.cmdSeq != lastPlaceSeq) {
+                // Fire: keyUse was already set true by the early line above — leave it true.
+                lastPlaceSeq = Voyager.cmdSeq;
+                Phyriager.LOGGER.info(
+                    "[Phyriager] [place] block placement fired (seq={}, slot={}, yaw={}, pitch={})",
+                    Voyager.cmdSeq, Voyager.holdSlotReq,
+                    String.format("%.1f", Voyager.lookYaw),
+                    String.format("%.1f", Voyager.lookPitch));
+            } else {
+                // De-dupe already fired, or conditions not met (airborne / no block face):
+                // override the early keyUse.setDown(true) to prevent spam-stacking.
+                keyUse.setDown(false);
+                if (!canPlace) {
+                    // Conditions not met: reset de-dupe so it retries on the next tick when
+                    // the crosshair lands on a block face and the agent touches down.
+                    // (lastPlaceSeq stays — the brain must send a NEW command for the next block.)
+                }
+            }
+            return;
+        }
+
+        // ── BRANCH C: no target, no attack, no place — INSPECT / look ───────────────
+        // One-shot look: the brain snapped the camera to a specific heading (e.g. INSPECT
+        // mode looking at a scene). Instant snap here is intentional — no smooth approach.
+        // Also handles pure INTERACT (cmdUse + holdSlotReq=-1): keyUse is already set from
+        // the early line; the game processes it as "hold use" (open chest, use furnace, etc.).
+        keyAttack.setDown(false);
+        if (Voyager.hasLook) {
+            p.setYRot(Voyager.lookYaw);
+            p.setXRot(Voyager.lookPitch);
+            Voyager.hasLook = false;    // one-shot: cleared until the next command sets it
+        }
+    }
+}

@@ -1,0 +1,79 @@
+// apps/voyager_agent/include/voyager/ObtainExecutor.hpp
+// OBTAIN · Phase B — the obtain executor (the autonomy fix). See PHYRIAGER_OBTAIN_MASTER_PLAN.md §2.B
+// + PHYRIAGER_OBTAIN_IMPLEMENTATION_STRATEGIES.md §1. CONSUMER work (not a Phyriad FR): it turns the
+// rich WorldPlan the WorldGraph ALREADY emits into an actual RawCommand sub-decision, so the agent
+// EXECUTES Mine/Smelt/Craft/Hunt/Gather + the dig-to-Y descend instead of freezing.
+//
+// A PURE decision function (the MP-0 / loop-module pattern): it reads the WorldGraph's next Primitive
+// (WorldPlan), the HONEST perception (FOV rays + own inventory) and the LoS-culled localmap, plus its
+// own reused-strategy sub-states, and returns ONE command sub-decision this tick. It REUSES the landed
+// loop modules as the obtain STRATEGIES (D-12 — no hand-rolled mining/hunting): `Mining` for the
+// dig-to-Y descend (DescendTo / BranchMine) and `HuntCook` for hunt targeting. It does NOT touch the
+// brain, AgentBlackboard, the arbiter, or sibling modules — the supervisor wires it into the brain tick
+// (Phase A) below the survival arbiter and above the explore fallback.
+//
+// HONESTY (§0, operator-vetoed): act only on what is PERCEIVED — mine the ore the FOV/localmap actually
+// reveals; out of sight, descend toward the public Y-band (never a fake vein coordinate); the fast
+// dig-straight-down is taken ONLY when the localmap shows the cells below are not a perceived lava cell.
+//
+// Dogmas: D-2 zero-alloc (pure over PODs — the test asserts operator-new == 0), D-4 fixed-cap (FOV /
+// localmap neighbourhood / kMaxEnt / kMaxInv), D-7 noexcept, D-8 POD seam, D-12 reuse, D-13 honesty.
+#pragma once
+#include <cstdint>
+#include "voyager/ShmChannels.hpp"     // shm::RawPerception + shm::LocalMapPayload
+#include "voyager/WorldGraph.hpp"      // WorldPlan, Primitive, ObtainMethod
+#include "voyager/Mining.hpp"          // MineState + mining_decide (reused descend strategy)
+#include "voyager/HuntCook.hpp"        // HuntCookState + huntcook_decide (reused hunt targeting)
+
+namespace phyriad::voyager {
+
+// The command sub-decision the executor emits this tick (the brain maps it onto RawCommand). POD (D-8).
+struct ObtainAct {
+    bool          has_decision = false;   // false → defer to explore/idle this tick (NoPlan/blocked)
+    std::uint8_t  has_move = 0u, walk = 0u, attack = 0u, use = 0u;
+    std::uint8_t  hold_slot = 0u;         // (0x80 | slot) to force-hold a hotbar tool; 0 = leave as-is
+    std::uint16_t craft_item = 0u, smelt_item = 0u;
+    float         move_x = 0.f, move_z = 0.f, yaw = 0.f, pitch = 0.f, jump = 0.f;
+    float         action_value = 0.f;     // arb:: scale (so the survival arbiter can preempt)
+    bool          want_dig_nav = false;   // MINING-NAV B: true → the brain runs the dig-aware A* toward
+    std::int32_t  nav_target_y = 0;       //   nav_target_y (< py = descend to a Y-band; > py = ascend),
+                                          //   walking where it can + mining where it must (no hardcoded pitch).
+    char          say[64] = {};
+};
+
+// Cross-tick sub-states for the reused strategies + a light anti-thrash commit (D-8 POD).
+struct ObtainState {
+    MineState     mine{};                 // Mining.hpp — DescendTo/BranchMine campaign + safety hysteresis
+    HuntCookState hunt{};                 // HuntCook.hpp — hunt target lock
+    std::uint8_t  commit_ticks = 0u;      // hold the chosen Mine sub-strategy a few ticks (anti-thrash)
+};
+
+// Tunables (the reach/heading scales the executor maps with). PROPOSED — see the report.
+namespace obtain {
+inline constexpr float       kReach        = 4.5f;   // honest break/attack reach (no superhuman range)
+inline constexpr float       kHeadLead     = 8.0f;   // how far ahead to aim the walk-toward waypoint
+inline constexpr float       kHuntRange    = 12.0f;  // hunt a SEEN passive within this many blocks (fallback)
+inline constexpr float       kDescendPitch = 52.0f;  // look-down angle for a staircase descent
+inline constexpr float       kDigDownPitch = 89.0f;  // look-straight-down for a (gated) fast dig-down
+inline constexpr std::uint8_t kCommitTicks = 6u;     // anti-thrash hold on the chosen Mine sub-strategy
+inline constexpr std::uint8_t kHoldBestPickaxe  = 0x40u;  // hold_slot signal → the mod equips the BEST
+                                                          // pickaxe (tier+durability) from ANYWHERE in the
+                                                          // inventory (not just the hotbar) before mining,
+                                                          // so mined items pushing it out never bare-hand it.
+inline constexpr std::uint8_t kPickaxeCriticalPct = 8u;   // ≤ this held-pickaxe durability% → do NOT mine
+                                                          // it to death deep underground (strand risk) →
+                                                          // retreat toward the surface; maintenance re-makes.
+} // namespace obtain
+
+// Pure, noexcept, zero-alloc. Maps the WorldGraph's plan → a command sub-decision, reusing the loop
+// modules as strategies. `lm` may be null (then no localmap-based in-sight mine / lava-gated dig-down —
+// it falls back to the Mining descend toward facing, or defers). `pickaxe_ids` is the tier-ordered
+// pickaxe id set the supervisor passes (the executor force-holds one to mine a gated block); `n_pick`
+// its length. wp.method (Phase C) selects the descent style: MineDigDown → fast straight-down (lava-
+// gated by the localmap), else the safe Mining DescendTo/BranchMine.
+[[nodiscard]] ObtainAct obtain_execute(const WorldPlan& wp, const shm::RawPerception& p,
+                                       const shm::LocalMapPayload* lm, ObtainState& st,
+                                       const std::uint16_t* pickaxe_ids, int n_pick) noexcept;
+
+} // namespace phyriad::voyager
+// Made with my soul - Swately <3

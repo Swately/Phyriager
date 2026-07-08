@@ -1,0 +1,264 @@
+// apps/voyager_agent/tests/voyager_obtain_test.cpp
+// OBTAIN — Phase B (the obtain executor) + Phase C (risk-weighted alternatives). CONSUMER work.
+//
+// Phase B (pure, no Minecraft) — obtain_execute maps the WorldGraph's Primitive → a command:
+//   (a) Craft plan        → craft_item set
+//   (b) Smelt plan        → smelt_item set
+//   (c) Mine, ore in a localmap cell within reach → attack + request the best pickaxe (mine in place)
+//   (j) Mine, held pickaxe nearly broken → retreat (anti-strand layer; move out, no mining attack)
+//   (k) Mine, NO pickaxe owned → has_decision == false (defer; don't bare-hand an ore)
+//   (d) Mine, ore NOT in sight, locate_y set, MineBranch → has_move toward a descent (DescendTo)
+//   (d') MineDigDown + perceived LAVA below → does NOT dig straight down (honest; diverts to branch)
+//   (d") MineDigDown + safe below → fast straight-down (pitch ≈ 89, no move)
+//   (e) Hunt with a passive seen → move + attack (VAL_FIGHT)
+//   (f) NoPlan → has_decision == false
+//   (z) ZERO-ALLOC across N calls (D-2)
+// Phase C (real WorldGraph, skipped if data absent) — plan_backward_cost + the risk WeightFn:
+//   (h) goal raw_iron, stone pickaxe held, NO armour → wp.method == MineBranch (safe)
+//   (i) same goal, FULL armour + water bucket        → wp.method == MineDigDown (fast) — the risk flip
+#include "voyager/ObtainExecutor.hpp"
+#include "voyager/WorldGraph.hpp"
+#include "voyager/ItemTable.hpp"
+#include "voyager/RecipeBook.hpp"
+#include "voyager/ShmChannels.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+
+// ── Global operator-new counter (D-2). ──
+static long g_alloc_count = 0;
+void* operator new(std::size_t n)               { ++g_alloc_count; return std::malloc(n ? n : 1); }
+void* operator new[](std::size_t n)             { ++g_alloc_count; return std::malloc(n ? n : 1); }
+void  operator delete(void* p) noexcept         { std::free(p); }
+void  operator delete[](void* p) noexcept       { std::free(p); }
+void  operator delete(void* p, std::size_t) noexcept   { std::free(p); }
+void  operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+
+using namespace phyriad::voyager;
+namespace sh = phyriad::voyager::shm;
+
+// Tier-ordered pickaxes (item_table_26.1.2.json) — the set the supervisor passes to obtain_execute.
+static constexpr std::uint16_t kPickaxes[] = { 1478u /*wooden*/, 1255u /*stone*/, 660u /*iron*/,
+                                               439u /*diamond*/, 878u /*netherite*/ };
+static constexpr int kNPick = static_cast<int>(sizeof(kPickaxes) / sizeof(kPickaxes[0]));
+
+// A big localmap lives in BSS (not the stack; allocated once, never in a measured loop).
+static sh::LocalMapPayload g_lm;
+
+namespace {
+int failures = 0;
+void check(bool cond, const char* what) {
+    if (!cond) { std::fprintf(stderr, "FAIL: %s\n", what); ++failures; }
+    else        { std::fprintf(stdout, "PASS: %s\n", what); }
+}
+
+sh::RawPerception mk_perc() {
+    sh::RawPerception p{}; std::memset(&p, 0, sizeof(p));
+    p.px = 0.0f; p.py = 70.0f; p.pz = 0.0f; p.health = 20.0f; p.food = 20u;
+    return p;
+}
+void add_inv(sh::RawPerception& p, std::uint16_t item_id, std::uint16_t count) {
+    if (p.inv_count >= sh::RawPerception::kMaxInv) return;
+    p.inv[p.inv_count].item_id = item_id; p.inv[p.inv_count].count = count; ++p.inv_count;
+}
+void set_mainhand(sh::RawPerception& p, std::uint16_t item_id, std::uint8_t dur_pct) {
+    p.gear[0].item_id = item_id; p.gear[0].durability_pct = dur_pct; p.gear[0].slot_kind = 0u;
+}
+void lm_clear(sh::LocalMapPayload& lm) { std::memset(&lm, 0, sizeof(lm)); }
+void lm_set(sh::LocalMapPayload& lm, int dx, int dy, int dz, std::uint8_t cat) {
+    const int R = sh::localmap::kRMax, S = sh::localmap::kSide;
+    const int lx = R + dx, ly = R + dy, lz = R + dz;
+    if (lx < 0 || lx >= S || ly < 0 || ly >= S || lz < 0 || lz >= S) return;
+    lm.cell[(static_cast<std::size_t>(ly) * S + lz) * S + lx] = cat;
+}
+} // namespace
+
+void test_craft() {
+    WorldPlan wp{}; wp.kind = Primitive::Craft; wp.result_item_id = 655u;   // iron_ingot id (any)
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, mk_perc(), nullptr, st, kPickaxes, kNPick);
+    check(a.has_decision && a.craft_item == 655u, "(a) Craft plan → craft_item set");
+    check(a.action_value == 50.0f /*VAL_MINE*/,   "(a) Craft action_value == VAL_MINE");
+    check(a.smelt_item == 0u,                     "(a) Craft carries no smelt_item");
+}
+
+void test_smelt() {
+    WorldPlan wp{}; wp.kind = Primitive::Smelt; wp.result_item_id = 655u;
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, mk_perc(), nullptr, st, kPickaxes, kNPick);
+    check(a.has_decision && a.smelt_item == 655u, "(b) Smelt plan → smelt_item set");
+    check(a.craft_item == 0u,                     "(b) Smelt carries no craft_item");
+}
+
+void test_mine_in_sight() {
+    sh::RawPerception p = mk_perc();
+    add_inv(p, 1255u, 1u);                       // a stone pickaxe in hotbar slot 0
+    lm_clear(g_lm);
+    lm_set(g_lm, 2, 0, 0, sh::block::ORE);       // an ORE cell 2 blocks away (within reach), LoS-seen
+    WorldPlan wp{}; wp.kind = Primitive::Mine; wp.gather_block_cat = sh::block::ORE;
+    wp.tool_tier = 2u; wp.want_item_id = 1096u; wp.locate_y = 16;
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    check(a.has_decision && a.attack == 1u,      "(c) ore in a localmap cell ahead → mine in place (attack)");
+    check(a.hold_slot == obtain::kHoldBestPickaxe,"(c) requests the best pickaxe in hand (0x40)");
+    check(a.has_move == 0u,                      "(c) mines in place (no walk)");
+}
+
+void test_tool_guard_retreat() {
+    sh::RawPerception p = mk_perc(); p.py = 30.0f;     // underground
+    add_inv(p, 1255u, 1u);                             // owns a stone pickaxe...
+    set_mainhand(p, 1255u, 5u);                        // ...held with only 5% durability (≤ critical 8)
+    lm_clear(g_lm);
+    WorldPlan wp{}; wp.kind = Primitive::Mine; wp.gather_block_cat = sh::block::ORE;
+    wp.tool_tier = 2u; wp.want_item_id = 1096u; wp.locate_y = 16;
+    wp.method = static_cast<std::uint8_t>(ObtainMethod::MineBranch);
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    // The retreat hands the brain a dig-nav target UP (escape via the dig-aware A*), not a hardcoded pitch.
+    check(a.has_decision && a.want_dig_nav && a.nav_target_y > static_cast<int>(p.py),
+          "(j) held pickaxe nearly broken → dig-nav UP + out");
+    check(std::strstr(a.say, "broken") != nullptr, "(j) says it is getting out");
+}
+
+void test_tool_guard_none() {
+    sh::RawPerception p = mk_perc(); p.py = 30.0f;     // underground, EMPTY inventory (no pickaxe)
+    lm_clear(g_lm);
+    lm_set(g_lm, 2, 0, 0, sh::block::ORE);             // an ore right there — but no tool to break it
+    WorldPlan wp{}; wp.kind = Primitive::Mine; wp.gather_block_cat = sh::block::ORE;
+    wp.tool_tier = 2u; wp.want_item_id = 1096u; wp.locate_y = 16;
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    check(!a.has_decision, "(k) no pickaxe owned → defer (don't bare-hand an ore)");
+}
+
+void test_mine_descend() {
+    sh::RawPerception p = mk_perc(); p.py = 70.0f;     // surface, well above the iron band
+    add_inv(p, 1255u, 1u);
+    lm_clear(g_lm);                                    // no ore in sight
+    WorldPlan wp{}; wp.kind = Primitive::Mine; wp.gather_block_cat = sh::block::ORE;
+    wp.tool_tier = 2u; wp.want_item_id = 1096u /*raw_iron → MineOre::Iron*/; wp.locate_y = 16;
+    wp.method = static_cast<std::uint8_t>(ObtainMethod::MineBranch);
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    // MINING-NAV B: the descend is no longer a hardcoded pitch — it defers to the brain's dig-aware A*.
+    check(a.has_decision && a.want_dig_nav,                  "(d) ore not in sight → dig-nav (dig-aware A*)");
+    check(a.nav_target_y < static_cast<int>(p.py),          "(d) dig-nav target is DOWN toward the Y-band");
+}
+
+void test_mine_method_uniform() {
+    // The descend STYLE (Branch vs DigDown) no longer changes the obtain output — both defer to the dig
+    // -aware A* (want_dig_nav). The lava/honesty gate now lives in that A* (verified in localnav T15).
+    sh::RawPerception p = mk_perc(); p.py = 70.0f;
+    add_inv(p, 1255u, 1u);
+    lm_clear(g_lm);
+    WorldPlan wp{}; wp.kind = Primitive::Mine; wp.gather_block_cat = sh::block::ORE;
+    wp.tool_tier = 2u; wp.want_item_id = 1096u; wp.locate_y = 16;
+    wp.method = static_cast<std::uint8_t>(ObtainMethod::MineDigDown);
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    check(a.has_decision && a.want_dig_nav && a.nav_target_y < static_cast<int>(p.py),
+          "(d') Mine (any method) out of sight → dig-nav DOWN (lava-honesty is in the dig-A*)");
+}
+
+void test_hunt() {
+    sh::RawPerception p = mk_perc();                 // empty inv → food deficit → huntcook hunts
+    p.entity_count = 1; p.entities[0].cat = static_cast<std::uint8_t>(sh::ent::PASSIVE);
+    p.entities[0].dx = 0.0f; p.entities[0].dy = 0.0f; p.entities[0].dz = 4.0f;
+    WorldPlan wp{}; wp.kind = Primitive::Hunt; wp.mob_id = 0u; wp.want_item_id = 699u /*leather*/;
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, p, nullptr, st, kPickaxes, kNPick);
+    check(a.has_decision && a.has_move == 1u && a.attack == 1u, "(e) Hunt: a passive seen → move + attack");
+    check(a.action_value == 45.0f /*VAL_FIGHT*/,               "(e) Hunt action_value == VAL_FIGHT");
+}
+
+void test_noplan() {
+    WorldPlan wp{}; wp.kind = Primitive::NoPlan;
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, mk_perc(), nullptr, st, kPickaxes, kNPick);
+    check(!a.has_decision, "(f) NoPlan → has_decision == false (defer to explore)");
+}
+
+void test_zero_alloc() {
+    sh::RawPerception craft = mk_perc();
+    sh::RawPerception mineI = mk_perc(); add_inv(mineI, 1255u, 1u);
+    sh::RawPerception hunt  = mk_perc(); hunt.entity_count = 1;
+    hunt.entities[0].cat = static_cast<std::uint8_t>(sh::ent::PASSIVE); hunt.entities[0].dz = 4.0f;
+    lm_clear(g_lm); lm_set(g_lm, 0, -1, 0, sh::block::STONE);
+    WorldPlan wc{}; wc.kind = Primitive::Craft; wc.result_item_id = 655u;
+    WorldPlan ws{}; ws.kind = Primitive::Smelt; ws.result_item_id = 655u;
+    WorldPlan wm{}; wm.kind = Primitive::Mine; wm.gather_block_cat = sh::block::ORE; wm.want_item_id = 1096u;
+        wm.locate_y = 16; wm.method = static_cast<std::uint8_t>(ObtainMethod::MineDigDown);
+    WorldPlan wh{}; wh.kind = Primitive::Hunt;
+    WorldPlan wn{}; wn.kind = Primitive::NoPlan;
+
+    ObtainState s1{}, s2{}, s3{}, s4{}, s5{};
+    const long before = g_alloc_count;
+    for (int i = 0; i < 2000; ++i) {
+        volatile auto a = obtain_execute(wc, craft, &g_lm, s1, kPickaxes, kNPick);
+        volatile auto b = obtain_execute(ws, craft, &g_lm, s2, kPickaxes, kNPick);
+        volatile auto c = obtain_execute(wm, mineI, &g_lm, s3, kPickaxes, kNPick);
+        volatile auto d = obtain_execute(wh, hunt,  &g_lm, s4, kPickaxes, kNPick);
+        volatile auto e = obtain_execute(wn, craft, &g_lm, s5, kPickaxes, kNPick);
+        (void)a; (void)b; (void)c; (void)d; (void)e;
+    }
+    check(g_alloc_count - before == 0, "(z) obtain_execute makes ZERO heap allocations (D-2)");
+}
+
+// ── Phase C: the risk-weighted alternatives over the REAL WorldGraph (skipped if data absent). ──
+void test_risk_pick() {
+    ItemTable items; RecipeBook recipes;
+    const char* dir = std::getenv("PHYRIAGER_DATA_DIR");
+    if (!dir) dir = "G:/phyriad/apps/voyager_agent/data";
+    char itp[640], rcp[640];
+    std::snprintf(itp, sizeof(itp), "%s/item_table_26.1.2.json", dir);
+    std::snprintf(rcp, sizeof(rcp), "%s/recipes_26.1.2.json", dir);
+    if (!items.load(itp) || !recipes.load(rcp, items)) {
+        std::printf("  [Phase C] data absent — skipping the live risk-pick test (Phase B still gates it)\n");
+        return;
+    }
+    WorldGraph wg;
+    if (!wg.build(items, recipes, dir)) { std::printf("  [Phase C] WorldGraph.build failed — skip\n"); return; }
+
+    const std::uint16_t raw_iron = items.id_of("raw_iron");
+    const std::uint16_t stone_pick = items.id_of("stone_pickaxe");
+    const std::uint16_t water_bkt  = items.id_of("water_bucket");
+    if (raw_iron == ItemTable::kInvalidId || stone_pick == ItemTable::kInvalidId) {
+        std::printf("  [Phase C] raw_iron/stone_pickaxe absent — skip\n"); return;
+    }
+
+    // Fresh agent: a stone pickaxe (so Mine is the plan), NO armour, no water → prefer the SAFE branch.
+    sh::RawPerception fresh = mk_perc();
+    add_inv(fresh, stone_pick, 1u);
+    const WorldPlan wf = wg.plan(fresh, raw_iron);
+    std::printf("  [Phase C] fresh: kind=%d method=%u digest=\"%s\"\n",
+                static_cast<int>(wf.kind), static_cast<unsigned>(wf.method), wf.digest);
+    check(wf.kind == Primitive::Mine, "(h) goal raw_iron + stone pickaxe → plan is Mine");
+    check(wf.method == static_cast<std::uint8_t>(ObtainMethod::MineBranch),
+          "(h) fresh / no armour → risk pick = MineBranch (safe)");
+
+    // Well-equipped: full armour + a water bucket → the fast dig-down becomes the cheapest.
+    sh::RawPerception eq = mk_perc();
+    add_inv(eq, stone_pick, 1u);
+    if (water_bkt != ItemTable::kInvalidId) add_inv(eq, water_bkt, 1u);
+    eq.vitals.armor = 20;                              // full armour points on the HUD
+    const WorldPlan we = wg.plan(eq, raw_iron);
+    std::printf("  [Phase C] equipped: kind=%d method=%u digest=\"%s\"\n",
+                static_cast<int>(we.kind), static_cast<unsigned>(we.method), we.digest);
+    check(we.kind == Primitive::Mine, "(i) goal raw_iron + stone pickaxe → plan is Mine (equipped)");
+    check(we.method == static_cast<std::uint8_t>(ObtainMethod::MineDigDown),
+          "(i) full armour + water → risk pick flips to MineDigDown (fast) — plan_backward_cost works");
+}
+
+int main() {
+    std::puts("=== voyager_obtain_test (OBTAIN — Phase B executor + Phase C risk pick) ===");
+    test_craft();
+    test_smelt();
+    test_mine_in_sight();
+    test_tool_guard_retreat();
+    test_tool_guard_none();
+    test_mine_descend();
+    test_mine_method_uniform();
+    test_hunt();
+    test_noplan();
+    test_zero_alloc();
+    test_risk_pick();
+    if (failures == 0) { std::puts("\nvoyager_obtain_test: all checks PASS."); return 0; }
+    std::fprintf(stderr, "\nvoyager_obtain_test: %d check(s) FAILED.\n", failures);
+    return 1;
+}
+// Made with my soul - Swately <3

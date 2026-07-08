@@ -1,0 +1,1492 @@
+// apps/voyager_agent/src/phyriager_brain.cpp
+// phyriager_brain — the external Phyriad brain (grifo step 2).
+//
+// Runs OUTSIDE Minecraft. Opens the two SHM grifo regions, runs VoyagerPlannerLogic
+// over an SHM-backed DataTap, and writes the decided RawCommand back to the mod each
+// time the agent acts. The brain hot-restarts in ~1s WITHOUT touching Minecraft — only
+// Minecraft ships DATA (PHYRIAGER_IMPLEMENTATION_STRATEGIES.md §3, the grifo evolution).
+//
+//   perception.v1  (RawPerception) : mod writes,  brain OPENS  (retry until mod is up)
+//   command.v1     (RawCommand)    : brain CREATES, mod opens
+//
+// The agent (VoyagerPlannerLogic) is byte-for-byte the one the mock/JNI paths run — only
+// the DataTap backend swaps to the cross-process SHM backend. Requires qwen3:14b on
+// Ollama (localhost:11434). Ctrl+C joins the async worker and unmaps the regions.
+#include "voyager/ShmChannels.hpp"
+#include "voyager/ShmDataTap.hpp"
+#include "voyager/ReflexHolon.hpp"
+#include "voyager/VerifierHolon.hpp"
+#include "voyager/PerceptionCortex.hpp"   // FR-PHYRIAGER-4: Vista layer 2
+#include "voyager/FrameTap.hpp"           // FR-PHYRIAGER-5: Vista-2 frame transport (slice 5a)
+#include "voyager/ObserveDecideCommit.hpp"// FR-PHYRIAGER-7: OBSERVE→DECIDE→COMMIT cycle
+#include "voyager/DropKnowledge.hpp"      // FR-PHYRIAGER-9: outcome-aware verification
+#include "voyager/BlockTable.hpp"         // FR-PHYRIAGER-10: fine block identity
+#include "voyager/ItemTable.hpp"          // FR-PHYRIAGER-11: fine item identity (name<->id)
+#include "voyager/RecipeBook.hpp"         // FR-PHYRIAGER-11: public crafting recipes (counts)
+#include "voyager/RecipePlanner.hpp"      // FR-PHYRIAGER-11: data-driven tech-tree planner (consumes search)
+#include "voyager/WorldGraph.hpp"         // WorldModel Foundation A: unified CRAFT/SMELT/MINE/MOB_DROP/GATHER graph
+#include "voyager/ObtainExecutor.hpp"     // OBTAIN Phase A: execute the WorldGraph plan (Mine/Hunt/Gather/…)
+#include "voyager/LandmarkMemory.hpp"     // Foundation C1: the pinned, persistent place-book engine (consumed)
+#include "voyager/LandmarkWiring.hpp"     // Foundation C2: honest populate + recall wiring (this front)
+#include "voyager/LocalNav.hpp"           // Foundation B1a: A* path analysis + obstruction diagnosis
+#include "voyager/Recovery.hpp"           // Foundation B1b: the recovery maneuver toolkit (consumes NavResult)
+#include "voyager/ExploreDrive.hpp"       // B1 goal seam: deterministic explore / surface-return when idle
+#include "voyager/SurvivalVitals.hpp"     // SURVIVAL · Vitals: hunger/eat, low-health, fire-lava (decide)
+#include "voyager/Combat.hpp"             // SURVIVAL · Combat: honest hostile/creeper threat response (decide)
+#include "voyager/Shelter.hpp"            // SURVIVAL · Shelter: night dig-in / wall-up (decide)
+#include "voyager/VisionLight.hpp"        // SURVIVAL · Light: place a torch when blind (the keystone drive)
+#include "voyager/SurvivalDrives.hpp"     // SURVIVAL · Air/Footing/Exit/Rest drive modules
+#include "voyager/MaintenanceGoals.hpp"   // MP-0: the standing-goal selector + the MaintenanceGoal type
+#include "voyager/InventoryUtility.hpp"   // INV: marginal item-utility ranker (load drive + obtain self-limit)
+#include "voyager/ProgressWatchdog.hpp"   // INSTRUMENTAL: goal-stall detector → escalating StuckSignal
+#include "voyager/BuildPlanner.hpp"       // BUILD: diff-driven build_step → BuildAct (Place/Clear/Nav/Activate)
+#include "voyager/Structures.hpp"         // BUILD: named structure schemas (pillar_up / shelter_box / nether_portal)
+#include "voyager/HuntCook.hpp"           // LOOPS MP-1a: kFoodGoals + huntcook_decide
+#include "voyager/Farming.hpp"            // LOOPS MP-1b: kFarmGoals + farm_decide
+#include "voyager/Equipment.hpp"          // LOOPS MP-2: kEquipGoals + equipment_decide
+#include "voyager/Mining.hpp"             // LOOPS MP-4: kMineGoals + mining_decide
+#include "voyager/Base.hpp"               // LOOPS MP-3: kBaseGoals + base_decide
+#include "voyager/Enchanting.hpp"         // LOOPS MP-5: kEnchantGoals + enchant_decide
+#include "voyager/Expedition.hpp"         // LOOPS MP-6: expedition_decide (reactive idle-filler)
+#include "voyager/VoyagerPlannerLogic.hpp"
+#include "voyager/ToolCatalog.hpp"
+#include "voyager/MockWorld.hpp"
+
+#include <phyriad/catalog/ToolRegistry.hpp>
+#include <phyriad/hal/MemoryOrder.hpp>   // HAL: stat_load/store_relaxed for the run flag
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>   // std::getenv — PHYRIAGER_OLLAMA_{MODEL,ENDPOINT} launch overrides
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <thread>
+
+namespace {
+
+std::atomic<bool> g_running{true};
+
+extern "C" void on_sigint(int) noexcept { phyriad::hal::stat_store_relaxed(g_running, false); }
+
+// FR-PHYRIAGER-11: the hardcoded 5-rung ladder (goal_for_progress), the caps-bit gather table
+// (gather_for_progress), and the goal↔expectation map (expectation_for_progress) were REMOVED.
+// Their job — pick the goal + the next gather/craft step — now belongs to the data-driven
+// RecipePlanner (apps/voyager_agent/src/RecipePlanner.cpp): it plans over the REAL crafting graph
+// (search::plan_backward) and the COUNTED inventory (Σ inv.count by fine item_id), which is what
+// ends bug 2 — a craft is never fired without sufficient counted ingredients. The goal milestones
+// are resolved + pursued in main(); the demand resolver derives every intermediate step.
+
+using namespace std::chrono_literals;
+
+} // namespace
+
+int main() {
+    // Unbuffered stdout so the perceive→plan→command log streams in real time even when
+    // piped (block buffering would otherwise hide startup + connection messages).
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+
+    using namespace phyriad;
+    using namespace phyriad::voyager;
+    namespace sh = phyriad::voyager::shm;
+
+    std::signal(SIGINT, on_sigint);
+
+    std::puts("=== phyriager_brain — external Phyriad brain (grifo step 2) ===");
+    std::puts("(Requires qwen3:14b via Ollama on localhost:11434. Ctrl+C to stop.)");
+
+    // ── Create the command region (brain writes; the mod opens it) ──────────────
+    auto cmd_r = sh::CommandRegion::create(sh::kCommandName, sh::kCommandMagic, sh::kChannelVersion);
+    if (!cmd_r) {
+        std::fprintf(stderr, "[brain] FATAL: cannot create command grifo '%s' (ec=%u)\n",
+                     sh::kCommandName, static_cast<unsigned>(cmd_r.error().code));
+        return 1;
+    }
+    sh::CommandRegion cmd = std::move(*cmd_r);
+    std::printf("[brain] created command grifo '%s'\n", sh::kCommandName);
+
+    // ── Open the perception region (mod creates it) — retry until Minecraft is up ─
+    sh::PerceptionRegion perc;
+    for (int attempt = 0; phyriad::hal::stat_load_relaxed(g_running); ++attempt) {
+        auto r = sh::PerceptionRegion::open(sh::kPerceptionName, sh::kPerceptionMagic, sh::kChannelVersion);
+        if (r) { perc = std::move(*r); break; }
+        if (attempt % 20 == 0)
+            std::printf("[brain] waiting for Minecraft perception grifo '%s'...\n", sh::kPerceptionName);
+        std::this_thread::sleep_for(250ms);
+    }
+    if (!perc.is_open()) return 0;   // Ctrl+C before the mod came up
+    std::printf("[brain] opened perception grifo '%s' — Minecraft is live\n", sh::kPerceptionName);
+
+    // ── Wire the agent: action-only tools (schemas + clean dispatch) + SHM seam ──
+    // A scratch MockWorld is the tool-execution ctx so dispatch never null-derefs; the
+    // REAL action path is emit_action → RawCommand (the planner translates every
+    // tool_call into a GameAction and calls the seam). world_ stays null so init() does
+    // not also register the 17-tool perception set — the agent acts perception-first.
+    MockWorld scratch{};
+    scratch.reset();
+    register_voyager_action_tools(catalog::ToolRegistry::instance(), &scratch);
+
+    ShmBrainCtx ctx;
+    VoyagerPlannerLogic planner;
+    // Model + endpoint default to qwen3:14b @ localhost:11434/api/chat (the 4090). Override at
+    // launch for model×GPU testing — e.g. a second Ollama pinned to the 1080 Ti on :11435:
+    //   set PHYRIAGER_OLLAMA_MODEL=qwen3:4b
+    //   set PHYRIAGER_OLLAMA_ENDPOINT=http://localhost:11435/api/chat
+    const char* env_model = std::getenv("PHYRIAGER_OLLAMA_MODEL");
+    const char* env_ep    = std::getenv("PHYRIAGER_OLLAMA_ENDPOINT");
+    if (env_model) planner.set_model(env_model);
+    if (env_ep)    planner.ollama.set_endpoint(env_ep);
+    std::printf("[brain] LLM: model='%s' endpoint='%s'\n",
+                planner.model_, env_ep ? env_ep : "http://localhost:11434/api/chat (default)");
+    planner.set_datatap(make_shm_datatap(ctx));
+    planner.init();
+    // FR-PHYRIAGER-7: the brain's OBSERVE→DECIDE→COMMIT FSM (below) gates planning so the
+    // agent stops to look, decides on a FRESH visual digest, then commits to the target —
+    // instead of re-planning (and wandering) every second while the slow analysis lags.
+    planner.set_external_plan_control(true);
+
+    // Holonic fleet (Stage 1): a fast rule-based Reflex holon shares this blackboard with
+    // the slow LLM planner. The reflex overrides locomotion on hazards (e.g. stuck in
+    // water); its threat is woven into the planner's observation so the planner is aware.
+    // The Verifier holon (FR-PHYRIAGER-1) evaluates each action's expectation and writes
+    // verdict + last_outcome — the goal ladder advances only on verified Success.
+    AgentBlackboard  bb;
+    ReflexState      rfx{};
+    VerifierState    vrf{};
+    PerceptionCortex cortex;   // FR-PHYRIAGER-4: egocentric decaying spatial memory
+
+    // FR-PHYRIAGER-9: load the PUBLIC block-drop tables once at startup (cold path; the
+    // lookup is hot-path zero-alloc). The baked coarse table works even if the file is
+    // absent (honest degradation). Override the path with PHYRIAGER_DROPS_JSON.
+    DropKnowledge drops;
+    {
+        const char* drops_path = std::getenv("PHYRIAGER_DROPS_JSON");
+        if (!drops_path)
+            drops_path = "G:/phyriad/apps/voyager_agent/data/block_drops_26.1.2.json";
+        const bool ok = drops.load(drops_path);
+        std::printf("[brain] drop-knowledge: %s (%s, %u tables) — outcome-aware verifier %s\n",
+                    ok ? "loaded" : "baked-fallback",
+                    drops_path, drops.source_count(),
+                    ok ? "ON" : "ON (baked)");
+    }
+
+    // FR-PHYRIAGER-10: load the CANONICAL block table (fine block identity) — the SAME file
+    // the mod loads, so the block_id it writes into VisRay matches our lookup. Cold path;
+    // block_name/block_props are zero-alloc. Override path with PHYRIAGER_BLOCKTABLE_JSON.
+    BlockTable block_table;
+    {
+        const char* bt_path = std::getenv("PHYRIAGER_BLOCKTABLE_JSON");
+        if (!bt_path)
+            bt_path = "G:/phyriad/apps/voyager_agent/data/block_table_26.1.2.json";
+        const bool ok = block_table.load(bt_path);
+        std::printf("[brain] block-table: %s (%s, %u blocks) — fine identity %s\n",
+                    ok ? "loaded" : "absent",
+                    bt_path, block_table.count(),
+                    ok ? "ON" : "OFF (coarse cat only)");
+    }
+    ctx.block_table = &block_table;   // the drain path appends "see:<name>@Nm" for discerned blocks
+
+    // FR-PHYRIAGER-11: load the item table + recipe book, then build the data-driven crafting-tree
+    // planner ONCE (cold). It replaces the hardcoded ladder + the caps-bit craft: it CONSUMES the
+    // search pillar (AND-OR plan_backward) and counts the inventory by fine item_id (bug-2 fix).
+    // The tables are static (≈0.5 MB of fixed buffers — kept off the loop stack frame) and must
+    // outlive the planner (non-owning). Override paths with PHYRIAGER_ITEMTABLE_JSON / _RECIPES_JSON.
+    static ItemTable  item_tbl;
+    static RecipeBook recipe_book;
+    {
+        const char* it_path = std::getenv("PHYRIAGER_ITEMTABLE_JSON");
+        if (!it_path) it_path = "G:/phyriad/apps/voyager_agent/data/item_table_26.1.2.json";
+        const char* rc_path = std::getenv("PHYRIAGER_RECIPES_JSON");
+        if (!rc_path) rc_path = "G:/phyriad/apps/voyager_agent/data/recipes_26.1.2.json";
+        const bool it_ok = item_tbl.load(it_path);
+        const bool rc_ok = recipe_book.load(rc_path, item_tbl);
+        std::printf("[brain] item-table: %s (%u items); recipe-book: %s (%u recipes)\n",
+                    it_ok ? "loaded" : "absent", static_cast<unsigned>(item_tbl.count()),
+                    rc_ok ? "loaded" : "absent", static_cast<unsigned>(recipe_book.count()));
+    }
+    RecipePlanner recipe_planner;
+    const bool planner_ok = recipe_planner.build(item_tbl, recipe_book);
+    std::printf("[brain] recipe-planner: %s — data-driven tech-tree planner (bug-2 counting %s)\n",
+                planner_ok ? "built" : "DISABLED (tables absent)",
+                planner_ok ? "ON" : "OFF — agent explores, no craft");
+
+    // WorldModel Foundation A: the unified WorldGraph (CRAFT/SMELT/MINE/MOB_DROP/GATHER + the MC
+    // advancement tree as goals) runs ALONGSIDE the FR-11 planner and surfaces the DEEP decomposition
+    // (e.g. iron armor → smelt → mine iron_ore → stone pickaxe → mine stone → wooden pickaxe → wood).
+    // The FR-11 RecipePlanner still DRIVES execution for the steps the current grifo can act on (gather
+    // + craft). The WorldGraph's SMELT / MINE-with-tool / HUNT primitives await their execution seams
+    // (RawCommand.smelt_item + hold_slot, Foundation B) before driving the body — so it INFORMS now and
+    // DRIVES once those land, never deciding a step the agent cannot yet execute. Brain-only.
+    WorldGraph world_graph;
+    const bool wg_ok = world_graph.build(item_tbl, recipe_book);
+    std::printf("[brain] world-graph: %s — unified CRAFT/SMELT/MINE/MOB_DROP/GATHER + advancement goals\n",
+                wg_ok ? "built (SMELT drives via RawCommand.smelt_item; MINE-tool/HUNT await their seams)" : "DISABLED");
+
+    // FR-PHYRIAGER-11: milestone goals = DURABLE tool acquisitions (not consumables like a table,
+    // which would regress the goal when placed). The brain pursues the first milestone it does not
+    // hold; the demand resolver derives every intermediate (wood→planks→table→sticks→pickaxe).
+    std::uint16_t goal_milestones[4];
+    int           n_goal_ms = 0;
+    for (const char* nm : { "wooden_pickaxe", "stone_pickaxe" }) {
+        const std::uint16_t id = item_tbl.id_of(nm);
+        if (id != ItemTable::kInvalidId && n_goal_ms < 4) goal_milestones[n_goal_ms++] = id;
+    }
+
+    // MP-0: concatenate every loop's exported maintenance-goal registry into ONE table the selector
+    // scans. Once the bootstrap pickaxes are in hand, select_maintenance_goal drives the planner
+    // toward whatever has lapsed (keep tools/food/armour/ore-stock/light), re-triggering forever —
+    // the agent stops being a one-shot tech-tree climber and starts sustaining itself.
+    static MaintenanceGoal all_goals[64];
+    int n_all_goals = 0;
+    {
+        const auto add_reg = [&](const MaintenanceGoal* r, int rn) noexcept {
+            for (int i = 0; i < rn && n_all_goals < 64; ++i) all_goals[n_all_goals++] = r[i];
+        };
+        add_reg(kFoodGoals,    kFoodGoalsCount);   // MP-1a — keep cooked-food stock
+        add_reg(kFarmGoals,    kFarmGoalsCount);   // MP-1b — renewable crop food
+        add_reg(kEquipGoals,   kEquipGoalCount);   // MP-2  — keep pickaxe/sword/armour (durability)
+        add_reg(kMineGoals,    kMineGoalsCount);   // MP-4  — keep an ore/ingot stock
+        add_reg(kBaseGoals,    kBaseGoalCount);    // MP-3  — base infra + torch stock
+        add_reg(kEnchantGoals, kEnchantGoalCount); // MP-5  — keep key gear enchanted/mended
+        // Expedition + Shelter are reactive (no standing item goal).
+    }
+    // Anti-strand: ALWAYS keep a SPARE stone_pickaxe (2 total). A pickaxe breaking deep underground
+    // then never leaves the agent bare-handed/trapped — the mod equips the spare and this re-crafts a
+    // replacement from the cobble it is already mining (cheap: 3 cobble + 2 sticks). COUNT-based (not
+    // durability) so it can't loop: when the held one breaks, the count drops to 1 → craft one more.
+    // Priority just above iron_pickaxe — a working pickaxe is the prerequisite for getting iron at all.
+    if (const std::uint16_t sp = item_tbl.id_of("stone_pickaxe");
+            sp != ItemTable::kInvalidId && n_all_goals < 64) {
+        MaintenanceGoal g{};
+        g.kind = MaintainKind::Tool; g.item = sp;
+        g.min_count = 2u; g.min_durability_pct = 0u; g.priority = 36.0f;
+        all_goals[n_all_goals++] = g;
+    }
+    // Light drive stock: keep TORCHES so the Vision/Light instinct has something to place (it crafts
+    // them from coal+stick — the obtain acquires them when the stock lapses). Without a stock the agent
+    // stays blind underground.
+    if (const std::uint16_t tr = item_tbl.id_of("torch"); tr != ItemTable::kInvalidId && n_all_goals < 64) {
+        MaintenanceGoal g{};
+        g.kind = MaintainKind::Light; g.item = tr;
+        // FOUNDATIONAL: light gates perception (you can't mine/navigate what you can't see), so keeping a
+        // torch stock outranks the deep tool/ore goals — the agent crafts torches FIRST (coal+stick, a
+        // 2x1 inv craft, no table/ascent needed) → the Light drive places them → it can finally see + dig.
+        g.min_count = 8u; g.min_durability_pct = 0u; g.priority = 45.0f;
+        all_goals[n_all_goals++] = g;
+    }
+    std::fprintf(stderr, "[brain] MP-0: maintenance registry = %d standing goals\n", n_all_goals);
+
+    // FR-WORLDMODEL B2 (TEMP drive): pickaxe ids (any tier) so the brain can HOLD a pickaxe before
+    // mining a pickaxe-block → ends bare-hand 0% stone drops. B2 proper selects by tier/target block.
+    std::uint16_t pickaxe_ids[6]; int n_pick = 0;
+    for (const char* nm : { "wooden_pickaxe", "stone_pickaxe", "iron_pickaxe",
+                            "golden_pickaxe", "diamond_pickaxe", "netherite_pickaxe" }) {
+        const std::uint16_t id = item_tbl.id_of(nm);
+        if (id != ItemTable::kInvalidId && n_pick < 6) pickaxe_ids[n_pick++] = id;
+    }
+    std::fprintf(stderr, "[brain] hold_slot drive: %d pickaxe ids (wooden=%u)\n",
+                 n_pick, item_tbl.id_of("wooden_pickaxe"));
+
+    // ── Foundation C2: the durable landmark place-book (alongside world_graph) ────
+    // Own the C1 engine; consume it via the pinned API (lmwire::* are C2's honest perceive+recall
+    // helpers). load() at startup so remembered places survive a brain/MC restart + death (the point);
+    // save() periodically + on shutdown. lmwire::kPickaxeTier is parallel to pickaxe_ids' order above.
+    LandmarkMemory landmarks;
+    const char* lm_path = std::getenv("PHYRIAGER_LANDMARKS_JSON");
+    if (!lm_path) lm_path = "G:/phyriad/apps/voyager_agent/data/landmarks.json";
+    const bool lm_loaded = landmarks.load(lm_path);   // tolerant of a missing file (fresh start)
+    std::printf("[brain] landmark place-book: %s (%d known) from %s\n",
+                lm_loaded ? "loaded" : "fresh (no file yet)", landmarks.size(), lm_path);
+
+    // Foundation B0 localmap reader: OPEN the honest 3-D local map the mod publishes (coarse cat).
+    // Non-fatal (older mod → absent → fan-only populate). The ~115 KB snapshot is ONE static buffer
+    // (BSS — zero per-tick alloc, D-2). Used for LAVA hazards + revisit-correction (the fan, with its
+    // FINE block_id, is the authoritative source for DeferredOre tiers + typed stations/beds).
+    sh::LocalMapRegion localmap_r;
+    bool localmap_open = false;
+    {
+        auto r = sh::LocalMapRegion::open(sh::kLocalMapName, sh::kLocalMapMagic, sh::kLocalMapVersion);
+        if (r) { localmap_r = std::move(*r); localmap_open = true; }
+        std::printf("[brain] localmap.v1: %s\n",
+                    localmap_open ? "attached — honest 3-D map for hazards + revisit-correction"
+                                  : "not found — landmark populate uses the FOV fan only");
+    }
+    static sh::LocalMapPayload lm_snapshot;   // reused buffer; filled by try_read_consistent when live
+    static NavArena   nav_arena;              // Foundation B1a: 164 KB BSS nav-graph arena (NOT stack); reused per call
+    RecoveryState     rstate{};               // Foundation B1b: recovery FSM cross-tick state (persists across the loop)
+    ExploreState      explore_state{};        // B1 goal seam: explore-leg + surface-return waypoint (cross-tick)
+    // ── SURVIVAL layer state (HARD mode) ────────────────────────────────────────────────────
+    CombatState       combat_state{};         // SURVIVAL · Combat: target-lock hysteresis (cross-tick)
+    VitalsState       vitals_state{};         // SURVIVAL · Vitals: eat hysteresis + the edible-id set
+    // Edible item-ids the Vitals hotbar scan tests against — game knowledge (like the fuel table),
+    // NOT a perception cheat. A built-in common set resolved via the item table now; the proper
+    // data dump (an edible flag from the mod, mirroring FuelValues) is a follow-up. Unknown names
+    // resolve to kInvalidId and are skipped.
+    std::uint16_t food_ids[24]; std::uint16_t n_food = 0;
+    for (const char* nm : { "apple","bread","cooked_mutton","cooked_beef","cooked_porkchop",
+                            "cooked_chicken","cooked_cod","cooked_salmon","cooked_rabbit",
+                            "baked_potato","carrot","golden_carrot","melon_slice","sweet_berries",
+                            "mutton","beef","porkchop","chicken","cod","salmon" }) {
+        const std::uint16_t id = item_tbl.id_of(nm);
+        if (id != ItemTable::kInvalidId && n_food < 24u) food_ids[n_food++] = id;
+    }
+    vitals_state.food_ids = food_ids; vitals_state.n_food = n_food;
+    // SURVIVAL · Shelter — placeable-block id set for walling-up / digging-in at night (game
+    // knowledge, like the fuel/food tables; built-in common set, the data dump is a follow-up).
+    ShelterState  shelter_state{};
+    LightState    light_state{};    // SURVIVAL · Light drive: torch-spacing + anti-thrash
+    ExitState     exit_state{};     // SURVIVAL · Exit drive: anti-strand hysteresis
+    WatchdogState watchdog_state{}; // INSTRUMENTAL: goal-stall window (escalates URG_UNBLOCK when boxed)
+    std::uint16_t place_ids[24]; std::uint16_t n_place = 0;
+    for (const char* nm : { "cobblestone","dirt","cobbled_deepslate","stone","oak_planks",
+                            "spruce_planks","birch_planks","andesite","diorite","granite","netherrack","tuff" }) {
+        const std::uint16_t id = item_tbl.id_of(nm);
+        if (id != ItemTable::kInvalidId && n_place < 24u) place_ids[n_place++] = id;
+    }
+    shelter_state.block_ids = place_ids; shelter_state.n_block = n_place;
+    constexpr int kLmPopulateEvery = 10;      // ~2 Hz: landmarks don't need 20 Hz (efficiency mandate)
+    constexpr int kLmSaveEvery     = 1200;    // ~60 s: persist periodically (cold path)
+    constexpr int kCurateEvery     = 120;     // INV-B: ~6 s between idle hotbar-curation pulses (cold path)
+
+    // BUILD-B: explicit-target construction. PHYRIAGER_BUILD_STRUCTURE names a schema; the brain builds it
+    // (gathering missing materials via the obtain system) at an anchor captured on the first build tick.
+    const Structure* build_struct = nullptr;
+    if (const char* bs_name = std::getenv("PHYRIAGER_BUILD_STRUCTURE")) {
+        if      (std::strcmp(bs_name, "nether_portal") == 0) build_struct = &structure_nether_portal();
+        else if (std::strcmp(bs_name, "shelter_box")   == 0) build_struct = &structure_shelter_box();
+        else if (std::strcmp(bs_name, "pillar_up")     == 0) build_struct = &structure_pillar_up();
+        std::printf("[brain] BUILD target: %s (%s)\n", bs_name,
+                    build_struct ? "schema loaded" : "UNKNOWN name — ignored");
+    }
+    bool          build_complete = false;     // latched once build_step returns Done
+    bool          build_anchored = false;     // has the anchor been captured?
+    int           build_ax = 0, build_ay = 0, build_az = 0;   // world-block anchor (the structure origin)
+    std::uint16_t build_need     = 0u;        // material the last build_step lacked → feeds the obtain goal
+
+    // FR-PHYRIAGER-5 (slice 5a): FrameTap — non-fatal attach to the frame region.
+    // The mod publishes frames when capture is live (slice 5b). If the region is absent
+    // (mod not yet upgraded), the brain continues normally — Vista-2 is optional.
+    FrameTap frame_tap;
+    std::printf("[brain] frame.v1: %s\n",
+                frame_tap.open(sh::kFrameName)
+                    ? "attached — Vista-2 capture stream live (slice 5b active)"
+                    : "not found — awaiting mod 5b capture hook (no-op)");
+
+    ctx.bb = &bb;
+    bool reflex_engaged = false;
+
+    std::puts("[brain] planner initialised — entering perceive → plan → command loop");
+
+    // ── The loop: read perception → tick the agent → write any new command ───────
+    uint64_t commands_written = 0;
+    uint64_t loop_n = 0;
+    char     last_obs[256] = {0};
+    // FR-PHYRIAGER-3 narration (principle 8b): track the last goal rung so transitions
+    // fire a one-shot say event (Java's !say.equals(lastSay) de-dupe keeps it quiet).
+    char     prev_goal[64]  = {};
+
+    // ── FR-PHYRIAGER-7: OBSERVE→DECIDE→COMMIT deliberate cycle ────────────────────
+    // The deliberate planner/exploration layer is a pure 3-phase FSM (ObserveDecideCommit):
+    // the agent STOPS to look, DECIDES on a FRESH visual digest tied to its (stationary)
+    // position, then COMMITS to the chosen target without re-observing/re-planning every tick.
+    // The survival REFLEX stays continuous at 20 Hz ABOVE this — a hazard interrupts any phase
+    // and the cycle restarts at OBSERVE on stand-down. State lives in the struct (D-2 POD).
+    ObserveDecideCommit odc;
+    ObsPhase            last_odc_phase = ObsPhase::Observe;   // for transition logging only
+    char                hud_wg[160] = "";   // last WorldGraph digest, for the mind-dashboard snapshot
+    // OBTAIN Phase A: the WorldGraph plan toward the current goal — refreshed ~2 Hz, EXECUTED every
+    // tick by obtain_execute (Mine/dig-to-Y/Hunt/Gather/Craft) so the agent goes and GETS the raw
+    // instead of freezing. obtain_state holds the reused Mining/HuntCook sub-states + anti-thrash.
+    WorldPlan   obtain_plan{};
+    bool        have_obtain_plan = false;
+    ObtainState obtain_state{};
+    // Readable names for the mind-dashboard "obtain" object (indexed by Primitive / ObtainMethod).
+    static const char* const kPrimName[] = {"NoPlan","Done","Gather","Mine","Smelt","Craft","Hunt","Locate"};
+    static const char* const kMethName[] = {"none","craft","smelt","gather","branch_mine","dig_down","hunt"};
+    while (phyriad::hal::stat_load_relaxed(g_running)) {
+        sh::RawPerception snap;
+        if (perc.try_read_consistent(&snap)) {
+            ctx.perception      = snap;
+            ctx.have_perception = true;
+        }
+
+        // Rebuild the action command fresh each tick: clear the per-tick action flags + craft/smelt
+        // seams so ONLY the driver that DECIDES this tick sets them. Persisting them leaked stale state
+        // forward — a stale craft_item blocked the obtain dispatch + re-crafted; a stale has_move/attack
+        // made obtain's own gate (!has_move && !attack) fail on the tick AFTER it fired, so obtain ran
+        // every OTHER tick and the panorama-inspect ran in the gaps (stalling the descend, esp. with the
+        // VLM down). Every driver below (planner/obtain/explore/survival/ODC) re-sets what it needs.
+        ctx.command.has_move = 0u; ctx.command.walk = 0u;
+        ctx.command.attack   = 0u; ctx.command.use  = 0u; ctx.command.jump = 0u;
+        ctx.command.craft_item = 0u; ctx.command.smelt_item = 0u; ctx.command.hold_slot = 0u;
+        ctx.command.curate_item = 0u; ctx.command.drop_item = 0u;   // INV-B lateral fields — only the driver that decides sets them
+        ctx.command.hold_item = 0u;                                 // BUILD-B hold-by-id lateral field
+
+        PlanKind plan_kind = PlanKind::NoPlan;   // FR-PHYRIAGER-11: the planner's verdict this tick
+        if (ctx.have_perception) {
+            // FR-PHYRIAGER-11: the data-driven planner replaces the hardcoded ladder + caps-bit
+            // gather/craft. Goal = the first milestone tool not yet held; the planner returns the
+            // next concrete step over the COUNTED inventory (search::plan_backward + demand walk).
+            // Pick the first milestone not yet satisfied. A tier milestone is SUPERSEDED (already
+            // satisfied) when a HIGHER milestone is held: holding a stone_pickaxe means the
+            // wooden_pickaxe rung is done, so the brain does not loop crafting a tool it has outgrown
+            // (and could not even re-craft once a better one exists). goal_milestones[] is ordered
+            // low→high tier, so a later held entry supersedes this one.
+            std::uint16_t goal_id = (n_goal_ms > 0) ? goal_milestones[n_goal_ms - 1] : 0u;
+            std::uint32_t goal_want = 1u;   // how many of goal_id to keep (>1 for a maintenance spare)
+            bool bootstrap_pending = false;   // a milestone tool still missing → bootstrap before maintenance
+            for (int mi = 0; mi < n_goal_ms; ++mi) {
+                if (RecipePlanner::count_item(ctx.perception, goal_milestones[mi]) >= 1u) continue;
+                bool superseded = false;                       // a higher-tier milestone already held?
+                for (int mj = mi + 1; mj < n_goal_ms; ++mj)
+                    if (RecipePlanner::count_item(ctx.perception, goal_milestones[mj]) >= 1u) {
+                        superseded = true; break;
+                    }
+                if (superseded) continue;
+                goal_id = goal_milestones[mi]; bootstrap_pending = true; break;
+            }
+            // MP-0: once the bootstrap pickaxes are in hand, the maintenance selector takes over — it
+            // picks the highest-priority LAPSED need (iron tools / food / armour / ore-stock / light);
+            // the planner chains Mine→Smelt→Craft for it. Loop-specific acts (hunt/farm/place/enchant)
+            // are dispatched after the planner step (the supervisor loop-dispatch, landing next).
+            if (!bootstrap_pending && n_all_goals > 0) {
+                const MaintainResult mg = select_maintenance_goal(ctx.perception, all_goals, n_all_goals);
+                if (mg.has_goal) { goal_id = mg.goal_item; goal_want = mg.min_count; }
+            }
+            // BUILD-B: while a build is active and the last build_step lacked a material, that material
+            // becomes the obtain goal (overrides maintenance) so the agent gathers it, then resumes building.
+            if (build_struct && !build_complete && build_need != 0u) { goal_id = build_need; goal_want = 1u; }
+            const PlanDecision dec = recipe_planner.plan_next(ctx.perception, goal_id);
+            plan_kind = dec.kind;
+            // Gather state for the existing chop override in emit_action (block_cat/item_cat).
+            ctx.gather_block_cat   = (dec.kind == PlanKind::Gather) ? dec.gather_block_cat : 0u;
+            ctx.gather_item_cat    = (dec.kind == PlanKind::Gather) ? dec.gather_item_cat  : 0u;
+            // Craft target for the kActionCraft seam + the brain-driven craft below (0 = none yet).
+            ctx.plan_craft_item_id = (dec.kind == PlanKind::Craft)  ? dec.craft_item_id   : 0u;
+            update_seen_resource(ctx, ctx.gather_block_cat);   // active-vision memory: retain glimpsed resource
+
+            // ── Foundation C2: landmark place-book — POPULATE (honest) + RECALL ──────────
+            // Senses: write the places honestly perceived this tick (DeferredOre/Station/Bed/Hazard).
+            // Recall: before a blind explore leg, redirect the EXISTING nav goal to a remembered place.
+            const std::uint32_t lm_now    = static_cast<std::uint32_t>(ctx.perception.game_tick);
+            const std::uint8_t  best_tier  =
+                lmwire::best_pickaxe_tier(ctx.perception, pickaxe_ids, lmwire::kPickaxeTier, n_pick);
+            const sh::LocalMapPayload* lm_snap = nullptr;
+            if (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) lm_snap = &lm_snapshot;
+            if (loop_n % kLmPopulateEvery == 0) {            // ~2 Hz; zero-alloc fixed scans (D-2)
+                lmwire::populate_fan(landmarks, ctx.perception, block_table, best_tier, lm_now);
+                if (lm_snap) lmwire::populate_localmap_hazards(landmarks, *lm_snap, lm_now);
+                lmwire::revisit_correct(landmarks, ctx.perception, lm_snap);   // mined-out → CONSUMED
+            }
+            // Recall only when NOT already tracking a live glimpse (a currently-seen resource beats a
+            // remembered one). Honest: every recalled coord is one the agent perceived earlier.
+            if (!ctx.has_seen_resource) {
+                float rx = 0.0f, rz = 0.0f;
+                // (1) The killer case: the plan wants ORE and the agent can NOW mine it → walk back to
+                //     the remembered vein (have_tier gate = the engine's "need_tier ≤ have_tier").
+                if (plan_kind == PlanKind::Gather && ctx.gather_block_cat == sh::block::ORE
+                    && lmwire::recall(landmarks, LmKind::DeferredOre, ctx.perception,
+                                      128.0f, /*ref=any ore*/0u, best_tier, rx, rz)) {
+                    ctx.seen_resource_x = rx; ctx.seen_resource_z = rz; ctx.has_seen_resource = true;
+                    std::fprintf(stderr, "[brain] RECALL DeferredOre @(%.0f,%.0f) tier_ok=%u — returning to the vein\n",
+                                 static_cast<double>(rx), static_cast<double>(rz),
+                                 static_cast<unsigned>(best_tier));
+                }
+                // (2) Night / low HP → head to a known bed (PINNED). Reflex still owns acute danger.
+                else if ((ctx.perception.vitals.is_day == 0 || ctx.perception.health < 8.0f)
+                         && lmwire::recall(landmarks, LmKind::Bed, ctx.perception, 192.0f, 0u, 255u, rx, rz)) {
+                    ctx.seen_resource_x = rx; ctx.seen_resource_z = rz; ctx.has_seen_resource = true;
+                    std::fprintf(stderr, "[brain] RECALL Bed @(%.0f,%.0f) — heading home (night/low HP)\n",
+                                 static_cast<double>(rx), static_cast<double>(rz));
+                }
+            }
+            if (loop_n % kLmSaveEvery == 0 && loop_n > 0) landmarks.save(lm_path);   // periodic persist
+
+            // FR-SMELT: the WorldGraph SMELT edge is now DRIVING (was informational). ~Every 10 ticks
+            // (2 Hz — plenty to initiate a ~200-tick furnace cook), plan toward the next advancement
+            // goal; when the next primitive is SMELT (furnace + input + fuel ALREADY counted-satisfied),
+            // record the result ingot id so the emit block below writes RawCommand.smelt_item (mirrors
+            // the craft_item path). The full decomposition digest is still surfaced (~every 40 ticks).
+            // plan() is zero-alloc over the graph's arenas (D-2). MINE-tool/HUNT still await their seams.
+            // OBTAIN Phase A + FR-SMELT: plan toward the CURRENT goal (the maintenance/bootstrap
+            // goal_id the dashboard shows — consistent with the agent's actual aim) over the
+            // WorldGraph, ~2 Hz (plenty for a ~200-tick cook + smooth re-plan). The cached plan drives
+            // execution: SMELT records the ingot (the smelt block below), and obtain_execute (after the
+            // planner) executes the FULL plan — Gather/Mine(+dig-to-Y)/Hunt/Craft — every tick. plan()
+            // is zero-alloc over the graph arenas (D-2) and cost-picks the risk method on wp.method.
+            ctx.plan_smelt_item_id = 0u;
+            if (wg_ok && goal_id != 0u && loop_n % 10 == 0) {
+                obtain_plan = world_graph.plan(ctx.perception, goal_id, goal_want);
+                have_obtain_plan = (obtain_plan.kind != Primitive::NoPlan
+                                 && obtain_plan.kind != Primitive::Done);
+                if (obtain_plan.kind == Primitive::Smelt) ctx.plan_smelt_item_id = obtain_plan.result_item_id;
+                std::strncpy(hud_wg, obtain_plan.digest, sizeof(hud_wg) - 1); hud_wg[sizeof(hud_wg) - 1] = '\0';
+                if (loop_n % 40 == 0) std::fprintf(stderr, "[brain] WORLDGRAPH: %s\n", obtain_plan.digest);
+            }
+
+            // FR-PHYRIAGER-4: perception cortex — ingest the fan + decay, then compute a
+            // peril-avoiding heading toward the current nav goal (resource or explore waypoint).
+            // The cortex output goes into ctx so emit_action + reflex_tick can consume it.
+            cortex.ingest(ctx.perception);
+            cortex.decay();
+            {
+                // Goal vector: toward the seen resource if gathering, else toward the committed
+                // explore waypoint if one exists, else default north (+Z) as a seed.
+                float gdx = 0.0f, gdz = 1.0f;
+                if (ctx.has_seen_resource) {
+                    gdx = ctx.seen_resource_x - ctx.perception.px;
+                    gdz = ctx.seen_resource_z - ctx.perception.pz;
+                } else if (ctx.has_explore) {
+                    gdx = ctx.explore_x - ctx.perception.px;
+                    gdz = ctx.explore_z - ctx.perception.pz;
+                }
+                ctx.cortex_heading = cortex.best_heading(gdx, gdz);
+            }
+            cortex.digest(ctx.cortex_digest, sizeof(ctx.cortex_digest));
+
+            // intends_move = last command tried to walk; standing still on purpose (chopping/mining)
+            // must NOT count as "stuck", and the arbiter weighs urgency vs the action's value.
+            // FR-PHYRIAGER-4: pass cortex_boxed_in so dig-out is a last resort only.
+            reflex_tick(ctx.perception, bb, rfx, ctx.command.has_move != 0u,
+                        ctx.cortex_heading.boxed_in);   // fast hazard holon
+            // FR-PHYRIAGER-11: the goal text is the planner's data-driven digest ("make X: gather
+            // wood (need N, have M)" / "craft Y now (counts ok)") — not a hardcoded rung string.
+            // The LLM reads it as the current aim + the honest "need N of X, have M" surface (task §4).
+            std::strncpy(bb.goal, dec.digest[0] ? dec.digest : "explore for resources", sizeof(bb.goal) - 1);
+            bb.goal[sizeof(bb.goal) - 1] = '\0';
+            // Principle 8b: announce a rung transition the tick it fires (one-shot via de-dupe).
+            if (narrate_goal_transition(ctx.command.say, sizeof(ctx.command.say),
+                                         prev_goal, sizeof(prev_goal), bb.goal)) {
+                ++ctx.command.seq;
+                ctx.command_dirty = true;
+            }
+            // Operator digest (~2 Hz, on change): what the agent SEES + HEARS this moment.
+            if (loop_n % 10 == 0) {
+                char obs[256];
+                build_observation_from_raw(ctx.perception, obs, sizeof(obs));
+                if (std::strcmp(obs, last_obs) != 0) {
+                    std::fprintf(stderr, "[brain] SEE: %s\n", obs);
+                    std::strncpy(last_obs, obs, sizeof(last_obs) - 1);
+                    last_obs[sizeof(last_obs) - 1] = '\0';
+                }
+            }
+            if (loop_n % 40 == 0)   // TEMP diagnostic: the night/exposure vitals Shelter gates on
+                std::fprintf(stderr, "[brain] VITALS: is_day=%d weather=%d light=%d can_see_sky=%d time=%d\n",
+                             ctx.perception.vitals.is_day, ctx.perception.vitals.weather,
+                             ctx.perception.vitals.light_level, ctx.perception.vitals.can_see_sky,
+                             ctx.perception.vitals.time_of_day);
+        }
+
+        planner.tick();   // slow LLM holon — non-blocking; emit_action fills ctx.command
+
+        // FR-PHYRIAGER-11: brain-driven craft. Progression is brain-owned (like the gather chop
+        // override): when the planner decided CRAFT this tick (counts already verified sufficient),
+        // emit the craft directly so progression does not stall waiting for the LLM to call the
+        // craft tool. Narrated for transparency (principle 8b). The reflex below still overrides on
+        // a real hazard (threat_urgency > VAL_MINE).
+        if (ctx.have_perception && plan_kind == PlanKind::Craft && ctx.plan_craft_item_id != 0u) {
+            ctx.command.craft      = sh::recipe::NONE;
+            ctx.command.craft_item = ctx.plan_craft_item_id;
+            ctx.command.has_move   = 0u; ctx.command.attack = 0u; ctx.command.use = 0u;
+            ctx.action_value       = arb::VAL_MINE;
+            ctx.want               = Expectation{};   // count-driven progression (no per-craft caps verdict)
+            std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", bb.goal);
+            ++ctx.command.seq;
+            ctx.command_dirty = true;
+        }
+
+        // FR-SMELT: brain-driven smelt. Mirror of the craft block — when the WorldGraph's next step
+        // is SMELT (input + fuel + furnace already counted-satisfied) and we are NOT crafting this
+        // tick, emit RawCommand.smelt_item so the mod runs a REAL furnace cook (no instant smelt; the
+        // ingot appears in inventory → the brain sees progress via perception, like a player). The
+        // mod de-dupes per command seq + ignores it while a cook is in flight, so re-emitting is safe.
+        if (ctx.have_perception && ctx.plan_smelt_item_id != 0u && ctx.plan_craft_item_id == 0u) {
+            ctx.command.smelt_item = ctx.plan_smelt_item_id;
+            ctx.command.has_move   = 0u; ctx.command.attack = 0u; ctx.command.use = 0u;
+            ctx.action_value       = arb::VAL_MINE;
+            ctx.want               = Expectation{};   // count-driven (the ingot count rising IS the verdict)
+            std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", bb.goal);
+            ++ctx.command.seq;
+            ctx.command_dirty = true;
+        }
+
+        // ── OBTAIN (Phase A): execute the WorldGraph's full plan ─────────────────────────────────
+        // Turn the rich plan into a command — the Gather / Mine(+dig-to-Y) / Hunt steps the craft &
+        // smelt blocks above don't cover — so the agent GOES AND GETS the raw instead of freezing (the
+        // stall the operator saw: goal iron_pickaxe, no iron in sight → no intermediate action). Runs
+        // only when otherwise idle this tick (no craft/smelt/move/attack chosen) and the plan is
+        // actionable. It self-navigates (reuses Mining/HuntCook), so it gates out the explore drive +
+        // the B1 nav below. The survival arbiter further down still preempts (threat vs action_value).
+        bool obtain_drove = false;
+        // INV-B: rank the perceived inventory each tick (zero-alloc, D-2) — feeds the LOAD instinct (drop
+        // the lowest-utility stack when full, in the homeostat below), the obtain SELF-LIMIT (don't keep
+        // mining a satiated common), and proactive hotbar curation. goal = the obtain step's sub-target.
+        const InvRanking inv_rank = ctx.have_perception
+            ? rank_inventory(ctx.perception, world_graph,
+                             have_obtain_plan ? obtain_plan.want_item_id : static_cast<std::uint16_t>(0u))
+            : InvRanking{};
+        // SELF-LIMIT: if the obtain sub-target is already in EXCESS (qty > sufficiency — a satiated common
+        // block/ore), don't drive obtain to pile up dead weight; let explore/idle take the tick instead.
+        bool obtain_satiated = false;
+        if (have_obtain_plan && obtain_plan.want_item_id != 0u)
+            for (std::uint8_t i = 0; i < inv_rank.n; ++i)
+                if (inv_rank.items[i].item_id == obtain_plan.want_item_id) {
+                    obtain_satiated = inv_rank.items[i].excess; break;
+                }
+        // MINING-NAV B: run the dig-aware A* toward target_y (walk where it can, MINE where it must —
+        // the staircase down/up emerges; no hardcoded pitch). Returns true if it drove a command.
+        auto run_dig_nav = [&](std::int32_t target_y, float action_val, const char* say) -> bool {
+            if (!ctx.have_perception) return false;
+            if (!(localmap_open && localmap_r.try_read_consistent(&lm_snapshot))) return false;
+            local_nav_set_pick_tier(lmwire::best_pickaxe_tier(ctx.perception, pickaxe_ids,
+                                                              lmwire::kPickaxeTier, n_pick));
+            // DIRECT DESCEND primitive: if the goal is BELOW and the floor directly under the agent is a
+            // perceived breakable solid, DIG straight down (aim ~88° down, attack). The simple, reliable
+            // descent — local_nav_micro's general step kept preferring a horizontal walk and circling at
+            // one level. Honest: only a PERCEIVED breakable floor (never UNKNOWN/lava); a perceived-lava
+            // cell two below aborts the drop; the footing/fire drives guard a bad landing as cells reveal.
+            // GUARD: only dive when fully breathing + not on fire — once the agent hits water/lava the
+            // air drops or the fire flag sets, which stops further straight-down digging (it won't keep
+            // diving into a hazard; the survival drives then surface/escape it). Interim safety for the
+            // blind straight-down — the proper fix is a see-ahead staircase (TODO).
+            if (target_y < static_cast<std::int32_t>(ctx.perception.py)
+                    && ctx.perception.vitals.air >= 300 && ctx.perception.vitals.on_fire == 0) {
+                const int S = sh::localmap::kSide;
+                const int blx = static_cast<int>(std::floor(ctx.perception.px)) - lm_snapshot.origin_x;
+                const int bly = static_cast<int>(std::floor(ctx.perception.py)) - lm_snapshot.origin_y;
+                const int blz = static_cast<int>(std::floor(ctx.perception.pz)) - lm_snapshot.origin_z;
+                if (blx >= 0 && blx < S && (bly - 1) >= 0 && blz >= 0 && blz < S) {
+                    const std::uint8_t fr = lm_snapshot.cell[(static_cast<std::size_t>(bly - 1) * S + blz) * S + blx];
+                    const std::uint8_t fc = fr & sh::localmap::kCatMask;
+                    const bool floor_breakable = fr != 0u
+                        && (fc == sh::block::STONE || fc == sh::block::SOLID || fc == sh::block::ORE
+                            || fc == sh::block::SAND || fc == sh::block::LOG);
+                    bool lava_below = false;
+                    if ((bly - 2) >= 0) {
+                        const std::uint8_t l2 = lm_snapshot.cell[(static_cast<std::size_t>(bly - 2) * S + blz) * S + blx];
+                        lava_below = (l2 & sh::localmap::kCatMask) == sh::block::LAVA;
+                    }
+                    if (floor_breakable && !lava_below) {
+                        ctx.command.attack = 1u; ctx.command.has_move = 0u; ctx.command.jump = 0u;
+                        ctx.command.hold_slot = obtain::kHoldBestPickaxe;
+                        ctx.command.yaw = ctx.perception.yaw; ctx.command.pitch = 88.0f;
+                        ctx.action_value = action_val;
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say),
+                                      "Mining straight down toward Y%d", static_cast<int>(target_y));
+                        ++ctx.command.seq; ctx.command_dirty = true;
+                        return true;
+                    }
+                }
+            }
+            const double yr  = static_cast<double>(ctx.perception.yaw) * 3.14159265358979323846 / 180.0;
+            const float  fdx = static_cast<float>(-std::sin(yr)), fdz = static_cast<float>(std::cos(yr));
+            const float  gx  = ctx.perception.px + fdx * 6.0f;   // forward-biased → a staircase, not a shaft
+            const float  gz  = ctx.perception.pz + fdz * 6.0f;
+            // MICRO-PATH: the best LOCAL step toward the target — reach-bounded (dig only an adjacent
+            // in-reach cell, then step into it = the dig-and-advance staircase), goal-directed, re-planned
+            // every tick. Replaces local_nav's "full path or look-to-reveal" with "advance with what's
+            // perceived now" (the operator's micro-path principle; fixes mining-in-place at one block).
+            const NavResult nr = local_nav_micro(lm_snapshot, ctx.perception.px, ctx.perception.py,
+                                                 ctx.perception.pz, gx, static_cast<float>(target_y), gz, nav_arena);
+            if (!nr.has_path) {
+                // No perceived route yet → LOOK toward the target to REVEAL the frontier (honest:
+                // perceive before digging). With light, looking down/up discloses the next cell so the
+                // A* can dig it next tick — the incremental reveal-then-dig that makes the staircase work.
+                // (Returning false here would wrongly drop to the surface-return explore fallback.)
+                const bool up = target_y > static_cast<std::int32_t>(ctx.perception.py);
+                ctx.command.has_move = 0u; ctx.command.walk = 0u; ctx.command.attack = 0u; ctx.command.jump = 0u;
+                ctx.command.yaw   = ctx.perception.yaw;
+                ctx.command.pitch = up ? -55.0f : 55.0f;          // look up (ascend) / down (descend) to reveal
+                ctx.action_value  = action_val;
+                std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Looking for a way %s", up ? "up" : "down");
+                ++ctx.command.seq; ctx.command_dirty = true;
+                return true;
+            }
+            follow_step(nr, ctx.command);                        // dig_step → attack/has_move=0/hold=0x40; else walk
+            if (loop_n % 40 == 0) {   // DIGNAV-DIAG: why isn't the descend digging down? measure, don't guess.
+                const int S = sh::localmap::kSide;
+                const int dlx = static_cast<int>(std::floor(ctx.perception.px)) - lm_snapshot.origin_x;
+                const int dly = static_cast<int>(std::floor(ctx.perception.py)) - lm_snapshot.origin_y;
+                const int dlz = static_cast<int>(std::floor(ctx.perception.pz)) - lm_snapshot.origin_z;
+                auto rAt = [&](int x,int y,int z)->int{ if(x<0||x>=S||y<0||y>=S||z<0||z>=S) return -1;
+                    return lm_snapshot.cell[(static_cast<std::size_t>(y)*S+z)*S+x]; };
+                std::fprintf(stderr, "[brain] DIGNAV-DIAG dig=%d step=(%.1f,%.1f,%.1f) agentY=%.1f tier=%u "
+                    "down=%d fdwn[1,-1,0]=%d[-1,-1,0]=%d[0,-1,1]=%d[0,-1,-1]=%d self=%d head=%d fwd[1,0,0]=%d\n",
+                    static_cast<int>(nr.dig_step), nr.step_x, nr.step_y, nr.step_z,
+                    static_cast<double>(ctx.perception.py),
+                    static_cast<unsigned>(lmwire::best_pickaxe_tier(ctx.perception, pickaxe_ids, lmwire::kPickaxeTier, n_pick)),
+                    rAt(dlx,dly-1,dlz), rAt(dlx+1,dly-1,dlz), rAt(dlx-1,dly-1,dlz), rAt(dlx,dly-1,dlz+1),
+                    rAt(dlx,dly-1,dlz-1), rAt(dlx,dly,dlz), rAt(dlx,dly+1,dlz), rAt(dlx+1,dly,dlz));
+            }
+            if (ctx.command.attack && ctx.command.has_move == 0u) {   // a dig step → aim at the cell to break
+                const double ex = ctx.perception.px, ey = ctx.perception.py + 1.6, ez = ctx.perception.pz;
+                const double ddx = nr.step_x - ex, ddy = nr.step_y - ey, ddz = nr.step_z - ez;
+                const double horiz = std::sqrt(ddx * ddx + ddz * ddz);
+                ctx.command.yaw   = static_cast<float>(std::atan2(-ddx, ddz) * 180.0 / 3.14159265358979323846);
+                ctx.command.pitch = static_cast<float>(-std::atan2(ddy, horiz) * 180.0 / 3.14159265358979323846);
+            }
+            // follow_step's jump uses ABSOLUTE step_y (>0.4 is ALWAYS true) — a long-standing bug that made
+            // the agent HOP on every walk step, so a descend "walk into the cleared cell below" jumped up
+            // instead of dropping in → no descent. Correct it: jump ONLY for a genuine step-UP (target cell
+            // above the agent's feet); a level/down walk drops/advances without hopping.
+            if (ctx.command.has_move != 0u)
+                ctx.command.jump = (nr.step_y > static_cast<float>(ctx.perception.py) + 0.5f) ? 1u : 0u;
+            ctx.action_value = action_val;
+            std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", say);
+            ++ctx.command.seq; ctx.command_dirty = true;
+            return true;
+        };
+        // ── BUILD-B: explicit-target construction (diff-driven build_step → command) ──────────────
+        // When a structure is configured (PHYRIAGER_BUILD_STRUCTURE) and not yet complete, build it at the
+        // captured anchor. build_step diffs the schema vs the PERCEIVED localmap and returns one micro-act:
+        //   Place → hold the block (0x10 + hold_item) + aim + use · Clear → aim + mine the obstruction ·
+        //   Nav → walk to the cell · Activate → hold the activation item + aim + use · None → obtain the
+        //   material (fed to the goal above) · Done → latch. action_value = VAL_PLACE so survival preempts.
+        bool build_drove = false;
+        if (build_struct && !build_complete && ctx.have_perception
+                && !ctx.command.has_move && !ctx.command.attack
+                && ctx.command.craft_item == 0u && ctx.command.smelt_item == 0u) {
+            const sh::LocalMapPayload* lm_bu =
+                (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) ? &lm_snapshot : nullptr;
+            if (lm_bu) {
+                if (!build_anchored) {
+                    build_ax = static_cast<int>(std::floor(ctx.perception.px));
+                    build_ay = static_cast<int>(std::floor(ctx.perception.py));
+                    build_az = static_cast<int>(std::floor(ctx.perception.pz));
+                    build_anchored = true;
+                    std::fprintf(stderr, "[brain] BUILD anchor @(%d,%d,%d)\n", build_ax, build_ay, build_az);
+                }
+                const BuildAct ba = build_step(*lm_bu, *build_struct, build_ax, build_ay, build_az, ctx.perception);
+                build_need = 0u;
+                switch (ba.op) {
+                    case BuildOp::Done:
+                        build_complete = true;
+                        std::fprintf(stderr, "[brain] BUILD complete: %s\n", ba.say);
+                        break;
+                    case BuildOp::None:
+                        build_need = ba.block_id;   // lacks this material → the goal block obtains it next tick
+                        break;
+                    case BuildOp::Place:
+                        ctx.command.hold_slot = 0x10u; ctx.command.hold_item = ba.block_id;
+                        ctx.command.use = 1u; ctx.command.yaw = ba.yaw; ctx.command.pitch = ba.pitch;
+                        ctx.action_value = arb::VAL_PLACE;
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", ba.say);
+                        ++ctx.command.seq; ctx.command_dirty = true; build_drove = true;
+                        break;
+                    case BuildOp::Clear: {
+                        const double ex = ctx.perception.px, ey = ctx.perception.py + 1.6, ez = ctx.perception.pz;
+                        const double ddx = (ba.cell_x + 0.5) - ex, ddy = (ba.cell_y + 0.5) - ey, ddz = (ba.cell_z + 0.5) - ez;
+                        const double horiz = std::sqrt(ddx * ddx + ddz * ddz);
+                        ctx.command.yaw   = static_cast<float>(std::atan2(-ddx, ddz) * 180.0 / 3.14159265358979323846);
+                        ctx.command.pitch = static_cast<float>(-std::atan2(ddy, horiz) * 180.0 / 3.14159265358979323846);
+                        ctx.command.attack = 1u; ctx.command.hold_slot = obtain::kHoldBestPickaxe;
+                        ctx.action_value = arb::VAL_MINE;
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", ba.say);
+                        ++ctx.command.seq; ctx.command_dirty = true; build_drove = true;
+                        break;
+                    }
+                    case BuildOp::Nav:
+                        ctx.command.has_move = 1u;
+                        ctx.command.move_x = static_cast<float>(ba.cell_x) + 0.5f;
+                        ctx.command.move_z = static_cast<float>(ba.cell_z) + 0.5f;
+                        ctx.command.pitch = 0.0f;
+                        ctx.action_value = arb::VAL_PLACE;
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", ba.say);
+                        ++ctx.command.seq; ctx.command_dirty = true; build_drove = true;
+                        break;
+                    case BuildOp::Activate:
+                        ctx.command.hold_slot = 0x10u; ctx.command.hold_item = build_struct->activate_item;
+                        ctx.command.use = 1u; ctx.command.yaw = ba.yaw; ctx.command.pitch = ba.pitch;
+                        ctx.action_value = arb::VAL_PLACE;
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", ba.say);
+                        ++ctx.command.seq; ctx.command_dirty = true; build_drove = true;
+                        break;
+                }
+            }
+        }
+
+        if (ctx.have_perception && have_obtain_plan && !obtain_satiated && !build_drove
+                && !ctx.command.has_move && !ctx.command.attack
+                && ctx.command.craft_item == 0u && ctx.command.smelt_item == 0u) {
+            const sh::LocalMapPayload* lm_ob =
+                (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) ? &lm_snapshot : nullptr;
+            const ObtainAct oa = obtain_execute(obtain_plan, ctx.perception, lm_ob, obtain_state,
+                                                pickaxe_ids, n_pick);
+            if (oa.has_decision && oa.want_dig_nav) {
+                // descend/ascend → the dig-aware A* (walk + mine). If boxed (no path) it returns false →
+                // obtain didn't drive → the explore/recovery below backstops.
+                obtain_drove = run_dig_nav(oa.nav_target_y, oa.action_value, oa.say);
+            } else if (oa.has_decision) {
+                ctx.command.has_move = oa.has_move;
+                ctx.command.attack   = oa.attack;
+                ctx.command.use      = oa.use;
+                if (oa.has_move) { ctx.command.move_x = oa.move_x; ctx.command.move_z = oa.move_z; }
+                ctx.command.yaw   = oa.yaw;
+                ctx.command.pitch = oa.pitch;
+                ctx.command.jump  = (oa.jump != 0.f) ? 1u : 0u;
+                if (oa.craft_item != 0u) ctx.command.craft_item = oa.craft_item;
+                if (oa.smelt_item != 0u) ctx.command.smelt_item = oa.smelt_item;
+                if (oa.hold_slot  != 0u) ctx.command.hold_slot  = oa.hold_slot;
+                ctx.action_value = oa.action_value;
+                std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", oa.say);
+                ++ctx.command.seq; ctx.command_dirty = true;
+                obtain_drove = true;
+            }
+        }
+
+        // ── Explore / surface-return drive (deterministic locomotion backstop) ──────────────────
+        // The agent only moves when something sets has_move (the LLM's move_to, or a sighted /
+        // remembered resource). When it is otherwise IDLE — no move this tick, not mining, not
+        // crafting, no resource to walk to — it used to stand still ("Inspecting…") even with goals
+        // elsewhere. Pick a goal so the B1 nav below has something to route: underground → a far
+        // seed (B1a's light-frontier / B1b recovery climb out toward daylight); on the surface → a
+        // fanning explore leg. The inspect-hold + the survival reflex below still override this.
+        bool det_move = false;   // a DETERMINISTIC idle-explore move this tick — exempt from the ODC's
+                                 // "stop & mark" halt (that halt is for the LLM observe cadence; it must
+                                 // NOT freeze the deterministic explorer, or the agent never moves).
+        if (ctx.have_perception && !obtain_drove && !build_drove && !ctx.command.has_move && !ctx.command.attack
+                && plan_kind != PlanKind::Craft && !ctx.has_seen_resource) {
+            const ExploreGoal eg = explore_decide(ctx.perception, explore_state);
+            if (eg.has) {
+                // Surface-return from UNDERGROUND must ACTUALLY ascend — route it through the dig-aware
+                // A* (walk + mine a stairway up). Without it the agent just walks into the ceiling.
+                if (eg.surface_return && ctx.perception.vitals.can_see_sky == 0
+                        && run_dig_nav(static_cast<std::int32_t>(ctx.perception.py) + 64,
+                                       arb::VAL_EXPLORE, "Digging a stairway up")) {
+                    det_move = true; obtain_drove = true;   // the dig-nav drives + gates B1 nav below
+                    ctx.has_explore = false;
+                } else {
+                    ctx.command.move_x = eg.x; ctx.command.move_z = eg.z;
+                    ctx.command.has_move = 1u; det_move = true;
+                    ctx.command.pitch = 0.0f;   // look AHEAD (level) → the FOV fan fills the localmap forward
+                    ctx.has_explore = true; ctx.explore_x = eg.x; ctx.explore_z = eg.z;
+                    ctx.action_value   = arb::VAL_EXPLORE;
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s",
+                                  eg.surface_return ? "Heading back to the surface"
+                                                    : "Exploring for resources");
+                    ++ctx.command.seq;
+                    ctx.command_dirty = true;
+                }
+            }
+        }
+
+        // ── Foundation B1: intelligent locomotion (the supervisor seam) ─────────────────────────
+        // When the agent is MOVING toward a goal (has_move) and the honest localmap is live, replace
+        // the straight-line move with an A* path over the localmap (B1a) — or, if there is NO path, a
+        // recovery maneuver (B1b: staircase/pillar/bridge/dig/re-route). This RETIRES the old blind spin
+        // (now gone from ReflexHolon). The planner's in-place action (craft/mine → has_move==0) is left
+        // untouched, and the survival reflex below still vetoes on hazards. Falls back to the planner's
+        // move when the localmap isn't live. Honest: paths only over perceived walkable cells.
+        const bool digging_up = (ctx.command.attack != 0u && ctx.command.pitch < -30.0f);
+        if (ctx.have_perception && !obtain_drove && !digging_up && ctx.command.has_move && localmap_open
+                && localmap_r.try_read_consistent(&lm_snapshot)) {
+            const float gx = ctx.command.move_x, gz = ctx.command.move_z;   // the planner's nav target
+            const NavResult nr = local_nav(lm_snapshot,
+                                           ctx.perception.px, ctx.perception.py, ctx.perception.pz,
+                                           gx, ctx.perception.py, gz, nav_arena);
+            if (nr.has_path) {
+                follow_step(nr, ctx.command);
+                ctx.command.jump = (nr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;  // B1a flag: world-y compare
+            } else {
+                recovery_tick(nr, ctx.perception, lm_snapshot, rstate, ctx.command);
+                if (rstate.abandon) {   // cannot reach this goal → forget it so the planner re-plans
+                    landmarks.mark_consumed(rstate.abandon_x, rstate.abandon_y, rstate.abandon_z,
+                                            LmKind::DeferredOre);
+                    ctx.has_seen_resource = false; ctx.has_explore = false;
+                }
+            }
+        }
+
+        // FR-PHYRIAGER-1/9: Verifier holon — copy the action's declared expectation from the
+        // seam into the blackboard, then evaluate against honest perception. For break/gather
+        // actions (InvCategoryDelta during a gather phase) build the OUTCOME-AWARE context from
+        // the PUBLIC drop tables: it knows the fall+pickup window, the pickaxe gate for stone/
+        // ore, and that probabilistic drops do not fail on a single dropless attempt.
+        bb.expectation = ctx.want;                           // planner declared it via the seam
+        if (ctx.have_perception) {
+            OutcomeContext octx{};
+            if (bb.expectation.kind == ExpectKind::InvCategoryDelta && ctx.gather_block_cat != 0u) {
+                octx.enabled = true;
+                octx.expect  = drops.expected_drops(ctx.gather_block_cat,
+                                                    ctx.perception.vitals.caps);
+                // FR-PHYRIAGER-10: refine the tool gate with FINE identity. When the chop-aim is
+                // striking a known block whose proper tool is a pickaxe, the harvest gate is a
+                // pickaxe regardless of the coarse cat (e.g. a discerned ore the coarse map may
+                // not flag). The caps bitmask has no tier bit, so we gate on PICKAXE possession;
+                // the exact tier (iron/diamond) is surfaced to the planner via the digest, not
+                // the binary gate. VerifierHolon is untouched — we only fill octx.expect.
+                if (ctx.aim_block_id != 0u) {
+                    const BlockProps bp = block_table.block_props(ctx.aim_block_id);
+                    if (bp.valid && bp.mine == MineTool::Pickaxe) {
+                        octx.expect.needs_tool = true;
+                        octx.expect.tool_cap   = shm::caps::PICKAXE;
+                        octx.expect.has_tool   =
+                            (ctx.perception.vitals.caps & shm::caps::PICKAXE) != 0;
+                        octx.expect.expects_item = octx.expect.has_tool && octx.expect.base_chance > 0.0f;
+                    }
+                }
+                // Honest collection window: an ent::ITEM the agent SEES within walking range
+                // (it can navigate onto it — the drop-collect path already does). Only what we
+                // perceive — no teleport, no reading items we cannot see.
+                using RP = shm::RawPerception;
+                const int ec = ctx.perception.entity_count > RP::kMaxEnt
+                             ? RP::kMaxEnt : static_cast<int>(ctx.perception.entity_count);
+                for (int i = 0; i < ec; ++i) {
+                    const auto& e = ctx.perception.entities[i];
+                    if (e.cat != static_cast<std::uint8_t>(sh::ent::ITEM)) continue;
+                    if (e.dx * e.dx + e.dz * e.dz < 64.0f) { octx.item_seen_nearby = true; break; }
+                }
+            }
+            verify_tick(ctx.perception, bb, vrf, octx.enabled ? &octx : nullptr);
+        }
+        if (bb.verdict == Verdict::Fail) {
+            // The action produced no outcome → re-plan: drop navigation memory so we re-scan.
+            ctx.has_seen_resource = false;
+            ctx.has_explore       = false;
+            std::fprintf(stderr, "[brain] VERIFIER Fail: %s — re-acquiring\n", bb.last_outcome);
+        }
+        // Principle 8b: announce the verdict the tick it transitions from Pending (one-shot).
+        if (narrate_verdict(ctx.command.say, sizeof(ctx.command.say),
+                             bb.verdict, bb.last_outcome)) {
+            ++ctx.command.seq;
+            ctx.command_dirty = true;
+        }
+
+        // Weighted arbitration: the Reflex overrides the planner ONLY when its threat urgency
+        // outweighs the VALUE of what the planner is doing (arb::*). So the agent endures a
+        // safe nuisance to finish something worthwhile (chop a tree → it stops being killed
+        // mid-chop), but always drops everything to flee real danger (drowning, lava, low HP).
+        const bool reflex_overriding = bb.has_override && bb.threat_urgency > ctx.action_value;
+        if (reflex_overriding) {
+            ctx.command.move_x = bb.override_x;
+            ctx.command.move_z = bb.override_z;
+            ctx.command.use    = 0u;
+            if (bb.override_dig) {
+                // Dig out: MINE the breakable block we're wedged against — push forward + hold
+                // attack + hop, sweeping the pitch up/level so we also clear a canopy leaf above.
+                ctx.command.has_move = 1u;     // keep pushing so we step through once it breaks
+                ctx.command.attack   = 1u;
+                ctx.command.jump     = 1u;
+                const double ddx = bb.override_x - ctx.perception.px;
+                const double ddz = bb.override_z - ctx.perception.pz;
+                ctx.command.yaw   = static_cast<float>(std::atan2(-ddx, ddz) * 180.0 / 3.14159265358979323846);
+                ctx.command.pitch = ((loop_n / 8) % 2 == 0) ? -35.0f : 5.0f;   // sweep above ↔ ahead
+                std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Stuck — digging out");
+            } else {
+                ctx.command.has_move = 1u;
+                ctx.command.attack   = 0u;
+                ctx.command.jump     = 1u;     // swim up / hop out
+                if (bb.threat == Threat::Drowning)
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Out of air — surfacing!");
+                else
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Stuck — escaping (%s)",
+                                  threat_name(bb.threat));
+            }
+            ++ctx.command.seq;
+            ctx.command_dirty    = true;
+        }
+        if (reflex_overriding != reflex_engaged) {
+            reflex_engaged = reflex_overriding;
+            if (reflex_engaged) ctx.has_explore = false;   // drop the blocked explore leg → re-route
+            std::fprintf(stderr, "[brain] REFLEX %s (threat=%s urg=%.0f vs action=%.0f)\n",
+                         reflex_engaged ? "ENGAGED — overriding planner" : "stood down (action outweighs)",
+                         threat_name(bb.threat), static_cast<double>(bb.threat_urgency),
+                         static_cast<double>(ctx.action_value));
+        }
+
+        // ── SURVIVAL arbiter (HARD mode): Vitals + Combat ───────────────────────────────────────
+        // Mirrors the reflex arbiter above. The survival modules return an act + an urgency on the
+        // arb::URG_* scale (read ONLY the agent's HUD + SEEN entities + HEARD sounds — honest). The
+        // higher of the two OVERRIDES the planner when it outranks BOTH the current action value and
+        // the reflex threat — so drowning still wins (95), but a creeper (90) beats mining (50) and
+        // hunger (25) yields to it. Runs only when the reflex did not already take the wheel.
+        bool survival_overriding = false;
+        if (ctx.have_perception && !reflex_overriding) {
+            const VitalsDecision vd = survival_vitals_decide(ctx.perception, vitals_state);
+            const CombatDecision cd = combat_decide(ctx.perception, combat_state);
+            const bool  vitals_win = (vd.act != VitalsAct::None) && (vd.urgency >= cd.urgency);
+            // SeekFood (hungry, no food in hotbar) carries NO command target — it must NOT win the
+            // override (it would walk toward 0,0). Exclude it; the explore/planner finds food instead.
+            const bool  has_act    = vitals_win ? (vd.act != VitalsAct::SeekFood) : (cd.act != CombatAct::None);
+            const float surv_urg   = vitals_win ? vd.urgency : cd.urgency;
+            if (has_act && surv_urg > ctx.action_value && surv_urg > bb.threat_urgency) {
+                survival_overriding = true;
+                ctx.command.attack = 0u; ctx.command.use = 0u; ctx.command.jump = 0u;
+                if (vitals_win) {
+                    if (vd.act == VitalsAct::Eat && vd.food_slot != 0xFFu) {
+                        ctx.command.has_move  = 0u; ctx.command.walk = 0u;
+                        ctx.command.hold_slot = static_cast<std::uint8_t>(0x80u | (vd.food_slot & 0x0F));
+                        ctx.command.use       = 1u;   // hold "use" → eat the held food
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Eating — hungry");
+                    } else {   // FleeTo (low-health / fire); SeekFood carries no command override
+                        ctx.command.has_move = 1u; ctx.command.move_x = vd.tx; ctx.command.move_z = vd.tz;
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s",
+                            vd.threat == Threat::Lava ? "Escaping the fire!" : "Low health — retreating");
+                    }
+                } else {       // Combat: face + (Fight) close & strike, or (Flee/Backoff) move to safety
+                    ctx.command.yaw      = cd.face_yaw;
+                    ctx.command.has_move = 1u; ctx.command.move_x = cd.tx; ctx.command.move_z = cd.tz;
+                    if (cd.act == CombatAct::Fight) {
+                        if (cd.weapon_slot != 0xFFu)
+                            ctx.command.hold_slot = static_cast<std::uint8_t>(0x80u | (cd.weapon_slot & 0x0F));
+                        ctx.command.attack = cd.want_attack ? 1u : 0u;
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Fighting a %s",
+                                      threat_name(cd.threat));
+                    } else {
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s",
+                            cd.threat == Threat::Creeper ? "Backing off — creeper!" : "Fleeing a threat");
+                    }
+                }
+                ctx.command.inspect = 0u;                       // life > inspection
+                bb.threat         = vitals_win ? vd.threat : cd.threat;
+                bb.threat_urgency = surv_urg;
+                ++ctx.command.seq;
+                ctx.command_dirty = true;
+                std::fprintf(stderr, "[brain] SURVIVAL override: %s (urg=%.0f vs action=%.0f)\n",
+                             ctx.command.say, static_cast<double>(surv_urg),
+                             static_cast<double>(ctx.action_value));
+            }
+        }
+
+        // ── SURVIVAL · Shelter: a night-defence override BELOW combat (only when survival did not
+        //    already take the wheel). Night + exposed + no bed + a placeable block → wall up / dig in.
+        if (!survival_overriding && ctx.have_perception && !reflex_overriding) {
+            const sh::LocalMapPayload* lm_s =
+                (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) ? &lm_snapshot : nullptr;
+            const ShelterDecision sd = shelter_decide(ctx.perception, lm_s, shelter_state);
+            if (sd.act != ShelterAct::None && sd.urgency > ctx.action_value && sd.urgency > bb.threat_urgency) {
+                survival_overriding = true;
+                ctx.command.has_move = 0u; ctx.command.walk = 0u; ctx.command.attack = 0u;
+                ctx.command.use = 0u; ctx.command.jump = 0u;
+                ctx.command.yaw = static_cast<float>(std::atan2(-static_cast<double>(sd.dir_x),
+                                    static_cast<double>(sd.dir_z)) * 180.0 / 3.14159265358979323846);
+                ctx.command.pitch = 0.0f;
+                if (sd.act == ShelterAct::WallUp && sd.block_slot != 0xFFu) {
+                    ctx.command.hold_slot = static_cast<std::uint8_t>(0x80u | (sd.block_slot & 0x0F));
+                    ctx.command.use = 1u;                       // place a block in the facing direction
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Walling up for the night");
+                } else {                                        // DigIn — carve into the wall, seal over ticks
+                    ctx.command.attack = 1u;
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Digging in for the night");
+                }
+                ctx.command.inspect = 0u;
+                bb.threat_urgency = sd.urgency;
+                ++ctx.command.seq; ctx.command_dirty = true;
+                std::fprintf(stderr, "[brain] SHELTER override: %s (urg=%.0f vs action=%.0f)\n",
+                             ctx.command.say, static_cast<double>(sd.urgency),
+                             static_cast<double>(ctx.action_value));
+            }
+        }
+
+        // ── SURVIVAL · Homeostat: the additional DRIVES (Light/Air/Footing/Exit/Rest) ─────────────
+        // Each is a sensor→urgency instinct; the highest unmet urgency above the current action value
+        // (and the reflex threat) takes the wheel — the agent LIGHTS UP before mining when blind,
+        // surfaces before drowning, backs off a deadly edge, digs an exit when trapped, sleeps with a
+        // bed. Runs below the acute Vitals/Combat/Shelter above; still preempts the obtain/explore work.
+        // INSTRUMENTAL ESCALATION: the progress watchdog tracks goal-stall EVERY tick (computed here so it
+        // sees this tick's intent + drivers). intent = the agent is trying to make goal progress; target_y
+        // = the obtain step's descend target; goal = the sub-target item + its current count. The escalated
+        // urgency feeds the homeostat below as the UNBLOCK drive (which==7).
+        StuckSignal stuck{};
+        if (ctx.have_perception) {
+            const std::int32_t  wd_target_y = (have_obtain_plan && obtain_plan.locate_y != 0)
+                                              ? obtain_plan.locate_y : INT32_MIN;
+            const std::uint16_t wd_goal  = have_obtain_plan ? obtain_plan.want_item_id : 0u;
+            const std::uint32_t wd_count = wd_goal ? RecipePlanner::count_item(ctx.perception, wd_goal) : 0u;
+            const bool          wd_intent = have_obtain_plan || obtain_drove || det_move || build_drove;
+            stuck = watchdog_update(ctx.perception, wd_target_y, wd_goal, wd_count, wd_intent, watchdog_state);
+        }
+
+        if (!survival_overriding && ctx.have_perception && !reflex_overriding) {
+            const sh::LocalMapPayload* lm_d =
+                (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) ? &lm_snapshot : nullptr;
+            const LightDecision   ld = vision_light_decide(ctx.perception, lm_d, light_state);
+            const AirDecision     ad = air_decide(ctx.perception);
+            const FootingDecision fd = footing_decide(ctx.perception, lm_d);
+            const ExitDecision    ed = exit_decide(ctx.perception, lm_d, exit_state);
+            // rest: a known bed within reach → the rest drive may Sleep (use). When the bed is FAR, the
+            // night/low-HP landmark recall in the goal block (≤192 blocks) already walks the agent toward
+            // it; here we only signal bedKnown once it is close enough that `use` actually beds down.
+            float bed_rx = 0.f, bed_rz = 0.f;
+            const bool bed_near = lmwire::recall(landmarks, LmKind::Bed, ctx.perception, 3.0f, 0u, 255u, bed_rx, bed_rz);
+            const RestDecision    rd = rest_decide(ctx.perception, /*bedKnown=*/bed_near);   // place-book bed (close)
+            // INV-B LOAD instinct: inventory full (≤3 free slots) + something droppable → free a slot so
+            // loot/ores can be picked up. Below mining work value; the self-limit above stops the agent
+            // mining a satiated common in the first place, so this fires for genuine overflow, not churn.
+            const bool load_due = inv_rank.capacity_tight && inv_rank.n_discard > 0u;
+            float best = ctx.action_value > bb.threat_urgency ? ctx.action_value : bb.threat_urgency;
+            int which = 0;   // 1=air 2=footing 3=light 4=exit 5=rest 6=load 7=unblock
+            if (ad.urgency > best) { best = ad.urgency; which = 1; }
+            if (fd.urgency > best) { best = fd.urgency; which = 2; }
+            if (ld.urgency > best) { best = ld.urgency; which = 3; }
+            if (ed.urgency > best) { best = ed.urgency; which = 4; }
+            if (rd.urgency > best) { best = rd.urgency; which = 5; }
+            if (load_due && arb::URG_LOAD > best) { best = arb::URG_LOAD; which = 6; }
+            // INSTRUMENTAL: the escalating unblock supersedes the goal + soft survival once the stall is
+            // severe enough (L2=46 > EXIT=45 > SHELTER=40; L4=70). At L1 (34) EXIT/SHELTER still win — the
+            // conservative ascend gets a chance before the committed mine-out takes over.
+            // UNBLOCK only makes sense when ENCLOSED/underground (can't see sky) — "mine out toward the
+            // light / dig a staircase" is a dig-out behaviour. On the surface (can_see_sky=1) a stalled
+            // gather/explore goal must NOT escalate the dig-unblock above SHELTER — that was blocking the
+            // agent from sheltering at night on HARD. Surface stalls are for explore/shelter/combat.
+            if (stuck.level > 0u && ctx.perception.vitals.can_see_sky == 0
+                    && stuck.escalated_urg > best) { best = stuck.escalated_urg; which = 7; }
+            if (which != 0) {
+                survival_overriding = true;
+                ctx.command.has_move = 0u; ctx.command.walk = 0u; ctx.command.attack = 0u;
+                ctx.command.use = 0u; ctx.command.jump = 0u; ctx.command.inspect = 0u;
+                if (which == 3) {                                   // LIGHT — the keystone
+                    if (ld.act == LightAct::PlaceTorch) {
+                        ctx.command.hold_slot = ld.torch_slot; ctx.command.use = 1u;
+                        ctx.command.yaw = ld.yaw; ctx.command.pitch = ld.pitch;
+                        light_state.last_torch_x = ld.cx; light_state.last_torch_z = ld.cz; light_state.has_last = true;
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Placing a torch to see");
+                    } else if (ld.act == LightAct::SeekLight) {
+                        ctx.command.has_move = 1u;
+                        ctx.command.move_x = static_cast<float>(ld.cx); ctx.command.move_z = static_cast<float>(ld.cz);
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Seeking light");
+                    } else {
+                        survival_overriding = false;   // dark but NO torch → defer to the obtain (craft torches)
+                    }
+                } else if (which == 1) {                            // AIR → surface
+                    ctx.command.has_move = 1u; ctx.command.jump = 1u;
+                    ctx.command.move_x = ctx.perception.px + ad.dir_x * 4.0f;
+                    ctx.command.move_z = ctx.perception.pz + ad.dir_z * 4.0f;
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Surfacing for air!");
+                } else if (which == 2) {                            // FOOTING → back off the edge
+                    ctx.command.has_move = 1u;
+                    ctx.command.move_x = ctx.perception.px + fd.dir_x * 2.0f;
+                    ctx.command.move_z = ctx.perception.pz + fd.dir_z * 2.0f;
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Edge — backing off");
+                } else if (which == 4) {                            // EXIT → dig a stairway up (dig-nav)
+                    survival_overriding = run_dig_nav(static_cast<std::int32_t>(ctx.perception.py) + 64,
+                                                      arb::URG_EXIT, "Digging an exit up");
+                } else if (which == 5) {                            // REST → sleep (use a bed)
+                    ctx.command.use = 1u;
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Sleeping for the night");
+                } else if (which == 6) {                            // LOAD → drop the lowest-utility stack
+                    ctx.command.drop_item = inv_rank.discard[0];     // mod dropStack (de-duped by seq); stand still
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say),
+                                  "Inventory full — dropping excess (item %u)",
+                                  static_cast<unsigned>(inv_rank.discard[0]));
+                } else if (which == 7) {                            // UNBLOCK — escalating instrumental
+                    // Stuck on the goal → reveal, then COMMIT to mine out toward the brightest perceived
+                    // openness (MC is manipulable). L1: sweep the gaze to disclose the way out. L≥2: dig it.
+                    if (stuck.level <= 1u || lm_d == nullptr) {
+                        ctx.command.yaw   = ctx.perception.yaw + 45.0f;   // reveal-sweep (fill the localmap)
+                        ctx.command.pitch = 0.0f;
+                        std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Stuck — looking for a way out");
+                    } else {
+                        local_nav_set_pick_tier(lmwire::best_pickaxe_tier(ctx.perception, pickaxe_ids,
+                                                                          lmwire::kPickaxeTier, n_pick));
+                        // GOAL-DIRECTIONAL: if the goal is to DESCEND (obtain target below the agent), push a
+                        // micro-step toward it — do NOT mine UP toward the light against a descent (that was
+                        // the descend-vs-light conflict). Only fall back to the light-escape when there is no
+                        // downward goal (genuinely lost / the way out is up).
+                        const bool descend_goal = have_obtain_plan && obtain_plan.locate_y != 0
+                            && obtain_plan.locate_y < static_cast<std::int32_t>(ctx.perception.py);
+                        NavResult nr;
+                        if (descend_goal) {
+                            const double yr  = static_cast<double>(ctx.perception.yaw) * 3.14159265358979323846 / 180.0;
+                            const float  fdx = static_cast<float>(-std::sin(yr)), fdz = static_cast<float>(std::cos(yr));
+                            nr = local_nav_micro(*lm_d, ctx.perception.px, ctx.perception.py, ctx.perception.pz,
+                                                 ctx.perception.px + fdx * 6.0f, static_cast<float>(obtain_plan.locate_y),
+                                                 ctx.perception.pz + fdz * 6.0f, nav_arena);
+                        } else {
+                            nr = local_nav_escape(*lm_d, ctx.perception.px, ctx.perception.py,
+                                                  ctx.perception.pz, nav_arena);
+                        }
+                        if (nr.has_path) {
+                            follow_step(nr, ctx.command);             // dig_step → attack/hold=0x40; else walk
+                            if (ctx.command.attack && ctx.command.has_move == 0u) {
+                                const double ex = ctx.perception.px, ey = ctx.perception.py + 1.6, ez = ctx.perception.pz;
+                                const double ddx = nr.step_x - ex, ddy = nr.step_y - ey, ddz = nr.step_z - ez;
+                                const double horiz = std::sqrt(ddx * ddx + ddz * ddz);
+                                ctx.command.yaw   = static_cast<float>(std::atan2(-ddx, ddz) * 180.0 / 3.14159265358979323846);
+                                ctx.command.pitch = static_cast<float>(-std::atan2(ddy, horiz) * 180.0 / 3.14159265358979323846);
+                            }
+                            std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", descend_goal
+                                          ? "Boxed in — pushing down toward the goal" : "Boxed in — mining out toward the light");
+                        } else {
+                            ctx.command.yaw   = ctx.perception.yaw + 45.0f;   // no perceived escape → keep revealing
+                            ctx.command.pitch = 0.0f;
+                            std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Boxed in — looking for an opening");
+                            // DIAG (escape no-path): dump the localmap state around the agent to learn WHY —
+                            // is the immediate shell disclosed at all? (FOV sees stone but the dig-nav can't.)
+                            if (loop_n % 40 == 0) {
+                                const int S = sh::localmap::kSide;
+                                const int alx = static_cast<int>(std::floor(ctx.perception.px)) - lm_d->origin_x;
+                                const int aly = static_cast<int>(std::floor(ctx.perception.py)) - lm_d->origin_y;
+                                const int alz = static_cast<int>(std::floor(ctx.perception.pz)) - lm_d->origin_z;
+                                auto rawAt = [&](int x, int y, int z) -> int {
+                                    if (x < 0 || x >= S || y < 0 || y >= S || z < 0 || z >= S) return -1;
+                                    return lm_d->cell[(static_cast<std::size_t>(y) * S + z) * S + x];
+                                };
+                                std::size_t nonzero = 0;
+                                for (std::size_t i = 0; i < sh::localmap::kCells; ++i) if (lm_d->cell[i] != 0u) ++nonzero;
+                                std::fprintf(stderr, "[brain] ESCAPE-DIAG agent_local=(%d,%d,%d) origin=(%d,%d,%d) nonzero=%zu/%zu "
+                                    "nbrs +x=%d -x=%d +y=%d -y=%d +z=%d -z=%d (self=%d)\n",
+                                    alx, aly, alz, lm_d->origin_x, lm_d->origin_y, lm_d->origin_z,
+                                    nonzero, sh::localmap::kCells,
+                                    rawAt(alx+1,aly,alz), rawAt(alx-1,aly,alz), rawAt(alx,aly+1,alz),
+                                    rawAt(alx,aly-1,alz), rawAt(alx,aly,alz+1), rawAt(alx,aly,alz-1), rawAt(alx,aly,alz));
+                            }
+                        }
+                    }
+                }
+                if (survival_overriding) {
+                    bb.threat_urgency = best; ++ctx.command.seq; ctx.command_dirty = true;
+                    std::fprintf(stderr, "[brain] DRIVE override (%d): %s (urg=%.0f)\n",
+                                 which, ctx.command.say, static_cast<double>(best));
+                }
+            }
+        }
+
+        // Survival/reflex owns the wheel this tick → drop any craft/smelt the obtain or planner queued.
+        // Else a stale craft_item/smelt_item leaks into a shelter/flee command (the agent "digs in for
+        // the night" AND tries to craft a table — the craft never lands and the command is incoherent).
+        // Survive first; resume making things when survival stands down.
+        if (reflex_overriding || survival_overriding) {
+            ctx.command.craft_item = 0u;
+            ctx.command.smelt_item = 0u;
+        }
+
+        // ── FR-PHYRIAGER-7: OBSERVE→DECIDE→COMMIT deliberate cycle ──────────────────
+        // Reflex (survival) already overrode above if a hazard outranked the action. The pure
+        // FSM (ObserveDecideCommit) owns the transition logic; the brain performs the side
+        // effects it returns. A hazard interrupts any phase and the cycle restarts at OBSERVE.
+        {
+            OdcTick t{};
+            t.have_perception   = ctx.have_perception;
+            t.reflex_overriding = reflex_overriding || survival_overriding;  // survival = a life-threat too: no inspect/halt
+            t.px = ctx.perception.px; t.pz = ctx.perception.pz;
+            t.game_tick         = ctx.perception.game_tick;
+            t.inspect_active    = planner.inspect_active();
+            t.is_planning       = planner.is_planning();
+            t.command_seq       = ctx.command.seq;
+            t.boxed_in          = ctx.cortex_heading.boxed_in;
+            t.verifier_success  = (bb.verdict == Verdict::Success);
+            t.emitted_move_x    = ctx.command.move_x;
+            t.emitted_move_z    = ctx.command.move_z;
+            t.emitted_has_move  = (ctx.command.has_move != 0u);
+
+            const OdcAction act = odc.step(t);
+
+            if (act.halt_and_mark && !det_move && !obtain_drove && !build_drove) {
+                // Stop and hold stationary so the INSPECT digest binds to THIS position. EXCEPT when a
+                // deterministic driver is at the wheel (det_move explore OR obtain_drove): freezing it
+                // here is what kept the agent standing still forever. The real INSPECT (trigger_inspect →
+                // inspect-hold below) still halts briefly for the VLM; this "mark" halt yields to motion.
+                ctx.command.has_move = 0u; ctx.command.walk = 0u;
+                ctx.command.attack   = 0u; ctx.command.use  = 0u;
+                ++ctx.command.seq; ctx.command_dirty = true;
+            }
+            if (act.trigger_inspect) {
+                trigger_inspect(act.deep);
+                std::fprintf(stderr, "[brain] OBSERVE (%s) — stop & look @(%.0f,%.0f)\n",
+                             act.deep ? "DEEP/panorama" : "QUICK",
+                             static_cast<double>(ctx.perception.px),
+                             static_cast<double>(ctx.perception.pz));
+            }
+            if (act.request_plan) {
+                planner.request_plan();   // exactly ONE plan on the fresh digest
+                std::fprintf(stderr, "[brain] DECIDE — planning on fresh INSPECT digest\n");
+            }
+            if (act.phase != last_odc_phase) {
+                std::fprintf(stderr, "[brain] ODC phase → %s (%s) noProgress=%u\n",
+                             act.phase == ObsPhase::Observe ? "OBSERVE"
+                                 : act.phase == ObsPhase::Decide ? "DECIDE" : "COMMIT",
+                             act.note, odc.no_progress());
+                last_odc_phase = act.phase;
+            }
+        }
+
+        // INV-B: proactive HOTBAR curation. In a genuinely idle tick (nothing else decided this tick),
+        // at a low cadence, pulse one hand-worthy item (InventoryUtility.hotbar_want, by utility) into the
+        // hotbar via the mod (hold_slot bit 0x20 + curate_item; ensureHotbar is idempotent → no-op if the
+        // item is already at hand). Cycles through hotbar_want one item per pulse. Honest + cheap, and it
+        // yields to the VLM inspect on every other idle tick (only fires on the cadence boundary).
+        bool curated = false;
+        static std::uint8_t curate_idx = 0u;
+        if (!reflex_overriding && !survival_overriding && !det_move && !obtain_drove
+                && !ctx.command_dirty && inv_rank.n_hotbar > 0u && (loop_n % kCurateEvery) == 0) {
+            const std::uint8_t i = static_cast<std::uint8_t>(curate_idx % inv_rank.n_hotbar);
+            curate_idx = static_cast<std::uint8_t>(curate_idx + 1u);
+            ctx.command.hold_slot   = 0x20u;                     // bit 0x20 = curate-hotbar pulse (mod ensureHotbar)
+            ctx.command.curate_item = inv_rank.hotbar_want[i];
+            std::snprintf(ctx.command.say, sizeof(ctx.command.say),
+                          "Tidying hotbar (item %u)", static_cast<unsigned>(inv_rank.hotbar_want[i]));
+            ++ctx.command.seq; ctx.command_dirty = true; curated = true;
+        }
+
+        // FR-PHYRIAGER-6: INSPECT command flag.
+        // While the VLM worker is performing an INSPECT cycle, the brain holds
+        // the agent stationary and signals the mod to capture a hi-res frame.
+        // The reflex can still override (life > inspection), so this check is LAST
+        // in the arbitration chain (reflex already wrote its command above).
+        if (planner.inspect_active() && !reflex_overriding && !survival_overriding
+                && !det_move && !obtain_drove && !build_drove && !curated) {
+            // A deterministic driver (explore/obtain) outranks the periodic VLM gaze: don't freeze the
+            // agent mid-pursuit to capture a frame (a moving frame is stale anyway, and with the VLM/
+            // Ollama down inspect_active never clears — that froze the agent for the whole day). The VLM
+            // still inspects in the idle windows (no det_move/obtain decision this tick).
+            ctx.command.inspect  = 1u;
+            ctx.command.has_move = 0u;
+            ctx.command.attack   = 0u;
+            ctx.command.use      = 0u;
+            ctx.command.walk     = 0u;
+            // FR-PHYRIAGER-6 PANORAMA: the brain loop OWNS ctx.command.yaw. If a 4-yaw
+            // rotation is in progress, inspect_panorama_drive returns the heading to turn
+            // toward AND confirms gaze-settle from the REAL perceived yaw (honest handshake
+            // with the VLM worker — it captures only once the gaze actually reaches each
+            // heading). For SINGLE inspect it returns false and the yaw is left as-is.
+            float pano_yaw = ctx.command.yaw;
+            if (inspect_panorama_drive(ctx.perception.yaw, &pano_yaw)) {
+                ctx.command.yaw = pano_yaw;
+                std::snprintf(ctx.command.say, sizeof(ctx.command.say),
+                              "Inspecting (panorama)...");
+            } else {
+                // FR-PHYRIAGER-6 fix (2026-06-01): a SINGLE inspect must look STRAIGHT AHEAD —
+                // its current gaze — not a stale command yaw left over from a prior action (that
+                // snapped the agent to one fixed side every inspect). Keep the perceived gaze.
+                ctx.command.yaw   = ctx.perception.yaw;
+                ctx.command.pitch = ctx.perception.pitch;
+                std::snprintf(ctx.command.say, sizeof(ctx.command.say),
+                              "Inspecting surroundings...");
+            }
+            ++ctx.command.seq;
+            ctx.command_dirty = true;
+        } else {
+            ctx.command.inspect = 0u;   // clear flag when not inspecting
+        }
+
+        if (ctx.command_dirty) {
+            ctx.command.map_range = 12u;   // FR-WORLDMODEL B0 (TEMP drive = localmap::kRDefault): fixed radius
+                                           // so the mod LoS-fills the honest 3-D localmap for live validation.
+                                           // Pure perception, no behaviour change. B1/nav makes this dynamic
+                                           // (combat≈6 / explore≈20-24) and replaces this line.
+            // FR-WORLDMODEL B2: pickaxe-in-hand for mining. When attacking (mining) and NOT under a
+            // survival hold (which already chose a sword/food/block slot), request the BEST pickaxe in
+            // hand via the 0x40 signal — the mod equips it from ANYWHERE (full inventory, not just the
+            // hotbar), ending the bare-hand 0% drops when mined items push the pickaxe out of the hotbar
+            // (the stall the operator hit). An explicit hold the obtain executor already set (it also
+            // uses 0x40 for its mine sub-acts) is kept; survival's hold is kept. Scans the full inv.
+            if (!survival_overriding && ctx.command.hold_slot == 0u
+                    && ctx.have_perception && ctx.command.attack && n_pick > 0) {
+                bool have_pick = false;
+                const int icn = ctx.perception.inv_count < sh::RawPerception::kMaxInv
+                              ? static_cast<int>(ctx.perception.inv_count) : sh::RawPerception::kMaxInv;
+                for (int i = 0; i < icn && !have_pick; ++i) {
+                    if (ctx.perception.inv[i].item_id == 0u) continue;
+                    for (int k = 0; k < n_pick; ++k)
+                        if (ctx.perception.inv[i].item_id == pickaxe_ids[k]) { have_pick = true; break; }
+                }
+                if (have_pick) ctx.command.hold_slot = obtain::kHoldBestPickaxe;
+            }
+            {
+                auto g = cmd.begin_write();
+                cmd.payload() = ctx.command;
+            }
+            ctx.command_dirty = false;
+            ++commands_written;
+            std::fprintf(stderr,
+                "[brain] command #%llu seq=%llu move=%u(%.1f,%.1f) walk=%u yaw=%.0f pitch=%.0f atk=%u use=%u hold=0x%02X pos=(%.0f,%.0f) say=\"%s\"\n",
+                static_cast<unsigned long long>(commands_written),
+                static_cast<unsigned long long>(ctx.command.seq),
+                static_cast<unsigned>(ctx.command.has_move),
+                static_cast<double>(ctx.command.move_x), static_cast<double>(ctx.command.move_z),
+                static_cast<unsigned>(ctx.command.walk),
+                static_cast<double>(ctx.command.yaw),    static_cast<double>(ctx.command.pitch),
+                static_cast<unsigned>(ctx.command.attack), static_cast<unsigned>(ctx.command.use),
+                static_cast<unsigned>(ctx.command.hold_slot),
+                static_cast<double>(ctx.perception.px), static_cast<double>(ctx.perception.pz),
+                ctx.command.say);
+        }
+
+        // ── Mind dashboard (~2 Hz): emit the brain's live logic state as JSON for the supervisor's
+        // viewer (apps/voyager_agent/tools/mindview/). Minimal — a plain JSON file dump, no heavy
+        // artifacts. Honest: it mirrors what the brain already decided this tick (incl. is_day tri-state).
+        if (ctx.have_perception && loop_n % 10 == 0) {
+            const MaintainResult hud_mg = select_maintenance_goal(ctx.perception, all_goals, n_all_goals);
+            const auto& vt = ctx.perception.vitals;
+            int hud_host = 0, hud_pass = 0;
+            const int hud_ec = ctx.perception.entity_count > sh::RawPerception::kMaxEnt
+                             ? sh::RawPerception::kMaxEnt : static_cast<int>(ctx.perception.entity_count);
+            for (int i = 0; i < hud_ec; ++i) {
+                const std::uint8_t c = ctx.perception.entities[i].cat;
+                if (c == sh::ent::HOSTILE || c == sh::ent::CREEPER) ++hud_host;
+                else if (c == sh::ent::PASSIVE) ++hud_pass;
+            }
+            const char* hud_drv = survival_overriding ? "survival" : (det_move ? "explore" : "plan");
+            std::FILE* mf = std::fopen("G:/phyriad/apps/voyager_agent/tools/mindview/phyriager_mind.json", "wb");
+            if (mf) {
+                // OBTAIN Phase A: the "how to get it" object for the dashboard's strategy panel.
+                const unsigned ob_k = static_cast<unsigned>(obtain_plan.kind);
+                const unsigned ob_m = static_cast<unsigned>(obtain_plan.method);
+                const char* ob_prim = (have_obtain_plan && ob_k < 8u) ? kPrimName[ob_k] : "none";
+                const char* ob_meth = (have_obtain_plan && ob_m < 7u) ? kMethName[ob_m] : "none";
+                const char* ob_tgt  = (have_obtain_plan && obtain_plan.want_item_id != 0u)
+                                    ? item_tbl.name_of(obtain_plan.want_item_id) : "none";
+                std::fprintf(mf,
+                    "{\"tick\":%llu,\"say\":\"%s\","
+                    "\"goal\":{\"name\":\"%s\",\"source\":\"%s\",\"digest\":\"%s\"},"
+                    "\"plan\":%d,\"arbiter\":{\"driver\":\"%s\",\"survival\":%d,\"threat\":\"%s\",\"urgency\":%.0f,\"action_value\":%.0f},"
+                    "\"vitals\":{\"is_day\":%d,\"health\":%.0f,\"food\":%u,\"can_see_sky\":%d,\"light\":%d,\"on_fire\":%d,\"weather\":%d,\"xp\":%d},"
+                    "\"perception\":{\"entities\":%u,\"hostiles\":%d,\"passives\":%d},"
+                    "\"command\":{\"has_move\":%u,\"walk\":%u,\"attack\":%u,\"use\":%u,\"craft\":%u,\"smelt\":%u,\"pos\":[%.0f,%.0f,%.0f]},"
+                    "\"obtain\":{\"primitive\":\"%s\",\"method\":\"%s\",\"target_item\":\"%s\",\"target_y\":%d,\"current_y\":%d},"
+                    "\"maintenance\":[",
+                    static_cast<unsigned long long>(ctx.perception.game_tick), ctx.command.say,
+                    hud_mg.has_goal ? item_tbl.name_of(hud_mg.goal_item) : "(bootstrap)",
+                    hud_mg.has_goal ? "maintenance" : "bootstrap", hud_wg,
+                    static_cast<int>(plan_kind), hud_drv, survival_overriding ? 1 : 0, threat_name(bb.threat),
+                    static_cast<double>(bb.threat_urgency), static_cast<double>(ctx.action_value),
+                    vt.is_day, static_cast<double>(ctx.perception.health), static_cast<unsigned>(ctx.perception.food),
+                    vt.can_see_sky, vt.light_level, vt.on_fire, vt.weather, vt.xp_level,
+                    static_cast<unsigned>(ctx.perception.entity_count), hud_host, hud_pass,
+                    static_cast<unsigned>(ctx.command.has_move), static_cast<unsigned>(ctx.command.walk),
+                    static_cast<unsigned>(ctx.command.attack), static_cast<unsigned>(ctx.command.use),
+                    static_cast<unsigned>(ctx.command.craft_item), static_cast<unsigned>(ctx.command.smelt_item),
+                    static_cast<double>(ctx.perception.px), static_cast<double>(ctx.perception.py),
+                    static_cast<double>(ctx.perception.pz),
+                    ob_prim, ob_meth, ob_tgt,
+                    static_cast<int>(have_obtain_plan ? obtain_plan.locate_y : 0),
+                    static_cast<int>(ctx.perception.py));
+                for (int i = 0; i < n_all_goals; ++i) {
+                    const MaintenanceGoal& g = all_goals[i];
+                    const std::uint32_t have = RecipePlanner::count_item(ctx.perception, g.item);
+                    std::fprintf(mf,
+                        "%s{\"kind\":%u,\"name\":\"%s\",\"need\":%u,\"have\":%u,\"sat\":%d,\"active\":%d,\"prio\":%.0f}",
+                        i ? "," : "", static_cast<unsigned>(g.kind), item_tbl.name_of(g.item),
+                        static_cast<unsigned>(g.min_count), have, (have >= g.min_count) ? 1 : 0,
+                        (hud_mg.has_goal && g.item == hud_mg.goal_item) ? 1 : 0, static_cast<double>(g.priority));
+                }
+                std::fprintf(mf, "],\"inv\":[");   // the held inventory → the viewer marks tree nodes obtained
+                int hud_in = 0;
+                const int hud_ic2 = ctx.perception.inv_count > sh::RawPerception::kMaxInv
+                                  ? sh::RawPerception::kMaxInv : static_cast<int>(ctx.perception.inv_count);
+                for (int i = 0; i < hud_ic2; ++i) {
+                    if (ctx.perception.inv[i].item_id == 0u) continue;
+                    std::fprintf(mf, "%s{\"name\":\"%s\",\"count\":%u}", hud_in++ ? "," : "",
+                        item_tbl.name_of(ctx.perception.inv[i].item_id),
+                        static_cast<unsigned>(ctx.perception.inv[i].count));
+                }
+                std::fprintf(mf, "]}\n");
+                std::fclose(mf);
+            }
+        }
+
+        ++loop_n;
+        std::this_thread::sleep_for(50ms);   // ~20 Hz
+    }
+
+    std::puts("\n[brain] shutting down — joining async worker...");
+    VoyagerOllamaClientShutdown::shutdown_async_worker();
+    if (landmarks.save(lm_path))   // Foundation C2: persist the place-book on exit (survives restart)
+        std::printf("[brain] landmark place-book saved (%d known) to %s\n", landmarks.size(), lm_path);
+    std::printf("[brain] wrote %llu command(s). Bye.\n",
+                static_cast<unsigned long long>(commands_written));
+    return 0;
+}
+// Made with my soul - Swately <3

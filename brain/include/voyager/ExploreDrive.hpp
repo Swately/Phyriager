@@ -1,0 +1,46 @@
+// apps/voyager_agent/include/voyager/ExploreDrive.hpp
+// The Explore / surface-return drive — Phyriager's DETERMINISTIC locomotion backstop.
+//
+// Why it exists: the agent only MOVES when something sets RawCommand.has_move — normally the slow
+// LLM holon calling move_to, or a sighted/remembered resource. When the craftable milestones are
+// done (or the LLM is mid-inspect / indecisive) NOTHING sets a move, so the agent idles in place
+// (move=0, "Inspecting surroundings…") even though its goals lie elsewhere. This drive fills that
+// gap: when the agent is genuinely IDLE it picks a goal so the B1 nav has something to route.
+//
+// It does NOT re-implement movement — it only chooses a GOAL. The existing B1 pieces do the rest:
+//   • Underground → a far seed; B1a's light-aware exit frontier (NAVTOPOLOGY) routes toward the
+//     brightest reachable cell (the cave mouth = daylight), and when fully enclosed the Recovery
+//     toolkit (B1b) digs / staircases up. The agent climbs out toward the surface.
+//   • On the surface → a rotating explore waypoint so legs fan out instead of beelining one way.
+//
+// Honest: reads ONLY the player's own perceived state (position, can_see_sky, game_tick) — the
+// same things on a player's HUD. No world scan, no omniscient targeting.
+#pragma once
+#include "voyager/ShmChannels.hpp"
+#include <cstdint>
+
+namespace phyriad::voyager {
+
+// Per-instance state (lives in the brain process). Holds the surface explore leg + its compass.
+struct ExploreState {
+    float         wp_x = 0.0f, wp_z = 0.0f;  // current surface explore waypoint (world XZ)
+    bool          has_wp = false;
+    std::uint32_t picked_tick = 0u;          // game_tick the leg was chosen (stall → re-pick)
+    std::uint8_t  heading_idx = 0u;          // rotating 8-point compass so legs fan out
+};
+
+// A goal to drive RawCommand.has_move / move_x / move_z this tick (consumed by the B1 nav).
+struct ExploreGoal {
+    bool  has = false;
+    float x = 0.0f, z = 0.0f;     // world XZ to walk toward
+    bool  surface_return = false; // underground: x/z is a far SEED — B1's light-frontier / recovery
+                                  // dig-up climb out toward daylight (kept for narration/telemetry)
+};
+
+// Choose an explore / surface-return goal for an otherwise-IDLE agent. Pure, noexcept, zero-alloc
+// (D-2). The caller fires it only when idle (no LLM move, no seen resource, not mining/crafting/
+// inspecting) and feeds the result into has_move/move_x/move_z → the B1 nav.
+ExploreGoal explore_decide(const shm::RawPerception& p, ExploreState& st) noexcept;
+
+} // namespace phyriad::voyager
+// Made with my soul - Swately <3

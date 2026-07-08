@@ -1,0 +1,246 @@
+# PHYRIAGER_LOGBOOK.md — engineering logbook + documentation protocol
+
+Status: `0.1.0-experimental`. This is **where every Phyriager measurement, failure, change, and
+decision is recorded** — and the **protocol** for how to record them. It is the durable, honest,
+reproducible memory of the project. Human contributors and LLM sessions (weak or strong) follow the
+same protocol.
+
+## Why this exists — the Voyager bar
+
+Phyriager's stated design intent is to replicate (and, falsifiably, surpass) NVIDIA's **Voyager**
+result via a Phyriad-native, **HONEST** paradigm (real input only, no cheats). **"Surpass Voyager" is
+falsifiable design intent, NEVER an achievement claim.** The only thing that could ever back such a
+claim is **reproducible, honestly-framed evidence** — same task, same honesty bar, measured, with the
+loss region reported. This logbook is where that evidence lives, and where every failure / change /
+fix is recorded so the record is *complete* (a record that hides failures cannot support any claim).
+
+This extends Phyriad's own discipline into Phyriager — it does NOT duplicate it:
+- [`SESSION_LOG.md`](../../../SESSION_LOG.md) (repo root) = the cross-session **change ledger** (file
+  paths touched per session). This logbook's §C points INTO it.
+- [`BENCHMARK_FAIRNESS.md`](../../../docs/planning/BENCHMARK_FAIRNESS.md) = the single source for
+  *framework* numbers. Phyriager *agent* measurements live here in §E, same honesty rules.
+- [`AGENT_PROTOCOL.md §4`](../../../AGENT_PROTOCOL.md) (mistake catalog) + §7 (honest-reporting bar) +
+  §14 (SCR) = the parent discipline this §G/§E inherit.
+- The dogmas it serves: **D-11** (measure, don't assume), **D-13** (correctness vs ground truth),
+  **D-14** (honest benchmarks — report the loss region), **D-21** (doc discipline), and Phyriager's
+  first law (honesty — see [`PHYRIAGER_CANON.md`](PHYRIAGER_CANON.md)).
+
+---
+
+## The protocol — four record types, one honesty bar
+
+Every piece of knowledge produced by working on Phyriager lands as one of four records. Each has a
+fixed minimal shape so it is auditable. **Record it in the same session it is produced** — knowledge
+that lives only in a chat transcript or a `build-*/` throwaway is *lost*.
+
+### §E — EVIDENCE (a measurement)
+> `date · what was measured · method (exact tool/command) · raw result · honest interpretation
+> (confounds + limits) · how to reproduce`
+
+Numbers are **real runs, never estimates** (D-11/D-14). If something was not measured, write "not
+measured" — never a guess. Name the harness that produced it (even a throwaway) so it is reproducible.
+Report the loss region / where it breaks, not just the win.
+
+### §G — GAP / FAILURE (something wrong, missing, or limited)
+> `what failed/is-missing · root cause · fix (or "OPEN") · lesson`
+
+Every failure, limitation, or gap found — in a review, a test, or the live game. **A green test that
+hides a hollow feature is a GAP until validated live.** This is Phyriager's analog of AGENT_PROTOCOL §4.
+
+### §C — CHANGE / FIX (a behavioral change)
+> `what changed · why · validation (the ACTUAL gate output) · SESSION_LOG / FR ref`
+
+"Validated" = measured live in the game. "Tested" = unit tests pass. "Built" = compiles. **Never
+conflate them** (§7 bar). A feature is not *done* until validated live.
+
+### §D — DECISION (a design choice with trade-offs)
+> `the decision · alternatives rejected · why · evidence (link to a §E entry)`
+
+---
+
+## §E — Evidence log
+
+### E-1 (2026-05-31) — VLM resolution ceiling on the 1080 Ti (qwen2.5vl:3b)
+- **Method:** `build-voyager/measure_inspect_extensive.py` — 16:9 sweep 384×216→3840×2160, POST to
+  `:11435` `/api/chat`, per-call latency + peak VRAM (nvidia-smi GPU1 poll) + stored-PNG b64 size.
+- **Raw:**
+
+  | dims | Mpx | latency | peak VRAM | b64 (stored) |
+  |---|---|---|---|---|
+  | 384×216 | 0.1 | 1.2 s | 10068 MB | 332 K |
+  | 768×432 | 0.3 | 1.6 s | 10068 MB | 1.33 M |
+  | 1280×720 | 0.9 | 4.5 s | 10068 MB | 3.69 M |
+  | 1920×1080 | 2.1 | 15.8 s | 10068 MB | 8.3 M |
+  | 2560×1440 | 3.7 | 16.3 s | 10068 MB | 14.7 M |
+  | 3840×2160 | 8.3 | 16.8 s | 10068 MB | 33 M |
+
+- **Interpretation (3 limits):** (1) **No hard OOM from resolution** — VRAM is FLAT at 10068 MB even at
+  4K; qwen2.5-VL smart-resizes the input internally to a fixed token budget. (2) **Practical limit =
+  latency knee at ~720p–1080p** (720p 4.5 s; 1080p 15.8 s; ≥1440p plateaus ~16 s = model saturated, the
+  rest is transfer). (3) **Effective limit = the 3b model's perception, NOT pixels** — a detail probe
+  (12×7 colored grid) was mis-counted as "10×10/5×5" at *every* resolution; more pixels did not help.
+- **Conclusion:** useful ceiling ≈ **1280×720**; past ~1080p is wasted latency. Real lever for more
+  detail = a bigger VLM (7b via option C), not resolution. **Buffers:** 768×432 stored-b64 = 1.33 M →
+  `s_vlm_b64`=1.40 M / `s_vlm_body`=1.50 M / `s_png_scratch`=1.05 M (sized with margin, verified).
+- **Reproduce:** `python build-voyager/measure_inspect_extensive.py` with the VLM up on `:11435`.
+
+### E-2 (2026-05-31) — Compute topology (CORRECTED: disk size ≠ runtime size)
+- **Method:** `ollama ps` + `nvidia-smi` after loading each model.
+- **Raw:** `qwen2.5vl:3b` resident = **~10.1 GB** (vision tower); `qwen3:latest` = **~10.3 GB**. The
+  1080 Ti is 11 GB; the 4090 is 24 GB. MC on the 4090 measured ~11 % util (FPS-cap 60 + Sodium).
+- **Interpretation:** both models do NOT co-fit on the 1080 Ti (the earlier "3.2+5.2 GB fits" assumed
+  *disk* size — wrong). Real split: **VLM → 1080 Ti `:11435` (fills it); planner 8b → 4090 `:11434`**
+  (intermittent, fits in 24 GB with MC). `keep_alive:"30m"` avoids the ~3 s cold reload (measured).
+- **Reproduce:** `OLLAMA_HOST=127.0.0.1:11435 ollama ps` + `nvidia-smi`.
+
+### E-3 (2026-05-31) — VLM accuracy is brightness-bound (the night-hallucination)
+- **Method:** live brain SCOUT digests vs grifo ground truth, by time of day; `framehi_probe` luma.
+- **Raw:** NIGHT frame mean_luma ≈ **37/255** → VLM confabulated "snowy village / player on a bed" in a
+  desert. DAY frame luma ≈ **164–170/255** → accurate ("desert, sand dunes, blue sky, water, rocky
+  outcrop"), matching the grifo.
+- **Interpretation:** the 3b hallucinates *confidently* on dark frames — not "sees poorly" but invents.
+  → the **brightness honesty-gate** (luma < 40 → emit "too dark to see", skip the VLM) is the correct,
+  honesty-aligned fix (a player without a torch can't see either). The gate keys off the **real frame
+  luma**, NOT the grifo `is_day` flag (which was observed to disagree — see G-7).
+- **Reproduce:** `framehi_probe.exe` reports luma; compare day vs night.
+
+### E-4 (2026-05-31) — Frame transport needs no new Phyriad primitive
+- **Method:** `FrameTap` seqlock-retry counters at 10/100/1000 Hz (slice 5a).
+- **Raw:** **0 seqlock retries**. `ipc::ShmRegion` imposes only standard-layout + trivially-copyable +
+  alignof≥8 (NOT the 4096-byte PodMessage cap, which is ring-only).
+- **Interpretation:** the 192 KB→995 KB frame regions reuse `ipc::ShmRegion` directly → **no Phyriad
+  media-channel FR needed** (D-12: check the substrate first).
+
+### E-5 (2026-06-01) — First long live run of the 16:9 brain (pre-OBSERVE-cadence)
+- **Method:** `build-voyager/brain_169.log` (17,739 commands) + grep; `nvidia-smi`/`tasklist`.
+- **Raw:** **16,909/17,739 commands (95 %)** were `"Stuck — escaping (water_stuck)"` at a fixed position
+  (first water-stuck at log line 1595 — early). **INSPECT triggered 413×** (the agent was position-stuck
+  → the stuck-counter kept firing); ALL gated by night (luma 29.8 < 40 → "too dark", VLM skipped). The
+  brain **crashed (exit 1) at command #17739 with NO error logged**; MC (`javaw.exe` 2.3 GB) still alive
+  → brain-side death.
+- **Interpretation:** (1) the INSPECT trigger + the brightness honesty-gate are **VALIDATED live** —
+  fired correctly and **refused to hallucinate in the dark** (the north-star honesty veto, working). (2)
+  the run was dominated by **G-8** (water-stuck). (3) the crash is **G-9** (root cause undetermined).
+- **Reproduce:** field run; harness = the live brain + its stderr log.
+
+---
+
+## §G — Gap / failure catalog
+
+- **G-1 — Mole vision (square squish).** Capture downscaled the 16:9 framebuffer into a 1:1 square →
+  full FOV present but compressed ~1.78×, periphery detail lost. Root cause: square frame dims + (a
+  red herring) assumed-default FOV (operator was already at Quake Pro 110). **Fix:** capture 16:9
+  (SCOUT 384×216, INSPECT 768×432); validated via `framehi_probe` (C-3). Lesson: *look at how the
+  pixels are sampled before blaming FOV.*
+- **G-2 — Resolution thrown away.** INSPECT captured 512² then **downsampled to 256²** before the VLM
+  (b64 buffer too small) → the feature delivered no extra detail despite passing 11/11 tests. **Fix:**
+  enlarge buffers, send native. Lesson: *green tests checking state logic do not prove the feature
+  delivers its purpose — verify the payload.*
+- **G-3 — Dishonest panorama.** PANORAMA asked the VLM "what is ahead/sides/behind" on **one forward
+  frame** → invited the exact confabulation the honesty-gate fights. **Fix:** real 4-yaw rotation
+  (capture per heading; per-capture prompt only asks what's visible). Lesson: *a multi-direction
+  question on a single view is a hallucination generator.*
+- **G-4 — FOV regression.** A fix-session set `AGENT_FOV=100`, **below** the operator's Quake Pro 110 →
+  narrower periphery. **Fix:** `AGENT_FOV=110`. Lesson: *don't override an operator setting downward.*
+- **G-5 — INSPECT trigger mismatch (OPEN → being fixed).** INSPECT fires on *position-stuck* (~2-4 s),
+  but the live failure is *continuous drifting without goal progress* — the agent never stays still, so
+  INSPECT rarely fires and the rich analysis is never exercised. Deeper: the agent **moves the whole
+  time, so a multi-second analysis is always stale by the time it returns** → every analysis is wasted.
+  **Fix (in flight):** an OBSERVE→DECIDE→COMMIT cadence (stop, look, decide on the fresh view, commit a
+  bounded move, repeat) + a no-progress→DEEP-panorama escalation. Lesson: *perception cadence must
+  match perception latency, or the perception is decorative.*
+- **G-6 — dll relink lock.** The native `libphyriager_bridge.dll` cannot relink while MC holds it
+  (`javaw.exe`). Operator must stop MC; then relink + redeploy. Lesson: *contract-dim changes are
+  compile-time → MC restart is mandatory, not optional.*
+- **G-7 — grifo `is_day` ≠ frame brightness (OPEN).** Observed: grifo labelled `NIGHT` while the frame
+  was lit (luma 170, VLM saw blue sky). The brightness-gate correctly uses real luma so it's unaffected,
+  but the `is_day`/SEE label is misleading. **Root cause:** unconfirmed (flag lag / threshold). OPEN.
+- **G-8 — Water-stuck loop (CATASTROPHIC, OPEN — TOP functional blocker).** The agent walked into water
+  and the survival reflex's "water_stuck escape" **looped forever** (16,909/17,739 commands = 95 % of a
+  run; E-5) at a fixed position, never reaching surface/land. The reflex emits an escape command but does
+  not extract the agent — likely needs a swim-up (jump-hold to rise) + a land-ward heading, not just a
+  move target. **Independent of the OBSERVE FSM** (the FSM correctly yields to the reflex; the reflex
+  escape itself is broken). Makes the agent non-functional in any water-adjacent terrain (oases, beaches,
+  oceans). Fix lives in the reflex/water-escape (ReflexHolon / mod). Lesson: *a reflex that names a hazard
+  but cannot resolve it is a livelock, not a safety net.*
+- **G-9 — Brain crash after a long run (OPEN).** The 16:9 brain exited (code 1) at ~17.7k commands / 413
+  INSPECT triggers, **no error in the log**, MC still alive → brain-side. Windows Application-Error log
+  returned nothing (inconclusive). Possible: a slow leak / edge case in the long-running VLM/INSPECT path
+  under repeated triggering, or an unhandled transient. **NOT caused by the OBSERVE Opus** (its code was
+  not built/running at crash time) and almost certainly not the operator opening the inventory. The
+  OBSERVE→DECIDE→COMMIT FSM changes the conditions (no continuous drift; INSPECT fires deliberately, not
+  413×) → may not recur; watch the next long run. Lesson: *a degenerate field run (95 % livelocked) is
+  itself the bug to fix first; the crash is downstream of it.*
+- **G-10 — Verifier fires before the drop is collected (RECLASSIFIED 2026-06-01; was MIS-FRAMED as
+  "chop-precision").** **Correction (operator ground truth):** Phyriager DOES chop the log, pick up the
+  drop, and craft the table over a full horizon. The single `FAIL:no-change — re-acquiring` the
+  supervisor saw was the VERIFIER checking the inventory delta **before the broken block's drop had
+  fallen (gravity) + been walked-to/collected** — NOT a missed swing. **Supervisor §2/§4 lesson:** do
+  NOT generalize a failure mode from one transient verdict in a short observation window; the operator's
+  longer-horizon ground truth overrides it. The real opportunity is **FR-9 outcome-aware verification**
+  (know the expected drop, wait for it + collect it, don't brute-force), NOT aim. Downgraded from
+  "blocker" to "enhancement opportunity".
+
+---
+
+## §C — Change / fix log
+*(Phyriager-scoped highlights; the authoritative per-file ledger is `SESSION_LOG.md`.)*
+
+- **C-1 — Backend B (FR-PHYRIAGER-5c).** VLM-describe worker → `vision:` text digest → 8b text planner
+  (qwen2.5vl has no Ollama tool support). Validated live: see→describe→reason→act closes. SESSION_LOG
+  2026-05-31.
+- **C-2 — INSPECT (FR-PHYRIAGER-6).** On-demand hi-res `framehi.v1` (mod captures-on-`inspect@98`; brain
+  orchestrates stop+yaw; SINGLE/PANORAMA). Fixes G-2 + G-3 landed. ctest 11/11. SESSION_LOG 2026-05-31.
+- **C-3 — Widescreen 16:9 + FOV 110.** frame 384×216 / frame_hi 768×432; mod FOV→110. Validated:
+  `framehi_probe @768×432` → real widescreen capture (luma 170, periphery recovered). SESSION_LOG 2026-05-31.
+- **C-4 — OBSERVE→DECIDE→COMMIT cadence (FR-PHYRIAGER-7) — VALIDATED LIVE (2026-06-01).** Fixes G-5.
+  Brain-only FSM (`ObserveDecideCommit.{hpp,cpp}`); reflex yields correctly (reconciled: `step()` returns
+  a no-op on `reflex_overriding`, so it never stomps a survival escape). ctest 12/12. **Live (forest):**
+  STOP ("Inspecting surroundings", move=0) → INSPECT digest (fresh, tied to position) → DECIDE (one plan
+  on the digest) → COMMIT ("Heading to resource ~17m→6m", distance decreasing) → **reached the tree**
+  (`see-wood:F2`) → chop attempt → on no-yield, back to OBSERVE. The "wandering, wasting vision" problem
+  (G-5) is solved: the agent now stops, sees the wood, and goes to it. SESSION_LOG 2026-06-01.
+- **C-5 — FR-9 outcome-aware verifier — VALIDATED LIVE (2026-06-01).** Drop-table expectation replaces the
+  reactive check: `wait:collecting` (drop visible), `wait:prob` (~20 tries for a 5% drop), `needs-tool`,
+  `no-drop` (real deterministic miss). The premature `FAIL:no-change` is gone → `FAIL:no-drop` (correct).
+  ctest 13/13. Integration verified (octx with block_cat+caps+ITEM-visible-8m).
+- **C-6 — FR-10 fine block-sight: mod-side VALIDATED LIVE; brain-side in flight (2026-06-01).**
+  `VisRay._pad → block_id` (index into the canonical block table; gated by `kVisDiscernDist=24` honest acuity).
+  `perception_probe` live: `oak_log→639`, `oak_leaves→638`, coarse cat + fine id both present. Brain-side
+  (aim the chop at the precise LOG ray, not leaves; verifier tool-gate via `tier`) = the in-flight Opus.
+  **G-10 refined:** the live chop bottleneck is AIM — the agent hits `ahead:5(leaves)` not the `see-wood:F1`
+  oak_log → `FAIL:no-drop`; FR-10-brain fixes it via block_id.
+- **C-7 — Game-knowledge data layer (2026-06-01).** All extracted from the 26.1.2 jar, re-runnable per version,
+  honest (public game data): `block_drops`, `block_table` (+mine/tier = FR-9's tool-gate source), `recipes`
+  (1146, tags resolved → variety: crafting_table accepts any of 12 #planks; birch_log→birch_planks→table).
+  Extractors `tools/extract_*.py`. Feed FR-9, FR-10-brain, and the future tech-tree planner.
+- **C-8 — The graph-search primitive is a PHYRIAD FR, not Phyriager's (2026-06-01).** Substrate check (Q6):
+  Phyriad's `graph` pillar is dataflow wiring; NO graph-search/planning primitive exists (the plugin loader
+  hand-rolls a topo-sort = the "reinvent" anti-pattern). Surfaced as the Phyriad `search` pillar
+  (`docs/planning/SEARCH_{MASTER_PLAN,IMPLEMENTATION_STRATEGIES}.md` — zero-alloc typed graph + BFS/DFS/topo/
+  Dijkstra/A*/AND-OR-plan, caller arenas). **FR-PHYRIAGER-11 (tech-tree) becomes a CONSUMER of `search`** —
+  the game-knowledge graph is Phyriager's, the engine is Phyriad's. In flight: `search` P0 (Phyriad core).
+
+---
+
+## §D — Decisions
+
+- **D·1 — Resolution per activity.** SCOUT 384×216 (continuous, ~1.2 s) / INSPECT 768×432 (deliberate,
+  ~1.6 s) / PANORAMA 768×432 ×4. Rejected: 1080p+ (E-1: 2.8×+ latency, no 3b gain). Ceiling = 768; a
+  faster SCOUT (256×144) is a ready lever if faster refresh is wanted. Evidence: E-1.
+- **D·2 — Split-GPU topology.** VLM→1080 Ti, planner→4090 (not both on the 1080 Ti). Evidence: E-2.
+- **D·3 — Honesty brightness-gate over a brighter model.** Don't push resolution/model to "see" at
+  night; admit "too dark" (honesty first law). Evidence: E-3. The real detail lever is the 7b VLM
+  (option C), gated on need, not speculation (D-12).
+- **D·4 — OBSERVE→DECIDE→COMMIT over continuous drift.** A deliberate look-decide-commit rhythm so the
+  analysis is fresh and acted upon. Evidence: G-5.
+
+---
+
+## How to use this file
+- **Producing a measurement?** Add a §E entry in the same session. Name the harness.
+- **Hit a failure/limit/gap?** Add a §G entry. Mark OPEN if unfixed.
+- **Changed behaviour?** Add a §C entry + the real gate output + the SESSION_LOG ref.
+- **Made a trade-off?** Add a §D entry linking the §E evidence.
+- **Tempted to claim a Voyager comparison?** Re-read "the Voyager bar" above. Measured, same task, same
+  honesty, loss region reported — or it does not get said.
