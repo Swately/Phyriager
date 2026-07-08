@@ -40,6 +40,9 @@
 #include "voyager/InventoryUtility.hpp"   // INV: marginal item-utility ranker (load drive + obtain self-limit)
 #include "voyager/ProgressWatchdog.hpp"   // INSTRUMENTAL: goal-stall detector → escalating StuckSignal
 #include "voyager/EventLog.hpp"           // P4 (ADVANCEMENT_GRAPH S5): append-only JSONL telemetry log
+#include "voyager/ProgressReader.hpp"     // S2 (ADVANCEMENT_GRAPH): read-only save read-back (adv bitset + death truth)
+#include "voyager/RouteGraph.hpp"         // P6 (ADVANCEMENT_GRAPH S7): persistent waypoint-edge route graph
+#include "voyager/Lessons.hpp"            // P7 (ADVANCEMENT_GRAPH S8): context-keyed lessons store (digest injection)
 #include "voyager/BuildPlanner.hpp"       // BUILD: diff-driven build_step → BuildAct (Place/Clear/Nav/Activate)
 #include "voyager/Structures.hpp"         // BUILD: named structure schemas (pillar_up / shelter_box / nether_portal)
 #include "voyager/HuntCook.hpp"           // LOOPS MP-1a: kFoodGoals + huntcook_decide
@@ -164,6 +167,58 @@ int main() {
     // domain-agnostic; the brain owns the enum vocabulary). kPrimName/kMethName are defined below
     // for the mind dashboard and reused here; the stall-reason names mirror StallReason.
     static const char* const kStallName[] = {"None","NoMove","NoDepth","NoYield","Oscillating"};
+
+    // ── S2 ProgressReader + P6 RouteGraph + P7 Lessons: the ADVANCEMENT_GRAPH read-back + persistent
+    //    route graph + context-keyed lessons, wired into the live loop. Each DEGRADES to today's
+    //    behavior when its input is absent (no save dir / no lessons file / empty route graph) — the
+    //    brain runs exactly as before in mock/no-game contexts. All construction is COLD (startup).
+    const char* world_dir = std::getenv("PHYRIAGER_WORLD_DIR");
+    if (!world_dir || !world_dir[0])
+        world_dir = "C:/Users/Swately/AppData/Roaming/PrismLauncher/instances/"
+                    "Fabulously Optimized(1)/.minecraft/saves/Phyriager";   // the live instance world
+    const char* player_uuid = std::getenv("PHYRIAGER_PLAYER_UUID");
+    if (!player_uuid || !player_uuid[0]) player_uuid = "0b0c5cc9-f109-4755-8683-b505f6a54572";
+    const char* state_dir = std::getenv("PHYRIAGER_STATE_DIR");
+    if (!state_dir || !state_dir[0]) state_dir = "G:/Phyriager/state";
+    // world key = the trailing path component of the world dir (routes_<key>.vN.json filename).
+    char world_key[128];
+    {
+        const char* base = world_dir;
+        for (const char* q = world_dir; *q; ++q) if (*q == '/' || *q == '\\') base = q + 1;
+        std::snprintf(world_key, sizeof(world_key), "%s", (base && base[0]) ? base : "world");
+    }
+
+    // P7 Lessons (S8): context-keyed knowledge store; top-K injected into the planner digest. load()
+    // is tolerant of a missing file (empty store, not an error). set_lessons() hands it to the planner.
+    static Lessons lessons;
+    char lessons_path[512];
+    std::snprintf(lessons_path, sizeof(lessons_path), "%s/lessons.jsonl", state_dir);
+    {
+        const Lessons::LoadStats ls = lessons.load(lessons_path);
+        std::printf("[brain] lessons: %zu loaded / %zu rejected from %s\n",
+                    ls.loaded, ls.rejected, lessons_path);
+        planner.set_lessons(&lessons);
+    }
+
+    // S2 ProgressReader: read-only save read-back (advancements done-bitset + composite death truth).
+    // Full explicit paths composed here from the world dir + uuid (the reader never hardcodes them).
+    static ProgressReader progress_reader;
+    {
+        char adv_path[600], stats_path[600];
+        std::snprintf(adv_path,   sizeof(adv_path),   "%s/players/advancements/%s.json", world_dir, player_uuid);
+        std::snprintf(stats_path, sizeof(stats_path), "%s/players/stats/%s.json",        world_dir, player_uuid);
+        progress_reader.set_paths(adv_path, stats_path);
+        std::printf("[brain] progress read-back: %s\n", adv_path);
+    }
+
+    // P6 RouteGraph: persistent waypoint-edge graph over LandmarkMemory place ids; world-keyed
+    // persistence under PHYRIAGER_STATE_DIR. load() is graceful on a missing file (empty store).
+    static RouteGraph route_graph;
+    {
+        const bool rg_ok = route_graph.load(world_key);
+        std::printf("[brain] route-graph: %s (%d edges) key='%s' state='%s'\n",
+                    rg_ok ? "ready" : "corrupt-file -> empty", route_graph.edge_count(), world_key, state_dir);
+    }
 
     // Holonic fleet (Stage 1): a fast rule-based Reflex holon shares this blackboard with
     // the slow LLM planner. The reflex overrides locomotion on hazards (e.g. stuck in
@@ -420,6 +475,19 @@ int main() {
     // fire a one-shot say event (Java's !say.equals(lastSay) de-dupe keeps it quiet).
     char     prev_goal[64]  = {};
 
+    // ── P6 RouteGraph cross-tick state (at-a-place detection + measured-leg accumulators) ──
+    int           route_prev_place  = -1;      // last landmark index the agent was confidently AT (-1 = none)
+    std::int32_t  route_prev_x = 0, route_prev_y = 0, route_prev_z = 0;   // its coords when last confirmed (guard)
+    std::uint32_t route_left_tick   = 0u;      // game tick last AT route_prev_place (== leg start on departure)
+    float         route_leg_damage  = 0.0f;    // HP lost during the current leg (health-drop accumulator)
+    bool          route_leg_died    = false;   // a death happened during the current leg -> edge died=true
+    float         route_last_health = 20.0f;   // for the per-tick health-drop delta
+    constexpr float kRouteAtRadius  = 6.0f;    // within this of a known place = "AT" it (a route node)
+    // ── S2 ProgressReader cross-tick state (done-bitset built in the slow section, consumed at goal-select) ──
+    bool          have_adv_data = false;       // a versioned save read succeeded -> guards the next_goal drive
+    GoalBitset    adv_done{};                   // done-bitset over the WorldGraph goal-index space (from the save)
+    GoalBitset    adv_emitted{};                // which goal indices already emitted an "adv" event (dedup, monotonic)
+
     // ── FR-PHYRIAGER-7: OBSERVE→DECIDE→COMMIT deliberate cycle ────────────────────
     // The deliberate planner/exploration layer is a pure 3-phase FSM (ObserveDecideCommit):
     // the agent STOPS to look, DECIDES on a FRESH visual digest tied to its (stationary)
@@ -473,10 +541,16 @@ int main() {
             if (!tel_death_latched && tel_last_health > 0.5f && ctx.perception.health <= 0.0f) {
                 event_log.death(ctx.perception.game_tick, "hp0");
                 tel_death_latched = true;
+                route_leg_died = true;   // P6: a death on the current leg -> record_traversal(died=true)
             } else if (ctx.perception.health > 1.0f) {
                 tel_death_latched = false;   // healed / respawned → re-arm
             }
             tel_last_health = ctx.perception.health;
+            // P6 RouteGraph: accumulate HP lost this tick into the current traversal leg (honest damage
+            // feed). Reset to 0 whenever the agent is confirmed AT a place (the landmark-cadence block).
+            if (ctx.perception.health < route_last_health)
+                route_leg_damage += (route_last_health - ctx.perception.health);
+            route_last_health = ctx.perception.health;
 
             // FR-PHYRIAGER-11: the data-driven planner replaces the hardcoded ladder + caps-bit
             // gather/craft. Goal = the first milestone tool not yet held; the planner returns the
@@ -507,6 +581,20 @@ int main() {
                 const MaintainResult mg = select_maintenance_goal(ctx.perception, all_goals, n_all_goals);
                 if (mg.has_goal) { goal_id = mg.goal_item; goal_want = mg.min_count; }
             }
+            // S2 ProgressReader (goal drive): once a real save read has yielded advancement data AND the
+            // WorldGraph goal table is ready, prefer the advancement frontier's actionable item as the
+            // standing goal (the ADVANCEMENT_GRAPH aim) — next_goal(p, adv_done) cost-picks the cheapest
+            // reachable unsatisfied advancement's enabling item. Guarded on have_adv_data (a versioned save
+            // was actually read) so it is BYTE-IDENTICAL to the legacy milestone/maintenance path in mock/
+            // no-save contexts (have_adv_data stays false). NOT over the bootstrap-tool phase — a pickaxe is
+            // the prerequisite for chasing anything. adv_done is (re)built one slow-cadence tick earlier
+            // (the ProgressReader poll below), consumed here with <=1-tick lag (harmless; it changes ~0.5 Hz).
+            if (have_adv_data && !bootstrap_pending && wg_ok && world_graph.goal_count() > 0u) {
+                const GoalChoice gc = world_graph.next_goal(ctx.perception, adv_done);
+                if (gc.goal_index != kInvalidGoal && gc.want_item_id != 0u) {
+                    goal_id = gc.want_item_id; goal_want = 1u;
+                }
+            }
             // BUILD-B: while a build is active and the last build_step lacked a material, that material
             // becomes the obtain goal (overrides maintenance) so the agent gathers it, then resumes building.
             if (build_struct && !build_complete && build_need != 0u) { goal_id = build_need; goal_want = 1u; }
@@ -527,10 +615,81 @@ int main() {
                 lmwire::best_pickaxe_tier(ctx.perception, pickaxe_ids, lmwire::kPickaxeTier, n_pick);
             const sh::LocalMapPayload* lm_snap = nullptr;
             if (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) lm_snap = &lm_snapshot;
+            // P6 RouteGraph: nearest KNOWN place (any kind) to a point, by Euclidean dist within radius.
+            // A route node is any landmark; PlaceId == the LandmarkMemory index (stable except slot-reuse
+            // on eviction, guarded below). Manual scan because LandmarkMemory::nearest filters by kind.
+            auto nearest_place = [&](float fx, float fy, float fz, float radius) noexcept -> int {
+                int best = -1; float best_d2 = radius * radius;
+                const int nlm = landmarks.size();
+                for (int i = 0; i < nlm; ++i) {
+                    const Landmark& lm = landmarks.at(i);
+                    const float dx = fx - (static_cast<float>(lm.x) + 0.5f);
+                    const float dy = fy - (static_cast<float>(lm.y) + 0.5f);
+                    const float dz = fz - (static_cast<float>(lm.z) + 0.5f);
+                    const float d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 < best_d2) { best_d2 = d2; best = i; }
+                }
+                return best;
+            };
+            // P6 route consumption (minimal, honest): a landmark recall sets seen_resource toward a raw
+            // target; if a learned MULTI-hop route from the agent's current place to that target exists,
+            // steer to the FIRST hop instead (the chain follows on subsequent arrivals). Degrades to the
+            // raw target when the route graph is empty / no from-place / a direct (<=2-wp) route.
+            auto try_route_refine = [&](LmKind kind, float range, std::uint16_t ref,
+                                        std::uint8_t htier) noexcept {
+                if (route_graph.edge_count() == 0) return;
+                const int to_idx = landmarks.nearest(kind, ctx.perception.px, ctx.perception.py,
+                                                     ctx.perception.pz, range, ref, htier);
+                if (to_idx < 0) return;
+                const int from_idx = nearest_place(ctx.perception.px, ctx.perception.py,
+                                                   ctx.perception.pz, kRouteAtRadius * 2.0f);
+                if (from_idx < 0 || from_idx == to_idx) return;
+                PlaceId wp[RouteGraph::kMaxRouteNodes]; int wn = 0;
+                if (!route_graph.plan_route(from_idx, to_idx, wp, RouteGraph::kMaxRouteNodes, &wn)) return;
+                if (wn < 3) return;   // direct route -> first hop == target -> no change (degrade to raw)
+                const Landmark& hop = landmarks.at(wp[1]);
+                ctx.seen_resource_x = static_cast<float>(hop.x) + 0.5f;
+                ctx.seen_resource_z = static_cast<float>(hop.z) + 0.5f;
+                std::fprintf(stderr, "[brain] ROUTE %d->%d first hop place %d (%d waypoints)\n",
+                             from_idx, to_idx, wp[1], wn);
+            };
             if (loop_n % kLmPopulateEvery == 0) {            // ~2 Hz; zero-alloc fixed scans (D-2)
                 lmwire::populate_fan(landmarks, ctx.perception, block_table, best_tier, lm_now);
                 if (lm_snap) lmwire::populate_localmap_hazards(landmarks, *lm_snap, lm_now);
                 lmwire::revisit_correct(landmarks, ctx.perception, lm_snap);   // mined-out → CONSUMED
+                // ── P6 RouteGraph: at-a-place detection -> measured traversal deposit ──────────────
+                // Nodes ARE LandmarkMemory place ids. Arriving at a DIFFERENT known place than the one
+                // last AT deposits the completed leg prev->curr with measured (ticks, damage, died).
+                // FRAGILITY GUARD (LandmarkMemory.cpp:112 — at kCap=256 upsert OVERWRITES items_[weakest]
+                // in place -> a slot index can be recycled for a different place): only record when
+                // route_prev_place STILL resolves to the coords we last knew for it (else skip — the slot
+                // was reused; recording would corrupt the graph). LandmarkMemory never shifts/compacts
+                // indices (append at :90-98, merge in place keeping coords at :78-86), so the coord check
+                // is sufficient; a CONSUMED flag-flip does not move coords, so it does not trip the guard.
+                const int cur_place = nearest_place(ctx.perception.px, ctx.perception.py,
+                                                    ctx.perception.pz, kRouteAtRadius);
+                if (cur_place >= 0) {
+                    if (route_prev_place >= 0 && cur_place != route_prev_place) {
+                        const Landmark& pv = landmarks.at(route_prev_place);
+                        const bool prev_ok = (pv.x == route_prev_x && pv.y == route_prev_y
+                                              && pv.z == route_prev_z);
+                        if (prev_ok) {
+                            const std::uint32_t dt = (lm_now >= route_left_tick)
+                                                   ? (lm_now - route_left_tick) : 0u;
+                            (void)route_graph.record_traversal(route_prev_place, cur_place,
+                                                               static_cast<float>(dt), route_leg_damage,
+                                                               route_leg_died, lm_now);
+                        }
+                    }
+                    if (cur_place != route_prev_place) {   // advance the anchor to where we now ARE
+                        const Landmark& c = landmarks.at(cur_place);
+                        route_prev_place = cur_place;
+                        route_prev_x = c.x; route_prev_y = c.y; route_prev_z = c.z;
+                    }
+                    // AT a place (arrived or lingering): not traversing -> freeze the leg start here + reset.
+                    route_left_tick = lm_now; route_leg_damage = 0.0f; route_leg_died = false;
+                }
+                // cur_place < 0 -> in transit: keep the anchor; damage/death accrue from the top block.
             }
             // Recall only when NOT already tracking a live glimpse (a currently-seen resource beats a
             // remembered one). Honest: every recalled coord is one the agent perceived earlier.
@@ -545,6 +704,7 @@ int main() {
                     std::fprintf(stderr, "[brain] RECALL DeferredOre @(%.0f,%.0f) tier_ok=%u — returning to the vein\n",
                                  static_cast<double>(rx), static_cast<double>(rz),
                                  static_cast<unsigned>(best_tier));
+                    try_route_refine(LmKind::DeferredOre, 128.0f, /*ref=any ore*/0u, best_tier);  // P6 consumption
                 }
                 // (2) Night / low HP → head to a known bed (PINNED). Reflex still owns acute danger.
                 else if ((ctx.perception.vitals.is_day == 0 || ctx.perception.health < 8.0f)
@@ -552,9 +712,13 @@ int main() {
                     ctx.seen_resource_x = rx; ctx.seen_resource_z = rz; ctx.has_seen_resource = true;
                     std::fprintf(stderr, "[brain] RECALL Bed @(%.0f,%.0f) — heading home (night/low HP)\n",
                                  static_cast<double>(rx), static_cast<double>(rz));
+                    try_route_refine(LmKind::Bed, 192.0f, 0u, 255u);   // P6 consumption (route home if learned)
                 }
             }
-            if (loop_n % kLmSaveEvery == 0 && loop_n > 0) landmarks.save(lm_path);   // periodic persist
+            if (loop_n % kLmSaveEvery == 0 && loop_n > 0) {
+                landmarks.save(lm_path);                     // periodic persist (place-book)
+                (void)route_graph.save(world_key);           // P6: persist the learned route graph (world-keyed)
+            }
 
             // FR-SMELT: the WorldGraph SMELT edge is now DRIVING (was informational). ~Every 10 ticks
             // (2 Hz — plenty to initiate a ~200-tick furnace cook), plan toward the next advancement
@@ -1495,6 +1659,36 @@ int main() {
                 ctx.command.say);
         }
 
+        // ── S2 ProgressReader (~1 Hz call, self-throttled to >=2 s real reads): poll the read-only save
+        // read-back in the slow section. On a Fresh snapshot with versioned advancement data: (a) rebuild
+        // the done-bitset over the WorldGraph goal-index space (goal_index_of), (b) emit event_log.adv(
+        // goal_index) for each NEWLY-done advancement (dedup via adv_emitted — this closes P4's honestly-
+        // unwired adv hook), (c) flip have_adv_data so the goal drive above prefers next_goal(p, adv_done).
+        // MissingFile (no save dir) resets the snapshot -> have_adv_data goes false -> the loop degrades to
+        // today's behavior exactly. The emitted "adv" id is the WorldGraph goal_index (-> goal_adv_id str).
+        if (ctx.have_perception && loop_n % 20 == 0) {
+            const std::uint64_t pnow_ms = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count());
+            const ProgressPollStatus pst = progress_reader.poll(pnow_ms);
+            const ProgressSnapshot&  psnap = progress_reader.snapshot();
+            have_adv_data = (psnap.advancements_data_version != 0u);
+            if (pst == ProgressPollStatus::Fresh && have_adv_data) {
+                adv_done = GoalBitset{};   // rebuild from the fresh snapshot (~0.5 Hz; not the hot path)
+                const std::uint16_t nd = psnap.done_count < ProgressSnapshot::kMaxDone
+                                       ? psnap.done_count : ProgressSnapshot::kMaxDone;
+                for (std::uint16_t i = 0u; i < nd; ++i) {
+                    const std::uint16_t gi = world_graph.goal_index_of(psnap.done_ids[i]);
+                    if (gi == kInvalidGoal) continue;
+                    adv_done.set(gi);
+                    if (!adv_emitted.test(gi)) {
+                        event_log.adv(ctx.perception.game_tick, gi);   // id = WorldGraph goal_index
+                        adv_emitted.set(gi);
+                    }
+                }
+            }
+        }
+
         // ── Mind dashboard (~2 Hz): emit the brain's live logic state as JSON for the supervisor's
         // viewer (apps/voyager_agent/tools/mindview/). Minimal — a plain JSON file dump, no heavy
         // artifacts. Honest: it mirrors what the brain already decided this tick (incl. is_day tri-state).
@@ -1576,6 +1770,8 @@ int main() {
     VoyagerOllamaClientShutdown::shutdown_async_worker();
     if (landmarks.save(lm_path))   // Foundation C2: persist the place-book on exit (survives restart)
         std::printf("[brain] landmark place-book saved (%d known) to %s\n", landmarks.size(), lm_path);
+    if (route_graph.save(world_key))   // P6: persist the learned route graph on exit (survives restart)
+        std::printf("[brain] route-graph saved (%d edges) key='%s'\n", route_graph.edge_count(), world_key);
     event_log.close();   // P4: flush + close the telemetry log (the static dtor also would; explicit here)
     std::printf("[brain] wrote %llu command(s). Bye.\n",
                 static_cast<unsigned long long>(commands_written));
