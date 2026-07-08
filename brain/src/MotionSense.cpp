@@ -160,6 +160,17 @@ int MotionSense::feed(const std::uint8_t* rgb, std::uint32_t w, std::uint32_t h,
 
     const std::uint8_t* g_prev = gray_[cur_];   // the previous frame's gray
 
+    // Inter-frame angular displacement Δrot (deg) — drives the rotation-scaled threshold below.
+    // Yaw wraps to the shortest arc (Minecraft yaw is unbounded and can cross ±180). LIVE-VERIFIED
+    // sign convention (raw Ry(yaw)·Rx(pitch), no flip) — see MotionSense.hpp's SIGN-CONVENTION note.
+    float dyaw = yaw_deg - prev_yaw_;
+    dyaw -= 360.0f * std::floor((dyaw + 180.0f) / 360.0f);   // → (-180, 180]
+    const float dpitch = pitch_deg - prev_pitch_;
+    const float drot   = std::sqrt(dyaw * dyaw + dpitch * dpitch);
+    float rot_term = kRotThreshGain * drot;
+    if (rot_term > kRotThreshCap) rot_term = kRotThreshCap;
+    const int thresh_eff = kPixThresh + static_cast<int>(rot_term);   // Δrot=0 ⇒ base kPixThresh
+
     // Pass 2 — compensate the KNOWN rotation: warp g_prev into the current view via H.
     float H[9];
     build_homography(prev_yaw_, prev_pitch_, yaw_deg, pitch_deg, H);
@@ -180,7 +191,7 @@ int MotionSense::feed(const std::uint8_t* rgb, std::uint32_t w, std::uint32_t h,
         const int by = y / kBlock;
         for (int x = 1; x < kW - 1; ++x) {
             const int d = std::abs(sobel_mag(g_new, x, y) - sobel_mag(comp_, x, y));
-            if (d > kPixThresh) {
+            if (d > thresh_eff) {   // rotation-scaled: base kPixThresh + kRotThreshGain·Δrot (capped)
                 const int b = by * kGW + (x / kBlock);
                 ++blk_px_[b];
                 blk_sum_[b] += static_cast<std::uint32_t>(d);

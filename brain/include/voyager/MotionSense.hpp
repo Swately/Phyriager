@@ -40,13 +40,43 @@
 // reproject_prev() below IS this map, exposed so the gate test can synthesize an exact
 // rotation-warped frame pair with the SAME projection the compensator inverts.
 //
-// SIGN-CONVENTION CAVEAT (needs live validation): the gate test proves SELF-consistency —
-// the compensator exactly inverts a pair synthesized with this same R_wc, so it passes for
-// ANY internally-consistent sign choice. Whether Ry(yaw)·Rx(pitch) with the raw Minecraft
-// yaw/pitch (degrees) pans the image in the SAME direction the real camera does is only
-// confirmable against LIVE frames. If a live pan DOUBLES the residual instead of cancelling
-// it, the fix is a one-line sign flip (negate the yaw/pitch fed to build_homography). The
-// FOV (kFovVDeg) is likewise the assumed capture value, not a measured one.
+// SIGN-CONVENTION — YAW LIVE-VERIFIED (2026-07-08), PITCH STILL UNVALIDATED. The gate test
+// only proves SELF-consistency (the compensator exactly inverts a pair synthesized with this
+// same R_wc, so it passes for ANY internally-consistent sign). To break the ambiguity, a REAL
+// rotation-only frame pair was captured from the live grifo (raw SHM RGB — flip_v==0, so what
+// MotionSense consumes matches /frame.png — tick-aligned with the perception yaw/pitch) and the
+// four sign conventions were scored by residual moved-pixel count on a pure +45° yaw whip
+// (dyaw=45.000, dpitch=0.000, dpos=0.0000). Lower = better; the CORRECT convention aligns
+// prev→cur and minimises the residual:
+//     no compensation .............. 3582 moved px   (raw prev vs cur, scale reference)
+//     (a) as-is  Ry(+yaw)·Rx(+pitch)  1511 moved px   ← WINNER (halves the residual)
+//     (b) yaw negated ............... 2397 moved px   (warps the WRONG way — worse)
+//     (c) pitch negated ............. 1511 moved px   (== (a): dpitch=0 here, so no-op)
+//     (d) both negated .............. 2397 moved px   (== (b))
+// So the RAW-Minecraft convention Ry(yaw)·Rx(pitch) is correct for YAW — NO sign flip. PITCH
+// could NOT be live-verified: this agent holds pitch at 0 (level) and rotates in discrete 45°
+// yaw steps, so every captured pair had dpitch==0. The pitch sign is left as-is (unchanged, no
+// evidence against it; flipping it blind would be unjustified) and remains a live-open gap.
+// The FOV (kFovVDeg) is likewise the assumed capture value, not a measured one.
+//
+// ── THE ROTATION-RESIDUAL WALL (why the winner still needed a threshold fix) ──────────────
+// Even the CORRECT sign left 1511 residual moved px on that 45° whip — enough to flood all 16
+// reported regions (62 active blocks) at conf=1.0, the exact "full-field CENTRAL bursts" symptom
+// seen in telemetry. This residual is NOT object motion: a 45°-in-~170 ms whip warps sharp MC
+// texture so far that bilinear resampling cannot reproduce the current frame's edges (plus a
+// band of newly-revealed / disoccluded border), leaving a large, IRREDUCIBLE per-pixel Sobel
+// difference across the whole frame — central, because interior sharp texture dominates it.
+// Measured threshold sweep on that real pair (winner convention, active blocks = blocks with
+// ≥ kBlockMinPx moved px):  T=150→64,  T=250→21,  T=300→11,  T=350→1,  T=500→0.
+// FIX: the per-pixel threshold rises with the inter-frame angular displacement Δrot (deg) —
+//   thresh_eff = kPixThresh + min(kRotThreshGain·Δrot, kRotThreshCap)
+// so a fast whip (Δrot≈45° → thresh_eff≈510) rejects the resampling flood while a stationary /
+// slowly-panning view keeps the sensitive base threshold. This is the rotation analogue of the
+// translation-speed conf wall below (the "stop to look" reflex extended to "don't whip your view
+// and expect to spot a mob"): what SURVIVES the raised threshold under rotation is a genuinely
+// strong edge-difference, so its conf is left intact rather than double-penalised. Calibrated
+// from ONE real operating point (45° — this agent's atomic look-around step); the slope is a
+// linear fit through (0°,150) and (45°,~510), not a multi-angle measurement (honest gap).
 //
 // PIPELINE ORDER — a deliberate departure from the FG arrow order, DOCUMENTED:
 // FG (and the §S10 sketch) reads "grayscale → Sobel → compensate → diff". We compensate
@@ -101,11 +131,17 @@ public:
     static constexpr float kFovVDeg = 110.0f;
 
     // Tuning (all fixed; see MotionSense.cpp for the rationale on each).
-    static constexpr int   kPixThresh   = 150;   // per-pixel |Δedge| above this = "moved"
+    static constexpr int   kPixThresh   = 150;   // base per-pixel |Δedge| above this = "moved" (Δrot=0)
     static constexpr int   kBlockMinPx  = 10;    // moved-px in an 8×8 block (of 64) to call it active
     static constexpr int   kMinBlocks   = 1;     // smallest reported region (blocks)
     static constexpr float kTrackRadius = 64.0f; // px: match a region to a prev-frame region for dir
     static constexpr float kSpeedRef    = 2.5f;  // m/s: conf = 1/(1+(speed/kSpeedRef)^2)
+    // Rotation-scaled threshold (LIVE-CALIBRATED — see "THE ROTATION-RESIDUAL WALL" above):
+    // thresh_eff = kPixThresh + min(kRotThreshGain·Δrot_deg, kRotThreshCap). A fast camera whip
+    // leaves an irreducible resampling+disocclusion residual on sharp texture; without this it
+    // floods the frame with false CENTRAL regions (measured: 45° whip → 62 blocks, all 16 regions).
+    static constexpr float kRotThreshGain = 8.0f;   // + per-pixel threshold per degree of Δrot
+    static constexpr float kRotThreshCap  = 480.0f; // cap on the rotation term (≈ a 60° whip)
 
     struct Region {
         float cx, cy;   // centroid in FRAME pixels

@@ -112,6 +112,69 @@ Frame rotate_view(const Frame& A, float yaw0, float pitch0, float dyaw, float dp
     return B;
 }
 
+// Reproject A by (dyaw,dpitch) using NEAREST-neighbour sampling (the compensator uses BILINEAR).
+// The residual between a nearest-rotated cur and the compensator's bilinear-rotated prev is the
+// pure RESAMPLING difference — the dominant source of the live large-rotation flood — and it
+// scales with the rotation magnitude, unlike a self-consistent bilinear reproject (which cancels).
+Frame rotate_view_nearest(const Frame& A, float yaw0, float pitch0, float dyaw, float dpitch) {
+    Frame B = make_frame();
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            float up, vp;
+            MotionSense::reproject_prev(static_cast<float>(x), static_cast<float>(y),
+                                        yaw0, pitch0, yaw0 + dyaw, pitch0 + dpitch, &up, &vp);
+            int ix = static_cast<int>(up + 0.5f), iy = static_cast<int>(vp + 0.5f);
+            if (ix < 0) ix = 0; else if (ix > W - 1) ix = W - 1;
+            if (iy < 0) iy = 0; else if (iy > H - 1) iy = H - 1;
+            put_gray(B, x, y, get_r(A, ix, iy));
+        }
+    return B;
+}
+
+// ── helpers for gate (f): replicate MotionSense's compensate→Sobel-diff→block-activate at an
+// ARBITRARY per-pixel threshold, so the test can compare the BASE threshold (kPixThresh) against
+// the rotation-SCALED one on the SAME residual. Sobel ordering matches MotionSense::sobel_mag
+// EXACTLY; frames are gray (R=G=B) so the R channel is the gray value. ──────────────────────
+inline int sobel_frame(const Frame& f, int x, int y) {
+    auto g = [&](int xx, int yy) { return static_cast<int>(get_r(f, xx, yy)); };
+    const int gx = (g(x+1,y-1) + 2*g(x+1,y) + g(x+1,y+1)) - (g(x-1,y-1) + 2*g(x-1,y) + g(x-1,y+1));
+    const int gy = (g(x-1,y+1) + 2*g(x,y+1) + g(x+1,y+1)) - (g(x-1,y-1) + 2*g(x,y-1) + g(x+1,y-1));
+    return std::abs(gx) + std::abs(gy);
+}
+inline int sobel_gray(const std::vector<std::uint8_t>& g, int x, int y) {
+    auto G = [&](int xx, int yy) { return static_cast<int>(g[static_cast<std::size_t>(yy)*W + xx]); };
+    const int gx = (G(x+1,y-1) + 2*G(x+1,y) + G(x+1,y+1)) - (G(x-1,y-1) + 2*G(x-1,y) + G(x-1,y+1));
+    const int gy = (G(x-1,y+1) + 2*G(x,y+1) + G(x+1,y+1)) - (G(x-1,y-1) + 2*G(x,y-1) + G(x+1,y-1));
+    return std::abs(gx) + std::abs(gy);
+}
+// Active blocks (>= kBlockMinPx moved px) when the compensator warps `prev` by the real
+// build_homography(yaw0,pitch0 -> yaw0+dyaw,pitch0) and diffs vs `cur` at threshold `thresh`.
+int active_blocks_at(const Frame& prev, const Frame& cur,
+                     float yaw0, float pitch0, float dyaw, float dpitch, int thresh) {
+    float Hm[9];
+    MotionSense::build_homography(yaw0, pitch0, yaw0 + dyaw, pitch0 + dpitch, Hm);
+    std::vector<std::uint8_t> comp(static_cast<std::size_t>(W) * H, 0u);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            float up, vp;
+            if (MotionSense::apply_homography(Hm, static_cast<float>(x), static_cast<float>(y), &up, &vp))
+                comp[static_cast<std::size_t>(y)*W + x] =
+                    static_cast<std::uint8_t>(sampleR(prev, up, vp) + 0.5f);
+            else
+                comp[static_cast<std::size_t>(y)*W + x] = get_r(cur, x, y);
+        }
+    const int GW = MotionSense::kGW, B = MotionSense::kBlock;
+    std::vector<int> blk(static_cast<std::size_t>(MotionSense::kNBlocks), 0);
+    for (int y = 1; y < H - 1; ++y)
+        for (int x = 1; x < W - 1; ++x)
+            if (std::abs(sobel_frame(cur, x, y) - sobel_gray(comp, x, y)) > thresh)
+                ++blk[(y / B) * GW + (x / B)];
+    int ab = 0;
+    for (int q = 0; q < MotionSense::kNBlocks; ++q)
+        if (blk[q] >= MotionSense::kBlockMinPx) ++ab;
+    return ab;
+}
+
 } // namespace
 
 int main() {
@@ -119,6 +182,14 @@ int main() {
     auto ms = std::make_unique<MotionSense>();
 
     // ── (a) pure-rotation pair ⇒ ZERO regions (the compensation gate) ─────────────────────
+    // SELF-consistency proof: B is A reprojected by the SAME map the compensator inverts, so the
+    // known rotation cancels EXACTLY (for ANY internally-consistent sign). LIVE-VERIFIED convention
+    // (real +45° yaw whip from the grifo, 2026-07-08): the raw Ry(yaw)·Rx(pitch) — NO sign flip —
+    // is correct. Four-way residual moved-pixel counts on that pure-rotation pair (lower = better):
+    //   no-comp 3582 | (a) as-is 1511 ←winner | (b) yaw-neg 2397 | (c) pitch-neg 1511 | (d) both 2397.
+    // (c)==(a) and (d)==(b) because dpitch==0 there — the PITCH sign stayed live-unverified (this
+    // agent holds pitch level). See MotionSense.hpp's SIGN-CONVENTION note. The small dyaw/dpitch
+    // here keeps thresh_eff ≈ kPixThresh (rotation-scaled threshold barely engages on smooth content).
     {
         const float yaw0 = 10.0f, pitch0 = -5.0f, dyaw = 4.0f, dpitch = 2.0f;
         Frame A = make_smooth();
@@ -209,6 +280,38 @@ int main() {
         check(conf_stat > 0.9f, "stationary confidence is high (~1)");
         check(conf_mov >= 0.0f && conf_mov < 0.5f, "moving confidence is low (<0.5)");
         check(conf_mov < conf_stat, "confidence drops with translation speed");
+    }
+
+    // ── (f) rotation-scaled threshold suppresses the large-rotation resampling flood ────────
+    // LIVE FINDING (2026-07-08): on a real +45° yaw whip, even the CORRECT sign left 1511 residual
+    // moved px and feed() flooded all 16 regions (62 active blocks) at conf=1.0 — the reported bug.
+    // The residual is bilinear-resampling + disocclusion of sharp texture under a big whip, NOT
+    // object motion. Fix: thresh_eff = kPixThresh + min(kRotThreshGain·Δrot, kRotThreshCap).
+    // This gate reproduces the mechanism deterministically: feed the SAME noisy frame twice while
+    // claiming a DROT° yaw between them, so the compensator warps prev by DROT° and the residual vs
+    // the unwarped cur is large (a worst-case stand-in for the live resampling residual). At the BASE
+    // threshold it floods; the rotation-scaled threshold rejects most of it, and feed() (which now
+    // uses thresh_eff) does not max out the region cap. Cross-checked against the live measurement
+    // above (real pair: 16 regions → 0 after the fix; harness in logs/ms_harness.cpp).
+    {
+        auto f = std::make_unique<MotionSense>();
+        const float DROT = 45.0f, yaw0 = 0.0f, pitch0 = 0.0f;
+        Frame A = make_blob(0, 0, 0);                                  // high-frequency texture
+        Frame C = rotate_view_nearest(A, yaw0, pitch0, DROT, 0.0f);    // cur = NEAREST-rotated (resampling gap)
+        f->feed(A.data(), W, H, 1u, yaw0,        pitch0, 0, 64, 0, 100);
+        const int nf = f->feed(C.data(), W, H, 2u, yaw0 + DROT, pitch0, 0, 64, 0, 101);
+
+        // Same residual (compensator bilinear-warps prev, diffs vs the nearest-rotated cur),
+        // scored at the BASE vs the rotation-SCALED threshold.
+        const int base_blocks   = active_blocks_at(A, C, yaw0, pitch0, DROT, 0.0f, MotionSense::kPixThresh);
+        const int thresh_eff    = MotionSense::kPixThresh
+                                + static_cast<int>(MotionSense::kRotThreshGain * DROT);   // = 150 + 8·45 = 510
+        const int scaled_blocks = active_blocks_at(A, C, yaw0, pitch0, DROT, 0.0f, thresh_eff);
+        std::printf("  (f) DROT=%.0f°: base(T=%d) active_blocks=%d  scaled(T=%d) active_blocks=%d  feed regions=%d\n",
+                    DROT, MotionSense::kPixThresh, base_blocks, thresh_eff, scaled_blocks, nf);
+        check(base_blocks > 20, "large-rotation resampling residual floods at the BASE threshold");
+        check(scaled_blocks * 2 < base_blocks, "rotation-scaled threshold roughly halves-or-better the flood");
+        check(nf < MotionSense::kMaxRegions, "feed() (rotation-scaled) does not max out the region cap on a 45deg whip");
     }
 
     std::printf("== %s (%d failure%s) ==\n", g_fail ? "FAILED" : "OK", g_fail, g_fail == 1 ? "" : "s");
