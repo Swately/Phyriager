@@ -1,6 +1,9 @@
 # ADVANCEMENT_GRAPH_MASTER_PLAN — the complete goal DAG + producer set + cost selection
 
-**Status:** `designed` (nothing built). **Plan tier:** **Tier 1** (substantial,
+**Status:** **`shipping` (C++ side, 2026-07-08)** — P0–P8 built, supervisor-audited
+first-hand, committed (`4f36d6d`…`dac32a7`); the LIVE-GAME smokes remain open (see
+the game-gated list in each phase's agent report + the session close-out). Was
+`designed` same-day. **Plan tier:** **Tier 1** (substantial,
 multi-component; NO §1.1 qualifying risk: no GPU/new-concurrency/security paths, the
 extractor and all read-backs are read-only, `plan()` stays single-thread on the brain
 tick; the D-2 hot-path constraint is handled as a standard design constraint, §5).
