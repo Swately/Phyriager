@@ -150,6 +150,12 @@ add_library(phyriad_voyager_agent_lib STATIC
     src/InventoryUtility.cpp
     # P4 (ADVANCEMENT_GRAPH S5) — append-only JSONL telemetry event log (plan/prim/stuck/llm/pos)
     src/EventLog.cpp
+    # P6 (S7) — persistent waypoint-edge route graph + measured traversal costs
+    src/RouteGraph.cpp
+    # P7 (S8) — context-keyed lessons store, evidence-linked
+    src/Lessons.cpp
+    # S2 — save read-back: advancements bitset + composite death truth
+    src/ProgressReader.cpp
 )
 
 target_include_directories(phyriad_voyager_agent_lib PUBLIC
@@ -287,7 +293,10 @@ if(BUILD_TESTING OR PHYRIAD_BUILD_TESTS)
             voyager_obtain_test
             voyager_build_test
             voyager_visionlight_test
-            voyager_invutil_test)
+            voyager_invutil_test
+            voyager_routegraph_test
+            voyager_lessons_test
+            voyager_progress_test)
         set(_src ${CMAKE_CURRENT_SOURCE_DIR}/tests/${_test_name}.cpp)
         if(EXISTS ${_src})
             add_executable(${_test_name} tests/${_test_name}.cpp)
