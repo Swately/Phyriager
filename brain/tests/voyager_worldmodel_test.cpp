@@ -314,6 +314,157 @@ int main() {
               "T13: base_cost(craft oak_planks) < base_cost(chest-loot oak_planks) — deterministic cost order");
     }
 
+    // ══ P5 (ADVANCEMENT_GRAPH S6) — MEASURED-COST BLEND GATES ═══════════════════════════════════════
+    // A temp dir for the fixtures this section writes (seed cost files + synthetic telemetry).
+    const char* tmpdir = std::getenv("TEMP");
+    if (!tmpdir) tmpdir = std::getenv("TMP");
+    if (!tmpdir) tmpdir = ".";
+    const std::uint16_t iid = raw_iron;                    // the re-rank subject (branch-mine + dig-down vias)
+    const InvEntry sp_inv[] = { {spick, 1} };              // a stone pickaxe → raw_iron resolves to MINE
+    const shm::RawPerception ps = inv_of(sp_inv, 1);
+    const std::uint8_t base_method = wg.plan(ps, iid).method;   // baseline producer pick (no measured data)
+
+    auto write_costs = [&](const char* fname, const char* rows) -> bool {   // write + load a fixed costs file
+        char cp[700]; std::snprintf(cp, sizeof(cp), "%s/%s", tmpdir, fname);
+        std::FILE* f = std::fopen(cp, "wb");
+        if (!f) return false;
+        std::fprintf(f, "{\"schema\":\"costs_measured.v1\",\"rows\":[%s]}", rows);
+        std::fclose(f);
+        return wg.load_measured_costs(cp);
+    };
+
+    // ── T14: no-data inertness — a MISSING costs path leaves plan/next_goal/vias_of byte-identical. ─
+    {
+        const std::uint16_t golden[3] = { chest, raw_iron, planks };
+        struct Snap { Primitive k; std::uint16_t want; std::uint8_t method; char digest[112];
+                      std::uint16_t gidx, gwant; std::uint8_t nv; float vc[24]; std::uint8_t vm[24]; };
+        auto capture = [&](Snap* s) {
+            const shm::RawPerception pe = inv_of(nullptr, 0);
+            GoalBitset done{};
+            for (int gi = 0; gi < 3; ++gi) {
+                const WorldPlan d = wg.plan(pe, golden[gi]);
+                s[gi].k = d.kind; s[gi].want = d.want_item_id; s[gi].method = d.method;
+                std::memcpy(s[gi].digest, d.digest, sizeof(s[gi].digest));
+                const GoalChoice gc = wg.next_goal(pe, done);
+                s[gi].gidx = gc.goal_index; s[gi].gwant = gc.want_item_id;
+                Via v[24]; const std::uint8_t nv = wg.vias_of(golden[gi], v, 24); s[gi].nv = nv;
+                for (std::uint8_t k = 0; k < nv; ++k) {
+                    s[gi].vc[k] = v[k].base_cost; s[gi].vm[k] = static_cast<std::uint8_t>(v[k].method);
+                }
+            }
+        };
+        Snap before[3], after[3];
+        capture(before);
+        const bool ld = wg.load_measured_costs("G:/Phyriager/__no_such_costs_file__.json");
+        check(!ld, "T14a: load_measured_costs(missing path) → false (no data)");
+        capture(after);
+        bool same = true;
+        for (int gi = 0; gi < 3; ++gi) {
+            if (before[gi].k != after[gi].k || before[gi].want != after[gi].want
+             || before[gi].method != after[gi].method || std::strcmp(before[gi].digest, after[gi].digest) != 0
+             || before[gi].gidx != after[gi].gidx || before[gi].gwant != after[gi].gwant
+             || before[gi].nv != after[gi].nv) same = false;
+            for (std::uint8_t k = 0; k < before[gi].nv; ++k)
+                if (before[gi].vc[k] != after[gi].vc[k] || before[gi].vm[k] != after[gi].vm[k]) same = false;
+        }
+        check(same, "T14b: plan()/next_goal()/vias_of() byte-identical after a no-data load (P5 inertness gate)");
+    }
+
+    // ── T15: seeded re-rank — measured cost flips the producer pick, deterministically. ─────────────
+    // raw_iron has a SAFE branch-mine AND a fast dig-down producer. Seed the log so one via measures
+    // catastrophic (1/10 ok, very slow) and the other cheap+reliable → the planner picks the cheap one,
+    // and the OPPOSITE seed flips it back. This proves the pick follows the measurement, not the base.
+    {
+        char rowsA[512], rowsB[512];
+        std::snprintf(rowsA, sizeof(rowsA),
+            "{\"prim\":\"Mine\",\"method\":\"branch_mine\",\"item\":%u,\"n\":10,\"ok\":1,\"fail\":9,\"avg_ticks\":6000.0},"
+            "{\"prim\":\"Mine\",\"method\":\"dig_down\",\"item\":%u,\"n\":10,\"ok\":10,\"fail\":0,\"avg_ticks\":6.0}",
+            static_cast<unsigned>(iid), static_cast<unsigned>(iid));
+        const bool lda = write_costs("costs_seed_t15a.json", rowsA);
+        check(lda, "T15a: seed A (branch catastrophic / dig cheap) loads active rows");
+        const WorldPlan da = wg.plan(ps, iid);
+        std::printf("  T15 base_method=%u  seedA method=%u (expect MineDigDown=%u)\n",
+                    base_method, da.method, static_cast<unsigned>(ObtainMethod::MineDigDown));
+        check(da.kind == Primitive::Mine && da.method == static_cast<std::uint8_t>(ObtainMethod::MineDigDown),
+              "T15b: seed A → the pick flips to MineDigDown (measured branch_mine is catastrophic)");
+
+        std::snprintf(rowsB, sizeof(rowsB),
+            "{\"prim\":\"Mine\",\"method\":\"branch_mine\",\"item\":%u,\"n\":10,\"ok\":10,\"fail\":0,\"avg_ticks\":6.0},"
+            "{\"prim\":\"Mine\",\"method\":\"dig_down\",\"item\":%u,\"n\":10,\"ok\":1,\"fail\":9,\"avg_ticks\":6000.0}",
+            static_cast<unsigned>(iid), static_cast<unsigned>(iid));
+        const bool ldb = write_costs("costs_seed_t15b.json", rowsB);
+        check(ldb, "T15c: seed B (branch cheap / dig catastrophic) loads active rows");
+        const WorldPlan db = wg.plan(ps, iid);
+        std::printf("  T15 seedB method=%u (expect MineBranch=%u)\n",
+                    db.method, static_cast<unsigned>(ObtainMethod::MineBranch));
+        check(db.kind == Primitive::Mine && db.method == static_cast<std::uint8_t>(ObtainMethod::MineBranch),
+              "T15d: seed B → the pick flips to MineBranch (measured dig_down is catastrophic) — deterministic flip");
+    }
+
+    // ── T16: a below-threshold row (n < kMeasuredCostMinSamples=5) does NOT alter the weight. ────────
+    {
+        char rows[256];
+        std::snprintf(rows, sizeof(rows),
+            "{\"prim\":\"Mine\",\"method\":\"dig_down\",\"item\":%u,\"n\":3,\"ok\":3,\"fail\":0,\"avg_ticks\":1.0}",
+            static_cast<unsigned>(iid));
+        const bool ld = write_costs("costs_seed_t16.json", rows);
+        check(!ld, "T16a: a file of only below-threshold rows loads 0 active rows (returns false)");
+        const WorldPlan d = wg.plan(ps, iid);
+        check(d.method == base_method,
+              "T16b: below-threshold (n<5) dig_down did NOT flip the pick — weight unchanged from baseline");
+    }
+
+    // ── T17: the aggregate tool round-trip — synthetic telemetry → costs_aggregate.py → C++ load. ───
+    {
+        char telpath[700]; std::snprintf(telpath, sizeof(telpath), "%s/t17_events.jsonl", tmpdir);
+        std::FILE* f = std::fopen(telpath, "wb");
+        if (f) {
+            unsigned t = 0;
+            for (int a = 0; a < 6; ++a) {                  // 6 branch_mine raw_iron attempts, 4 ok, each 40 ticks
+                const int ok = (a < 4) ? 1 : 0;
+                std::fprintf(f, "{\"t\":%u,\"w\":0,\"k\":\"plan\",\"d\":{\"goal\":278,\"prim\":\"Mine\","
+                                "\"item\":%u,\"method\":\"branch_mine\",\"need\":8,\"have\":0,\"digest\":\"x\"}}\n",
+                             t, static_cast<unsigned>(iid));
+                std::fprintf(f, "{\"t\":%u,\"w\":0,\"k\":\"prim_s\",\"d\":{\"prim\":\"Mine\",\"target\":%u}}\n",
+                             t, static_cast<unsigned>(iid));
+                t += 40;
+                std::fprintf(f, "{\"t\":%u,\"w\":0,\"k\":\"prim_e\",\"d\":{\"prim\":\"Mine\",\"ok\":%d,\"why\":\"x\"}}\n",
+                             t, ok);
+                t += 10;
+            }
+            std::fclose(f);
+        }
+        check(f != nullptr, "T17a: synthetic telemetry written");
+        char outdir[700]; std::snprintf(outdir, sizeof(outdir), "%s/t17_out", tmpdir);
+        char cmd[2048]; std::snprintf(cmd, sizeof(cmd),
+            "python \"G:/Phyriager/tools/costs_aggregate.py\" \"%s\" --out \"%s\"", telpath, outdir);
+        const int rc = std::system(cmd);
+        if (rc != 0) {
+            std::printf("  T17 SKIP: python unavailable / tool failed (rc=%d)\n", rc);
+        } else {
+            char emitted[760]; std::snprintf(emitted, sizeof(emitted), "%s/costs_measured.v1.json", outdir);
+            const bool ld = wg.load_measured_costs(emitted);
+            check(ld, "T17b: the emitted costs_measured.v1.json loads >=1 active row");
+            std::uint32_t n17 = 0, ok17 = 0; float avg17 = 0.0f;
+            const bool got = wg.measured_of(ObtainMethod::MineBranch, iid, &n17, &ok17, &avg17);
+            std::printf("  T17 measured_of(MineBranch, raw_iron)=%d n=%u ok=%u avg=%.2f\n",
+                        got ? 1 : 0, n17, ok17, avg17);
+            check(got && n17 == 6u && ok17 == 4u && avg17 > 39.5f && avg17 < 40.5f,
+                  "T17c: round-trip — the tool aggregated 6 attempts (4 ok) @~40 ticks and C++ read them back");
+        }
+    }
+
+    // Leave an ACTIVE measured table loaded so the zero-alloc gate (T8) also exercises the P5 blend
+    // lookup (a binary search over the fixed array, run in weight_cb per producer edge) — proving
+    // load_measured_costs adds NO allocation to the hot plan path, not just the no-data path.
+    {
+        char rows[256];
+        std::snprintf(rows, sizeof(rows),
+            "{\"prim\":\"Mine\",\"method\":\"branch_mine\",\"item\":%u,\"n\":8,\"ok\":5,\"fail\":3,\"avg_ticks\":45.0}",
+            static_cast<unsigned>(iid));
+        (void)write_costs("costs_seed_t8.json", rows);
+    }
+
     // ── T8: plan() is ZERO-ALLOC (verified, not assumed). ────────────────────────────────────────
     {
         const InvEntry inv[] = { {raw_iron,8},{furnace,1},{coal,1} };

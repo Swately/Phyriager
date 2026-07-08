@@ -57,6 +57,9 @@ constexpr std::uint16_t kMaxGoalSpec  = 512u;      // Σ criteria over the 125 v
 constexpr std::uint16_t kMaxTags      = 512u;      // 40 recipe-referenced (455 exist) + headroom
 constexpr std::uint32_t kMaxTagMemPool= 8192u;     // Σ referenced-tag members = 350 + headroom
 constexpr std::uint8_t  kMaxTagMem    = 64u;       // largest referenced tag (#logs = 44) + headroom
+// P5: the measured-cost table cap. A row per active (method × item) + the coarse (method × 0) fallbacks;
+// a real run touches a few dozen — 2048 is generous, and load_measured_costs fails LOUD past it (D-4).
+constexpr std::uint16_t kMaxMeasured  = 2048u;
 
 enum class PKind : std::uint8_t { Item, Block, Mob, Advancement, AndStep };
 struct PNode { std::uint8_t kind; std::uint16_t id; };                 // id<kGroupBase item, ≥ group, ≥kTagBase tag
@@ -64,8 +67,11 @@ struct PNode { std::uint8_t kind; std::uint16_t id; };                 // id<kGr
 // risk-aware WeightFn can price it; other edges (step→ingredient, group/tag→member) leave method=None.
 // P3 additions: `prov` (Provenance jar/legacy, D-13) + `base_cost` (the deterministic table-derived
 // cost, see BASE-COST FORMULA below; >0 for jar producers, 0 for legacy — which keep the method model).
+// P5 addition: `result_item` — the item id a PRODUCER edge yields (0 on structural step/group/tag
+// edges), the key the measured-cost blend joins on (see MEASURED-COST BLEND). It reuses the struct's
+// existing padding, so sizeof(PEdge) is UNCHANGED (16 B) — no growth of the kMaxE edge arena (D-2).
 struct PEdge { std::uint8_t kind; std::uint16_t count; std::uint16_t prereq_id; std::uint8_t prereq_kind;
-               std::uint8_t method; std::uint8_t prov; float base_cost; };
+               std::uint8_t method; std::uint8_t prov; std::uint16_t result_item; float base_cost; };
 using PGraph = phyriad::search::Graph<PNode, PEdge, kMaxN, kMaxE>;
 
 // Phase C risk model (PHYRIAGER_OBTAIN_MASTER_PLAN §4 / IMPLEMENTATION_STRATEGIES §3.2): base cost +
@@ -104,6 +110,28 @@ inline float loot_class_base(ObtainMethod m) noexcept {
                  case ObtainMethod::LootChest:    return 24.0f; case ObtainMethod::LootGameplay: return 16.0f;
                  default:                          return 8.0f; }
 }
+// ── MEASURED-COST BLEND (P5 / ADVANCEMENT_GRAPH S6) — refine the base cost with VERIFIED telemetry ──
+// tools/costs_aggregate.py distils the P4 event log into per-(method × item) rows: attempts n,
+// successes ok, and the mean primitive duration avg_ticks. load_measured_costs() keeps only rows with
+// n ≥ kMeasuredCostMinSamples (below that, too few samples to trust → the row is DROPPED, so the weight
+// is unchanged, D-11), and precomputes a `measured_scaled` in the SAME unit the base formula uses:
+//     ok_rate         = ok / n                                (clamped ≥ kMinOkRate so a total-failure
+//     avg_ticks_norm  = avg_ticks / kTicksPerCostUnit          via is a FINITE, not infinite, cost)
+//     measured_scaled = avg_ticks_norm / max(ok_rate, kMinOkRate)
+// i.e. a via that takes longer OR fails more becomes MORE expensive — a fail-heavy branch is penalised
+// by the 1/ok_rate factor (Gather-logs measured 1/10 ok ⇒ ×10). The WeightFn then blends, per producer
+// edge whose (method,result_item) matches an active row:
+//     w = (1 − kMeasuredAlpha) · w_base  +  kMeasuredAlpha · measured_scaled
+// kMeasuredAlpha lets the measurement DOMINATE while the deterministic base keeps a floor (a single
+// unlucky run cannot zero a cost). kTicksPerCostUnit is a rough anchor (~a 5 s / ~100-tick primitive ≈
+// one base cost unit): it sets the ABSOLUTE scale but NOT the within-item ranking, which the fail-rate
+// term drives. HONEST WALL: these four constants are reasoned, NOT yet calibrated against a real
+// long-run (none exists — only the P4 smoke); the no-data weight path is byte-identical (the P5 gate).
+constexpr std::uint32_t kMeasuredCostMinSamples = 5u;      // rows below this are untrusted → dropped
+constexpr float         kMeasuredAlpha          = 0.7f;    // measured share of the blend (base keeps 0.3)
+constexpr float         kTicksPerCostUnit       = 100.0f;  // ticks of primitive work ≈ one base cost unit
+constexpr float         kMinOkRate              = 0.1f;    // ok-rate floor: a total-failure via is ≤ 10×
+
 // Inherent method risk (0 = safe). Legacy Mine/Hunt keep their Phase-C values; the jar loot classes get
 // modest values so their (already-large) base dominates. Perceived-safety scales this in weight_cb.
 inline float method_risk(ObtainMethod m) noexcept {
@@ -213,6 +241,28 @@ long read_num_after(const char* key, const char* from, const char* end) noexcept
     while (p < end && (*p == ' ' || *p == '\t')) ++p;
     return std::atoi(p);
 }
+// P5: read the FLOATING value after `key` within [from,end); 0.0 if absent (for avg_ticks — atoi would
+// truncate the fractional mean). std::strtod stops at the first non-numeric char (comma/brace/space).
+double read_dbl_after(const char* key, const char* from, const char* end) noexcept {
+    const char* k = std::strstr(from, key);
+    if (!k || k >= end) return 0.0;
+    const char* p = k + std::strlen(key);
+    while (p < end && (*p == ' ' || *p == '\t')) ++p;
+    return std::strtod(p, nullptr);
+}
+// P5: telemetry method wire-name (EventLog `method`, brain kMethName) → ObtainMethod. The Loot* classes
+// never appear in the log (no executor yet; the brain guards method<7 → "none"), so they are absent by
+// design; an unknown / empty name → None (its rows can match no producer edge → never alter a weight).
+ObtainMethod method_of_name(const char* s) noexcept {
+    if (!s || !s[0])                        return ObtainMethod::None;
+    if (std::strcmp(s, "craft") == 0)       return ObtainMethod::Craft;
+    if (std::strcmp(s, "smelt") == 0)       return ObtainMethod::Smelt;
+    if (std::strcmp(s, "gather") == 0)      return ObtainMethod::Gather;
+    if (std::strcmp(s, "branch_mine") == 0) return ObtainMethod::MineBranch;
+    if (std::strcmp(s, "dig_down") == 0)    return ObtainMethod::MineDigDown;
+    if (std::strcmp(s, "hunt") == 0)        return ObtainMethod::Hunt;
+    return ObtainMethod::None;
+}
 // Read the first "minecraft:<id>" (or "#minecraft:<id>") registry token in [from,end); strips both
 // prefixes into `out`, sets *was_tag when it was a #tag. Returns length (0 if none). The id charset is
 // [a-z0-9_] — the token stops at the closing quote / any other char.
@@ -302,6 +352,16 @@ struct WorldGraph::Impl {
     std::uint16_t n_goals = 0u;
     GoalSpec      goal_spec_pool[kMaxGoalSpec];
     std::uint16_t n_goal_spec = 0u;
+
+    // ── P5: the loaded measured-cost table (ACTIVE rows only: n ≥ kMeasuredCostMinSamples), key-sorted ──
+    // for a zero-alloc binary-search lookup on the weight path. `scaled` is precomputed at load (cold);
+    // n/ok/avg_ticks are retained for introspection (measured_of). n_measured==0 ⇒ the no-data path.
+    struct MRow { std::uint32_t key;        // (method << 16) | item — the lookup/sort key
+                  float         scaled;      // measured_scaled (avg_ticks + fail-rate), precomputed
+                  std::uint32_t n, ok;       // raw attempts / successes (introspection)
+                  float         avg_ticks; };
+    MRow          measured[kMaxMeasured];
+    std::uint16_t n_measured = 0u;
 
     NodeId        loot_leaf = kInvalidNode;         // P3: shared satisfiable AND-leaf for all loot producers
     bool          cap_overflow = false;             // set if any add_node/add_edge hit a D-4 cap (loud fail)
@@ -426,30 +486,61 @@ struct WorldGraph::Impl {
         return clamp01(0.45f * armor + 0.30f * wb + 0.25f * hp);
     }
 
+    // ── P5: measured-cost lookup (zero-alloc; the weight path) ─────────────────────────────────────
+    // Binary search the key-sorted `measured` array; 0xFFFF if the key is absent.
+    std::uint16_t find_measured_row(std::uint32_t key) const noexcept {
+        std::uint16_t lo = 0u, hi = n_measured;
+        while (lo < hi) {
+            const std::uint16_t mid = static_cast<std::uint16_t>((lo + hi) >> 1);
+            if (measured[mid].key < key) lo = static_cast<std::uint16_t>(mid + 1u); else hi = mid;
+        }
+        return (lo < n_measured && measured[lo].key == key) ? lo : 0xFFFFu;
+    }
+    // The precomputed measured_scaled for a producer edge's (method, item): the FINE (method,item) row
+    // if present, else the COARSE (method,0) fallback. −1 when no active row applies (⇒ no blend).
+    float measured_scaled_of(ObtainMethod m, std::uint16_t item) const noexcept {
+        if (n_measured == 0u || m == ObtainMethod::None) return -1.0f;
+        const std::uint32_t mk = static_cast<std::uint32_t>(method_u8(m)) << 16;
+        std::uint16_t idx = find_measured_row(mk | item);
+        if (idx == 0xFFFFu && item != 0u) idx = find_measured_row(mk);   // coarse (method,0) fallback
+        return (idx == 0xFFFFu) ? -1.0f : measured[idx].scaled;
+    }
+
     // The risk-aware producer-edge weight (captureless; ctx = the Impl). plan_backward_cost minimises it.
     // P3: a JAR producer edge carries its deterministic table-derived base_cost (>0) → that + the method
     // risk term. A LEGACY edge (base_cost==0) keeps the ORIGINAL Phase-C method pricing byte-for-byte, so
     // every pre-existing risk-pick (MineBranch vs MineDigDown, etc.) resolves exactly as before.
+    // P5: when an ACTIVE measured row matches this producer's (method, result_item), blend it in — see
+    // the MEASURED-COST BLEND block. The no-data path (n_measured==0) returns w_base UNCHANGED (bit-exact).
     static float weight_cb(phyriad::search::EdgeId e, void* ctx) noexcept {
         const Impl* im = static_cast<const Impl*>(ctx);
         const PEdge& pe = im->g.edge_payload(e);
         const ObtainMethod m = static_cast<ObtainMethod>(pe.method);
         const float safety = im->cur_perception ? im->self_safety(*im->cur_perception) : 0.5f;
+        float w_base;
         if (pe.base_cost > 0.0f)   // jar producer (P3): stored deterministic base + perceived-risk term
-            return pe.base_cost + kRiskWeight * method_risk(m) * (1.0f - safety);
-        float base, risk;
-        switch (m) {
-            case ObtainMethod::Craft: case ObtainMethod::Smelt:
-            case ObtainMethod::Gather:      base = 1.0f; risk = 0.0f;  break;
-            case ObtainMethod::MineBranch:  base = 4.0f; risk = 0.15f; break;  // slow, controlled tunnel
-            case ObtainMethod::MineDigDown: base = 2.0f; risk = 0.85f; break;  // fast but lava/fall death
-            case ObtainMethod::Hunt:        base = 3.0f; risk = 0.30f; break;
-            default:                        base = 0.0f; risk = 0.0f;  break;  // OR-choice (group/tag member
-                                                                              // selection): picking a species is
-                                                                              // FREE work — the member's own
-                                                                              // producer carries the real cost.
+            w_base = pe.base_cost + kRiskWeight * method_risk(m) * (1.0f - safety);
+        else {
+            float base, risk;
+            switch (m) {
+                case ObtainMethod::Craft: case ObtainMethod::Smelt:
+                case ObtainMethod::Gather:      base = 1.0f; risk = 0.0f;  break;
+                case ObtainMethod::MineBranch:  base = 4.0f; risk = 0.15f; break;  // slow, controlled tunnel
+                case ObtainMethod::MineDigDown: base = 2.0f; risk = 0.85f; break;  // fast but lava/fall death
+                case ObtainMethod::Hunt:        base = 3.0f; risk = 0.30f; break;
+                default:                        base = 0.0f; risk = 0.0f;  break;  // OR-choice (group/tag member
+                                                                                  // selection): picking a species is
+                                                                                  // FREE work — the member's own
+                                                                                  // producer carries the real cost.
+            }
+            w_base = base + kRiskWeight * risk * (1.0f - safety);
         }
-        return base + kRiskWeight * risk * (1.0f - safety);
+        // MEASURED-COST BLEND (P5): only PRODUCER edges (method != None) with an active matching row.
+        if (im->n_measured != 0u && m != ObtainMethod::None) {
+            const float ms = im->measured_scaled_of(m, pe.result_item);
+            if (ms >= 0.0f) return (1.0f - kMeasuredAlpha) * w_base + kMeasuredAlpha * ms;
+        }
+        return w_base;
     }
 
     // After plan_backward_cost, the ObtainMethod of the producer the cost-plan chose for `item_id`
@@ -898,6 +989,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
         const NodeId res = im.get_item_node(r.result_id);
         if (res != kInvalidNode) {                                // Phase C: tag the producer's method
             PEdge pe{}; pe.method = method_u8(is_smelt ? ObtainMethod::Smelt : ObtainMethod::Craft);
+            pe.result_item = r.result_id;                         // P5: the measured-cost join key
             im.g.add_edge(res, step, pe);
         }
         for (std::uint8_t s = 0u; s < r.n_slots; ++s) {
@@ -941,6 +1033,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
         {
             PEdge pe{};
             pe.method = method_u8(M.gated ? ObtainMethod::MineBranch : ObtainMethod::Gather);
+            pe.result_item = id;                                  // P5: the measured-cost join key
             im.g.add_edge(res, step, pe);
         }
         if (M.gated && tg != kInvalidNode) im.g.add_edge(step, tg, PEdge{});
@@ -949,7 +1042,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
         if (gated_ore) {
             const NodeId step2 = im.add_step();
             if (step2 == kInvalidNode) break;
-            PEdge pe2{}; pe2.method = method_u8(ObtainMethod::MineDigDown);
+            PEdge pe2{}; pe2.method = method_u8(ObtainMethod::MineDigDown); pe2.result_item = id;
             im.g.add_edge(res, step2, pe2);
             if (tg != kInvalidNode) im.g.add_edge(step2, tg, PEdge{});
         }
@@ -962,7 +1055,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
         if (res == kInvalidNode) continue;
         const NodeId step = im.add_step();
         if (step == kInvalidNode) break;
-        PEdge pe{}; pe.method = method_u8(ObtainMethod::Hunt);
+        PEdge pe{}; pe.method = method_u8(ObtainMethod::Hunt); pe.result_item = id;   // P5 join key
         im.g.add_edge(res, step, pe);                          // AND over nothing → obtainable leaf
     }
 
@@ -1089,7 +1182,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
                 }
                 if (res != kInvalidNode) {
                     PEdge pe{}; pe.method = method_u8(is_smelt ? ObtainMethod::Smelt : ObtainMethod::Craft);
-                    pe.prov = prov_u8(Provenance::Jar);
+                    pe.prov = prov_u8(Provenance::Jar); pe.result_item = rid;   // P5 join key
                     pe.base_cost = station_base(st) + kPerIngredient * static_cast<float>(ing_units)
                                                     / (rcount > 0u ? static_cast<float>(rcount) : 1.0f);
                     if (im.g.add_edge(res, step, pe) == kInvalidNode) im.cap_overflow = true;
@@ -1175,7 +1268,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
                     const NodeId leaf = im.ensure_loot_leaf();
                     if (res != kInvalidNode && leaf != kInvalidNode) {
                         PEdge pe{}; pe.method = method_u8(cls); pe.prov = prov_u8(Provenance::Jar);
-                        pe.base_cost = tcost[k];
+                        pe.result_item = titem[k]; pe.base_cost = tcost[k];   // P5 join key
                         if (im.g.add_edge(res, leaf, pe) == kInvalidNode) im.cap_overflow = true;
                     }
                 }
@@ -1435,6 +1528,77 @@ std::uint8_t WorldGraph::tag_members(const char* tag_name, std::uint16_t* out, s
     for (std::uint8_t k = 0u; k < im.tag_mem_n[ti] && n < cap; ++k)
         out[n++] = im.tag_mem_pool[im.tag_mem_start[ti] + k];
     return n;
+}
+
+// ── P5: load the measured-cost table (costs_measured.v1.json) and blend it into the WeightFn ────────
+bool WorldGraph::load_measured_costs(const char* path) noexcept {
+    if (!impl_ || !impl_->built) return false;
+    Impl& im = *impl_;
+    im.n_measured = 0u;                                   // reset first → the no-data path is byte-identical
+    if (!path || !path[0]) return false;
+    if (read_file(path) == 0u) return false;             // missing / corrupt / oversized → zero entries
+
+    const char* arr = std::strstr(s_wg_buf, "\"rows\":");
+    const char* ab  = arr ? std::strchr(arr, '[') : nullptr;
+    const char* ae  = ab ? match_close(ab, '[', ']') : nullptr;
+    bool overflow = false;
+    for (const char* p = ab ? ab + 1 : nullptr; p && ae && p < ae; ) {
+        const char* rb = std::strchr(p, '{'); if (!rb || rb >= ae) break;
+        const char* re = match_close(rb, '{', '}'); if (!re) break;
+        p = re + 1;                                       // advance before any `continue`
+
+        char meth[24] = {0}; read_str_after("\"method\":", rb, re, meth, sizeof(meth));
+        const ObtainMethod m = method_of_name(meth);
+        if (m == ObtainMethod::None) continue;            // not a producer method (e.g. "") → cannot match
+        const long item = read_num_after("\"item\":", rb, re);
+        const long n     = read_num_after("\"n\":",   rb, re);
+        const long okv   = read_num_after("\"ok\":",  rb, re);
+        if (n < static_cast<long>(kMeasuredCostMinSamples)) continue;   // untrusted → drop (weight unchanged)
+        if (item < 0 || item >= static_cast<long>(kMaxItemId)) continue;
+        if (im.n_measured >= kMaxMeasured) { overflow = true; break; }
+
+        const double avg  = read_dbl_after("\"avg_ticks\":", rb, re);
+        const float ok_rate = (n > 0) ? static_cast<float>(okv < 0 ? 0 : okv) / static_cast<float>(n) : 0.0f;
+        const float clamped = ok_rate < kMinOkRate ? kMinOkRate : ok_rate;
+        Impl::MRow& row = im.measured[im.n_measured++];
+        row.key       = (static_cast<std::uint32_t>(method_u8(m)) << 16) | static_cast<std::uint32_t>(item);
+        row.scaled    = (static_cast<float>(avg) / kTicksPerCostUnit) / clamped;
+        row.n         = static_cast<std::uint32_t>(n);
+        row.ok        = static_cast<std::uint32_t>(okv < 0 ? 0 : okv);
+        row.avg_ticks = static_cast<float>(avg);
+    }
+    if (overflow) {   // D-4 / efficiency-mandate: never a partially-applied table — reject the whole file.
+        std::fprintf(stderr, "[worldgraph] FATAL: measured-cost rows exceed kMaxMeasured=%u — table "
+                             "REJECTED (raise the cap)\n", static_cast<unsigned>(kMaxMeasured));
+        im.n_measured = 0u;
+        return false;
+    }
+    // Key-sort (insertion sort; cold, ≤kMaxMeasured, deterministic) for the binary-search weight lookup.
+    for (std::uint16_t i = 1u; i < im.n_measured; ++i) {
+        const Impl::MRow t = im.measured[i];
+        std::int32_t j = static_cast<std::int32_t>(i) - 1;
+        while (j >= 0 && im.measured[j].key > t.key) { im.measured[j + 1] = im.measured[j]; --j; }
+        im.measured[j + 1] = t;
+    }
+    std::fprintf(stderr, "[worldgraph] measured costs: %u active row(s) from '%s' (kept n>=%u, alpha=%.2f)\n",
+                 static_cast<unsigned>(im.n_measured), path,
+                 static_cast<unsigned>(kMeasuredCostMinSamples), static_cast<double>(kMeasuredAlpha));
+    return im.n_measured > 0u;
+}
+
+bool WorldGraph::measured_of(ObtainMethod method, std::uint16_t item, std::uint32_t* n,
+                             std::uint32_t* ok, float* avg_ticks) const noexcept {
+    if (!impl_ || !impl_->built || impl_->n_measured == 0u || method == ObtainMethod::None) return false;
+    const Impl& im = *impl_;
+    const std::uint32_t mk = static_cast<std::uint32_t>(method_u8(method)) << 16;
+    std::uint16_t idx = im.find_measured_row(mk | static_cast<std::uint32_t>(item));
+    if (idx == 0xFFFFu && item != 0u) idx = im.find_measured_row(mk);   // coarse (method,0) fallback
+    if (idx == 0xFFFFu) return false;
+    const Impl::MRow& r = im.measured[idx];
+    if (n) *n = r.n;
+    if (ok) *ok = r.ok;
+    if (avg_ticks) *avg_ticks = r.avg_ticks;
+    return true;
 }
 
 } // namespace phyriad::voyager

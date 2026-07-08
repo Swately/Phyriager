@@ -186,6 +186,22 @@ public:
     // Writes up to `cap` member item ids, returns the count (0 if the tag was not harvested).
     [[nodiscard]] std::uint8_t  tag_members(const char* tag_name, std::uint16_t* out, std::uint8_t cap) const noexcept;
 
+    // ── P5 (ADVANCEMENT_GRAPH S6): measured-cost blending ─────────────────────────────────────────
+    // COLD (callable after build()): parse the measured-cost table `costs_measured.v1.json` (emitted
+    // by tools/costs_aggregate.py from the P4 telemetry log) into a fixed-cap array (explicit kMax +
+    // loud D-4 overflow) and blend it into the WeightFn. Only rows with n ≥ the sample threshold are
+    // retained. A missing / corrupt / oversized file → false + ZERO entries, and the weight path stays
+    // BYTE-IDENTICAL to the no-data behaviour (the P5 gate). Idempotent: each call fully replaces the
+    // table. Returns true iff ≥1 active row loaded. D-11: refine from VERIFIED data, not trained weights.
+    [[nodiscard]] bool load_measured_costs(const char* path) noexcept;
+
+    // P5 introspection (cold/warm; alloc-free): the loaded measured row for (method, item) — the fine
+    // (method,item) row preferred, else the coarse (method,0) fallback (mirroring the weight-path
+    // lookup). Fills n / ok / avg_ticks when an ACTIVE row exists (only n ≥ threshold rows are kept);
+    // returns false otherwise. Any out-pointer may be null.
+    [[nodiscard]] bool measured_of(ObtainMethod method, std::uint16_t item, std::uint32_t* n,
+                                   std::uint32_t* ok, float* avg_ticks) const noexcept;
+
     // Convenience (cold/warm): total held count of one item id, summed across inventory slots.
     [[nodiscard]] static std::uint32_t count_item(const shm::RawPerception& p,
                                                   std::uint16_t item_id) noexcept;
