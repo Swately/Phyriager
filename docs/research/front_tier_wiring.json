@@ -1,0 +1,220 @@
+{
+  "front": "FRONT 6 — Multi-tier LLM decision architectures for real-time agents",
+  "key_findings": [
+    {
+      "claim": "FrugalGPT formalizes the 'LLM cascade' pattern: query cheap models first, escalate to expensive models only when a cheap model's confidence/quality is insufficient, via prompt adaptation + LLM approximation (caching/fine-tuning) + cascading.",
+      "evidence": "FrugalGPT matches GPT-4 accuracy with up to 98% cost reduction, or beats GPT-4 accuracy by 4% at the same cost, using a learned cascade over LLM APIs.",
+      "source": "https://arxiv.org/abs/2305.05176"
+    },
+    {
+      "claim": "RouteLLM is a learned binary-classifier router (trained on human preference data) that sends each query to a strong or weak model up front, distinct from post-hoc reward modeling.",
+      "evidence": ">2x cost savings on popular benchmarks while preserving response quality; ICLR 2024.",
+      "source": "https://arxiv.org/pdf/2406.18665"
+    },
+    {
+      "claim": "Reflexion is the canonical 'reflection tier' pattern: an agent verbally reflects on failure feedback and stores the reflection in an episodic memory buffer to improve the next trial, with no weight updates.",
+      "evidence": "NeurIPS 2023 paper; converts sparse environment reward into natural-language self-critique referenced on subsequent attempts.",
+      "source": "https://arxiv.org/abs/2303.11366"
+    },
+    {
+      "claim": "AgileThinker / RealtimeGym is the closest direct precedent for a real-time fast/slow LLM tier design: it runs a Planning thread and a Reactive thread CONCURRENTLY (not sequential escalation) with a time-sharing protocol where the reactive thread can read partial reasoning traces from the in-flight planning thread.",
+      "evidence": "Concurrent AgileThinker beats reactive-only or planning-only agents across all tested time-pressure/cognitive-load conditions in Freeway, Snake and Overcooked (e.g. wall-clock scores 0.88/0.45/0.89 vs reactive 0.24/0.37/0.57 and planning 0.12/0.04/0.00). Uses token-count as a hardware-agnostic time proxy with a measured linear relation T=0.0473N+334.55s (R²=0.9986) between tokens and wall-clock seconds.",
+      "source": "https://arxiv.org/abs/2511.04898 (paper: 'Real-Time Reasoning Agents in Evolving Environments', Wen, Ye, Zhang, Yang, Zhu)"
+    },
+    {
+      "claim": "Hierarchical Language Agent (HLA) is a near-exact structural precedent for a 3-tier reflex/tactical/strategic wiring: 'Slow Mind' (proficient LLM, infrequent, full-history reasoning + human-facing chat), 'Fast Mind' (lightweight LLM, medium frequency, emits macro-actions), 'Executor' (pre-defined reactive scripts, high frequency, converts macro-actions to atomic actions).",
+      "evidence": "AAMAS 2024 paper; human-study results show HLA gives 'stronger cooperation abilities, faster responses, and more consistent language communications' vs baselines (exact numeric deltas not extracted).",
+      "source": "https://arxiv.org/abs/2312.15224"
+    },
+    {
+      "claim": "The classic robotics 'three-layer architecture' (3T, Firby, CMU/NASA Ames, 1990s) is the older ancestor of this pattern: reactive controller (ms-scale sensor-action loop) -> executive/sequencer (hierarchical state machine translating plan steps to reactive skills) -> deliberator (slow planning/reasoning over a world model).",
+      "evidence": "Standard robotics architecture description; sequencer mediates between reactive skills and planner output.",
+      "source": "https://en.wikipedia.org/wiki/Three-layer_architecture"
+    },
+    {
+      "claim": "RAE (Reactive Acting Engine) + UPOM (UCT-like Monte Carlo planner) is a modern acting/planning integration where planning runs ASYNCHRONOUSLY as background rollouts over the SAME hierarchical operational models the actor uses, and the actor (RAE) consults the planner only at decision points, without blocking execution.",
+      "evidence": "Paper frames it as solving the classic mismatch between descriptive planning models and operational execution models by sharing one model for both.",
+      "source": "https://arxiv.org/abs/2010.01909"
+    },
+    {
+      "claim": "SayCan and Inner Monologue are the robotics-LLM precedents for a high-level-LLM / low-level-skills split: SayCan grounds an LLM's step proposals against learned affordance/value functions so only physically feasible actions execute; Inner Monologue closes the loop by injecting environment/execution feedback back into the LLM's planning prompt.",
+      "evidence": "SayCan: log-likelihood(LLM proposes skill) x affordance(skill succeeds now) selects the next atomic skill. Inner Monologue: continual feedback injection improves long-horizon closed-loop reasoning.",
+      "source": "https://arxiv.org/abs/2204.01691 and https://arxiv.org/pdf/2207.05608"
+    },
+    {
+      "claim": "Voyager (Minecraft, GPT-4) is a concrete precedent for MILESTONE-TRIGGERED (not continuous) frontier-LLM invocation: the automatic curriculum calls the LLM to propose the next goal only after each task succeeds or fails, and skills are only written to the library on success.",
+      "evidence": "3.3x more unique items, 2.3x more terrain covered, tech-tree milestones up to 15.3x faster than prior SOTA.",
+      "source": "https://arxiv.org/abs/2305.16291"
+    },
+    {
+      "claim": "Ghost in the Minecraft (GITM) decomposes goals -> sub-goals -> structured actions -> keyboard/mouse ops via three LLM roles (Decomposer, Planner, Interface), and was the first agent to obtain all 262 Overworld tech-tree items.",
+      "evidence": "Explicit LLM Decomposer/Planner/Interface pipeline described in the paper; text-based structured-action interface bridges LLM output to low-level control.",
+      "source": "https://arxiv.org/abs/2305.17144"
+    },
+    {
+      "claim": "Anthropic Claude API pricing (official, fetched live): Claude Sonnet 5 is $2/$10 per MTok input/output through Aug 31 2026 (then $3/$15); Claude Opus 4.8 is $5/$25; Claude Haiku 4.5 is $1/$5. Prompt-cache multipliers: 5-min write 1.25x base input, 1-hour write 2x base input, cache read (hit) 0.1x base input. Batch API is 50% off both input and output and STACKS with prompt caching.",
+      "evidence": "Directly fetched from the official pricing doc, including a worked example showing a cached Managed-Agent request drop from $0.705 to $0.525.",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "claim": "Anthropic 1-hour prompt caching requires NO beta header (standard feature, set via cache_control.ttl='1h'), supports up to 4 cache breakpoints per request, and the documented best practice is to put the breakpoint on the LAST STATIC block (e.g., a large fixed system prompt / knowledge base) while leaving the small per-call dynamic block uncached — the system also auto-caches automatically for growing conversations.",
+      "evidence": "Fetched directly from Anthropic's prompt-caching guide, including the explicit 'common mistake' warning about breakpoints on per-request-changing content.",
+      "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+    },
+    {
+      "claim": "OpenAI GPT-5 family pricing (official, fetched live): GPT-5.5 $5/$30 (cached input $0.50); GPT-5.4 $2.50/$15 (cached $0.25); GPT-5.4-mini $0.75/$4.50 (cached $0.075); GPT-5.4-nano $0.20/$1.25 (cached $0.02); Pro tiers ($30/$180) have no caching. Batch API is a flat 50% off across the family, with automatic caching (no opt-in) for prompts >=1024 tokens, up to 24h cache retention.",
+      "evidence": "Fetched from OpenAI's official pricing page plus prompt-caching guide summary.",
+      "source": "https://developers.openai.com/api/docs/pricing and https://developers.openai.com/api/docs/guides/prompt-caching"
+    },
+    {
+      "claim": "Realistic frontier planning-call latency (2026, ~2-8k prompt / 500-2k completion): non-reasoning/low-effort calls land roughly 5-20s (Claude non-thinking TTFT ~1-2s + ~50-80 tok/s generation; GPT-5.4 non/low-reasoning TTFT sub-second-to-~1s + ~100-150 tok/s generation). Reasoning-enabled calls scale sharply with effort: one benchmark found mean latency ~10.5s (low effort) / ~28.8s (medium) / ~65.6s (high) for a reasoning model; Claude's heaviest 'adaptive reasoning, max effort' setting showed TTFT alone in the 30-140s range across providers.",
+      "evidence": "Multiple Artificial Analysis provider benchmarks + a task-specific reasoning-effort latency study; numbers are heterogeneous across benchmarks/prompt profiles, treat as order-of-magnitude not lab-controlled for this exact workload.",
+      "source": "https://artificialanalysis.ai/models/claude-4-5-sonnet/providers ; https://artificialanalysis.ai/models/claude-opus-4-8/providers ; https://artificialanalysis.ai/models/gpt-5-4/providers ; https://artificialanalysis.ai/models/gpt-5-5-high/providers"
+    },
+    {
+      "claim": "Real-time game-agent 'stall' detection in the adjacent literature is done via a progress detector: if agent/environment state hasn't changed in k steps (or a fixed time interval), trigger a reflective/re-planning handler; this is the closest analog to an escalation trigger for our Tier 2.",
+      "evidence": "Described in an LLM game-testing-agent paper and in general agentic-AI stuck-loop-detection writeups.",
+      "source": "https://arxiv.org/pdf/2509.22170"
+    },
+    {
+      "claim": "Local open-source Minecraft LLM agents (Mindcraft-CE / Andy-4.2) already exist as a tactical-tier precedent: Andy-4.2 (Qwen3.5-based, Gated Deltanet attention) runs on a single RTX 3090 at 256k context/8-bit, and is claimed to be the first local model to get full diamond armor with zero human intervention; the framework structures prompts via modular XML templates and JSON bot-profiles, with RAG (LanceDB) for memory retrieval.",
+      "evidence": "Described on the project's GitHub/HuggingFace pages; I was not able to verify the exact JSON/XML schema first-hand (only description-level), so treat the schema claim as lower-confidence.",
+      "source": "https://github.com/mindcraft-ce/mindcraft-ce and https://huggingface.co/Mindcraft-CE/Andy-4.2"
+    }
+  ],
+  "numbers": [
+    {
+      "name": "FrugalGPT cost reduction at matched quality",
+      "value": "up to 98% cheaper than always-GPT-4, or +4% accuracy at same cost",
+      "source": "arXiv:2305.05176"
+    },
+    {
+      "name": "RouteLLM cost savings",
+      "value": ">2x on popular benchmarks",
+      "source": "arXiv:2406.18665"
+    },
+    {
+      "name": "AgileThinker token->wall-clock relation",
+      "value": "T = 0.0473*N + 334.55 seconds, R^2=0.9986 (N = tokens/step)",
+      "source": "arXiv:2511.04898"
+    },
+    {
+      "name": "AgileThinker reactive-thread token budget (optimal)",
+      "value": "~5k tokens (Freeway), ~2k tokens (Snake/Overcooked)",
+      "source": "arXiv:2511.04898"
+    },
+    {
+      "name": "AgileThinker vs single-paradigm score (8k tok/step, Hard)",
+      "value": "Freeway 0.506 vs reactive 0.056 / planning 0.101; Snake 0.391 vs 0.295 / 0.014; Overcooked 0.598 vs 0.088 / 0.000",
+      "source": "arXiv:2511.04898"
+    },
+    {
+      "name": "Voyager gains vs prior SOTA",
+      "value": "3.3x unique items, 2.3x terrain explored, up to 15.3x faster tech-tree milestones",
+      "source": "arXiv:2305.16291"
+    },
+    {
+      "name": "GITM tech-tree coverage",
+      "value": "first agent to obtain all 262 Minecraft Overworld tech-tree items",
+      "source": "arXiv:2305.17144"
+    },
+    {
+      "name": "Claude Sonnet 5 pricing (intro, through 2026-08-31)",
+      "value": "$2/MTok input, $10/MTok output; cache read $0.20/MTok (0.1x); 1h cache write $4/MTok (2x)",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "name": "Claude Sonnet 5 pricing (from 2026-09-01)",
+      "value": "$3/MTok input, $15/MTok output; cache read $0.30/MTok",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "name": "Claude Opus 4.8 pricing",
+      "value": "$5/MTok input, $25/MTok output; cache read $0.50/MTok; batch $2.50/$12.50",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "name": "Claude Haiku 4.5 pricing",
+      "value": "$1/MTok input, $5/MTok output; cache read $0.10/MTok; batch $0.50/$2.50",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "name": "Anthropic prompt-cache multipliers",
+      "value": "5-min write 1.25x base input; 1-hour write 2x base input; cache hit read 0.1x base input; stacks with Batch (50% off)",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "name": "Anthropic cache breakpoints / min length / beta requirement",
+      "value": "up to 4 breakpoints per request; min 1,024 tokens (Sonnet/Opus 4.8 class); 1h cache needs NO beta header",
+      "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+    },
+    {
+      "name": "GPT-5.5 pricing",
+      "value": "$5/MTok input ($0.50 cached), $30/MTok output",
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "name": "GPT-5.4 pricing",
+      "value": "$2.50/MTok input ($0.25 cached), $15/MTok output",
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "name": "GPT-5.4-mini / GPT-5.4-nano pricing",
+      "value": "mini $0.75/$4.50 (cached $0.075); nano $0.20/$1.25 (cached $0.02)",
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "name": "OpenAI Batch API discount",
+      "value": "50% off standard rates, up to 50,000 requests / 200MB per batch, <=24h turnaround",
+      "source": "https://developers.openai.com/api/docs/guides/batch"
+    },
+    {
+      "name": "Claude non-reasoning TTFT (best providers)",
+      "value": "~1.03-1.36s (Sonnet 4.5-class, non-reasoning)",
+      "source": "https://artificialanalysis.ai/models/claude-4-5-sonnet/providers"
+    },
+    {
+      "name": "Claude Opus 4.8 output speed / adaptive-max-effort TTFT",
+      "value": "~60-69 tok/s across providers; TTFT ~32-40s at max reasoning effort",
+      "source": "https://artificialanalysis.ai/models/claude-opus-4-8/providers"
+    },
+    {
+      "name": "GPT-5.4 output speed",
+      "value": "~146.5 tok/s (OpenAI), 117.7 (Azure), 40.7 (Amazon)",
+      "source": "https://artificialanalysis.ai/models/gpt-5-4/providers"
+    },
+    {
+      "name": "GPT-5.5 (high reasoning) speed/TTFT",
+      "value": "~62 tok/s, TTFT ~27.9s",
+      "source": "https://artificialanalysis.ai/models/gpt-5-5-high/providers"
+    },
+    {
+      "name": "Reasoning-effort latency scaling (task-specific benchmark)",
+      "value": "low ~10,475ms, medium ~28,849ms, high ~65,584ms mean latency",
+      "source": "secondary source surfaced via search, exact origin paper not independently re-fetched — treat as indicative only"
+    },
+    {
+      "name": "Trajectory Guard anomaly-detector latency",
+      "value": "32ms inference, 17-27x faster than an LLM-judge baseline",
+      "source": "https://arxiv.org/pdf/2601.00516"
+    }
+  ],
+  "recommendations": [
+    "Adopt a HLA-style (arXiv:2312.15224) 3-tier wiring, mapped 1:1 onto Phyriager's existing tiers: Tier 0 Reflex (C++, continuous, ms-scale — dodging, pathing, hazard avoidance) = HLA's 'Executor'; Tier 1 Tactical (local Ollama model on the 1080 Ti, invoked on a medium cadence or on reflex-mode-selection need) = HLA's 'Fast Mind', emitting macro-goals/mode-selections, not raw actions; Tier 2 Strategic (frontier API) = HLA's 'Slow Mind', invoked rarely and asynchronously.",
+    "Make Tier 2 escalation EVENT-DRIVEN, not periodic-polling, gated by four trigger classes: (1) milestone/checkpoint (an advancement earned, a major goal completed/failed — the Voyager automatic-curriculum pattern, arXiv:2305.16291); (2) stall/anomaly (no state-progress in K tactical cycles or T minutes — the 'progress detector / stuck handler' pattern from arXiv:2509.22170); (3) novel/out-of-distribution situation the tactical model flags low confidence on (FrugalGPT/RouteLLM-style cascade trigger, arXiv:2305.05176, arXiv:2406.18665); (4) a backstop max-staleness timer so the standing strategic plan never goes silently stale, subordinate to the budget gate below.",
+    "Make the strategic call ASYNCHRONOUS and non-blocking, following the RAE+UPOM (arXiv:2010.01909) / AgileThinker (arXiv:2511.04898) concurrent-execution model rather than a stop-and-wait escalation: fire the frontier request on a background channel, let Tier 0/1 keep executing the last-known standing plan uninterrupted, and merge the response into the goal stack as a priority patch when it lands (10-90s later per measured latencies) rather than blocking gameplay on it. AgileThinker's own results show concurrent planning+reactive beats either pure-reactive or pure-planning and the gap widens under time pressure/cognitive load — this is direct empirical support for the async-handoff choice over synchronous escalate-and-wait.",
+    "Enforce a hard per-hour/per-day token or dollar budget cap in the C++ orchestrator before firing any Tier-2 call (LiteLLM-style max_budget_per_session pattern), and degrade gracefully to tactical-only + Reflexion-style local verbal self-reflection (arXiv:2303.11366) when the budget is exhausted, rather than blocking or crashing.",
+    "Use Anthropic prompt caching aggressively and correctly: put the large STATIC content (advancement tree, crafting/tech-tree knowledge, house-rule playbook, few-shot examples of the state-digest schema) behind a single cache_control breakpoint at the END of the static block with ttl='1h' (no beta header needed, verified from the official docs), and keep the small per-call DYNAMIC state digest uncached after it — this gets ~90% off the large static portion on every call within the hour window, satisfying the 1,024-token minimum for Sonnet/Opus-class models. Reserve OpenAI's or Anthropic's Batch API (50% off, stacks with caching) only for genuinely deferrable strategic work (e.g., overnight skill-curriculum/reflection passes), not for in-session milestone/stall escalations that need a same-session answer within seconds-to-a-minute.",
+    "Default the Tier-2 model to a mid-tier frontier model (Claude Sonnet-5-class / GPT-5.4-class) for routine strategic calls, and reserve the top tier (Opus/Fable-class or GPT-5.5-class, especially with high/max reasoning effort) for a small number of genuinely hard decisions — this matches the project's own existing budget convention (Sonnet default, Opus for hard cases, top-tier only for short supervision) and the measured latency cliff: non/low-reasoning calls land in ~5-20s while high/max-effort reasoning calls can run 30s to several minutes, which is fine for an async handoff but would be a poor default if anything ever blocked on it.",
+    "Format the Tier-2 prompt as a compact structured STATE DIGEST (JSON/key-value, LLM-State-style, arXiv:2311.17406) rather than raw event logs: current advancements earned/missing, inventory summary, position/biome/time, active goal stack, last-N significant events, and only the perception-gated (FOV/light-gate-honest) threat list — this keeps the dynamic per-call portion small (well under the 2-8k budget) while remaining information-dense, following the practice already validated by Voyager/GITM/LLM-State for long-horizon embodied LLM agents in Minecraft-adjacent settings."
+  ],
+  "gaps": [
+    "No paper was found that combines ALL of: (a) real-time game control, (b) a genuinely event-triggered (not always-concurrent) escalation from cheap to frontier tier, and (c) an explicit dollar-budget cost gate — the closest single precedent (AgileThinker/RealtimeGym) uses an always-concurrent dual-thread design rather than triggered escalation, so the 'stall/anomaly-triggered escalation to a frontier tier under a budget cap' design in the recommendations above is a synthesis across adjacent literatures (cascades, game-testing stuck-detectors, Voyager's milestone curriculum, LiteLLM budget gates) rather than a single validated framework — flag this as a design proposal, not a reproduction of a benchmarked system.",
+    "Latency numbers for 'a planning call of ~2-8k prompt / 500-2k completion tokens' are synthesized from several different benchmarks (Artificial Analysis provider pages, one task-specific reasoning-effort study, vendor blog claims) that use different prompt sizes, reasoning-effort settings, and task types; none directly benchmarks the exact profile asked for. Treat the 5-20s (non-reasoning) / 30s-few-min (heavy reasoning) ranges as order-of-magnitude, not measured for this workload — a first-hand timed test against the operator's own actual state-digest prompt is recommended before locking in budget assumptions.",
+    "The reasoning-effort latency numbers (low ~10.5s / medium ~28.8s / high ~65.6s) came from a secondary aggregator search snippet whose original source paper was not independently re-fetched and verified line-by-line; treat with lower confidence than the directly-fetched official pricing pages.",
+    "Mindcraft-CE/Andy-4.2's exact JSON/XML prompt schema was described only at a summary level from the repo's landing docs, not verified by opening the actual template files — if this local-agent precedent is to be reused directly for Phyriager's own state-digest format, the actual `conversing.xml`/`_default.tools.json` files should be pulled and read first-hand.",
+    "RAE/UPOM paper's author identities were not confirmed from the fetched content, so no author attribution is given above beyond the arXiv ID and title.",
+    "No first-hand data was gathered on local-LLM (Ollama, Pascal/1080 Ti) inference latency for the Tier-1 tactical model — this front focused on the frontier Tier-2 as scoped, but the async-handoff budget math (how much 'standing plan' time Tier 1 needs to bridge while Tier 2 is in flight) depends on that number and is a natural follow-up research front."
+  ],
+  "full_detail_markdown": "\n# FRONT 6 — Multi-tier LLM decision architectures for real-time agents\n\nResearch conducted 2026-07-08. All URLs fetched or searched live; pricing/latency pages were fetched directly from official sources (platform.claude.com, developers.openai.com) rather than taken from aggregator summaries alone, except where explicitly flagged.\n\n## (a) Event-driven escalation patterns — cheap/fast tier acts continuously, expensive tier invoked on stall/anomaly/checkpoint\n\n**LLM Cascades / FrugalGPT** — [arXiv:2305.05176](https://arxiv.org/abs/2305.05176)\nThree techniques: Prompt Adaptation (concise/optimized prompts), LLM Approximation (caching + fine-tuned cheap models), LLM Cascade (sequentially query cheap→expensive models, stop when a scoring function says the cheap answer is good enough). Result: matches GPT-4 accuracy at up to 98% lower cost, or beats GPT-4 by 4% accuracy at equal cost. This is the founding \"cascade\" pattern cited by nearly everything downstream (e.g. \"Cost-Saving LLM Cascades with Early Abstention\", [arXiv:2502.09054](https://arxiv.org/pdf/2502.09054); \"Efficient Contextual LLM Cascades through Budget-Constrained Policy Learning\", NeurIPS 2024).\n\n**RouteLLM** — [arXiv:2406.18665](https://arxiv.org/pdf/2406.18665), ICLR 2024\nTrains a binary classifier on human preference data to route a query to a strong or weak model BEFORE generation (unlike reward modeling, which scores after generation). >2x cost savings on popular benchmarks. Distinction worth keeping in mind for Phyriager: routing (choose model up front) vs cascading (try cheap, escalate on failure) are different mechanisms; Phyriager's stated architecture (\"local LLM planner selects/parameterizes C++ reflex modes; frontier tier invoked occasionally\") is closer to a cascade/escalation model than a router, since the tiers are qualitatively different (real-time reflex vs. deliberative planning), not interchangeable general-purpose models.\n\n**Reflexion** — [arXiv:2303.11366](https://arxiv.org/abs/2303.11366), NeurIPS 2023\nNot a cost-tiering paper but the standard \"reflection tier\" reference: after an episode, the agent verbally reflects on the outcome and stores that reflection in an episodic memory buffer, referenced on the next trial, with no gradient updates. Directly applicable to a \"graceful degradation when frontier budget is exhausted\" mode — the local tactical tier can do a cheap Reflexion-style self-critique pass instead of escalating.\n\n**AgileThinker / RealtimeGym** — [arXiv:2511.04898](https://arxiv.org/abs/2511.04898) (\"Real-Time Reasoning Agents in Evolving Environments\"; authors Yule Wen, Yixin Ye, Yanzhe Zhang, Diyi Yang, Hao Zhu)\nThis is the single most directly relevant paper found for FRONT 6. It benchmarks agents in time-pressured, evolving environments (Freeway, Snake, Overcooked-style tasks) and finds that neither a purely reactive agent (bounded/fast reasoning) nor a purely deliberative agent (long-form reasoning) dominates — reactive agents degrade under complexity, planning agents miss deadlines under time pressure. Its answer, AgileThinker, runs BOTH concurrently: a Planning thread continuously reasons over frozen game-state snapshots, and a Reactive thread activates only in the final `T_ℛ` time units of each environment step, and can read PARTIAL reasoning traces from the still-running planning thread via a \"time-sharing protocol.\" There is explicitly no escalation trigger — it is always-on concurrency, not conditional escalation. It measures time via token count as a hardware-agnostic proxy, with a fitted linear relation `T = 0.0473·N + 334.55` seconds (R²=0.9986) between tokens generated and wall-clock time. Across all tested difficulty/time-pressure settings, AgileThinker beats both single-paradigm baselines, and the margin *grows* as time pressure and cognitive load increase (see numbers table above). Optimal reactive-thread token budgets varied by game (~5k tokens for Freeway, ~2k for Snake/Overcooked), underscoring that the fast/slow split point is domain-tunable, not universal.\n\n**Real-time agent anomaly/stall detectors** (adjacent but relevant as escalation triggers):\n- Trajectory Guard, [arXiv:2601.00516](https://arxiv.org/pdf/2601.00516): Siamese Recurrent Autoencoder detecting \"wrong plan for task\" or \"malformed plan structure\" at 32ms inference, 17-27x faster than an LLM-judge baseline — a candidate lightweight local gate for deciding when to escalate to a frontier tier, cheaper than asking an LLM to judge itself.\n- LLM game-testing-agent stuck-detection, [arXiv:2509.22170](https://arxiv.org/pdf/2509.22170): progress detector — if state hasn't changed in *k* steps or a fixed time interval, trigger a reflective-reasoning handler.\n- General agentic-AI failure-detection survey material (LumiMAS, [arXiv:2508.12412](https://arxiv.org/pdf/2508.12412); budget-aware agents literature) confirms \"cumulative-cost / iteration-cap\" and \"state-unchanged-for-k-steps\" are the two dominant practical trigger idioms in production agent frameworks (e.g. LiteLLM's `max_iterations`/`max_budget_per_session`).\n\n## (b) Asynchronous planning — slow planner deliberates while fast layer executes the standing plan\n\n**Classic robotics: the Three-Layer Architecture (3T)** — [Wikipedia](https://en.wikipedia.org/wiki/Three-layer_architecture), developed by R. James Firby at CMU/NASA Ames in the 1990s.\nReactive controller (ms-scale sensor-action loop) → Sequencer/Executive (hierarchical state machine translating planner output into reactive-skill invocations) → Deliberator (slow planning/reasoning over a world model). The sequencer is the load-bearing decoupling layer: it lets the deliberator run at its own pace without blocking the reactive loop. This is the direct architectural ancestor of \"reflex / tactical / strategic.\"\n\n**RAE + UPOM** — [arXiv:2010.01909](https://arxiv.org/abs/2010.01909) (\"Deliberative Acting, Online Planning and Learning with Hierarchical Operational Models\"), extended in [arXiv:2507.11345](https://arxiv.org/html/2507.11345) (\"Acting and Planning with Hierarchical Operational Models on a Mobile Robot: A Study with RAE+UPOM\")\nRAE (Reactive Acting Engine, in the tradition of the PRS procedural-reasoning-system) executes in real time and, at decision points, consults a planner for guidance. UPOM is a UCT-like Monte Carlo planner whose rollouts are SIMULATIONS OF THE ACTOR'S OWN OPERATIONAL MODELS — i.e., planning and acting share one model, eliminating the classic descriptive-model/operational-model mismatch, and the planner runs asynchronously as background rollouts rather than blocking the actor. This is a strong structural precedent for \"the frontier tier's plan should be expressed in terms the tactical/reflex tier already understands,\" not a separate abstraction the tactical tier has to translate.\n\n**SayCan** — [arXiv:2204.01691](https://arxiv.org/abs/2204.01691)\nLLM proposes candidate next steps in language; each candidate is scored by a learned affordance/value function (probability the skill succeeds from the current state); the product of LLM-plausibility × affordance-feasibility picks the next atomic skill. Directly analogous to \"local tactical tier scores/parameterizes which C++ reflex mode to run.\"\n\n**Inner Monologue** — [arXiv:2207.05608](https://arxiv.org/pdf/2207.05608)\nCloses the loop by continually injecting environment/execution feedback into the LLM's planning prompt, improving long-horizon closed-loop reasoning — relevant to how the strategic tier's next call should be seeded with what happened since its last call (the \"state digest,\" see (e)).\n\n**Hierarchical Language Agent (HLA)** — [arXiv:2312.15224](https://arxiv.org/abs/2312.15224), AAMAS 2024, built for real-time human-AI coordination games\nNearly a direct blueprint for the requested 3-tier system: \"Slow Mind\" (proficient LLM, low frequency, reasons over full history, generates human-facing chat) → \"Fast Mind\" (lightweight LLM, medium frequency, emits macro-actions) → \"Executor\" (pre-defined reactive scripts, high frequency, converts macro-actions to atomic actions). Human studies show HLA gives faster responses and more consistent communication than single-tier baselines (exact deltas not extracted from the abstract-level fetch).\n\n**Minecraft-specific precedents**:\n- Voyager ([arXiv:2305.16291](https://arxiv.org/abs/2305.16291)): automatic curriculum (next-goal proposal) is called only after each task succeeds or fails — a milestone-triggered invocation pattern rather than continuous polling; skill library stores/retrieves JS functions by embedding similarity; iterative prompting loop runs up to 4 refinement rounds using environment feedback + execution errors + a second GPT-4 self-verifier call.\n- Ghost in the Minecraft/GITM ([arXiv:2305.17144](https://arxiv.org/abs/2305.17144)): LLM Decomposer (goal→sub-goals, using external game-knowledge text) → LLM Planner (sub-goal→structured actions, adjusts on feedback) → LLM Interface (structured actions→keyboard/mouse ops); first agent to obtain all 262 Overworld tech-tree items.\n- Mindcraft-CE / Andy-4.2 ([GitHub](https://github.com/mindcraft-ce/mindcraft-ce), [HuggingFace](https://huggingface.co/Mindcraft-CE/Andy-4.2)): an actively maintained open-source local-LLM Minecraft agent framework — Andy-4.2 is Qwen3.5-based with Gated Deltanet attention, runs on a single RTX 3090 at 256k context/8-bit, described as the first local model to earn a full diamond-armor set with zero human intervention. Uses modular XML prompt templates (`conversing.xml`, `coding.xml`, `bot_responder.xml`) and JSON bot-profiles, with a RAGManager/LanceDB vector store for memory retrieval. (Description-level only — I did not open the actual template files; see gaps.)\n\n## (c) Cost-control patterns for a frontier strategic tier under a tight budget\n\n**Prompt caching (official pricing, fetched live 2026-07-08):**\n- Anthropic: cache write 5-min = 1.25x base input price; cache write 1-hour = 2x base input; cache READ (hit) = 0.1x base input. Up to 4 breakpoints per request; 1-hour caching needs NO beta header; minimum cacheable length 1,024 tokens for Sonnet/Opus 4.8-class models. Best practice (from the official guide): put the breakpoint at the end of the STATIC content block, leave the small per-call dynamic block uncached — putting the breakpoint on changing content (e.g., a timestamp) breaks the cache entirely, since the system does a 20-block-lookback hash match on the prefix. [Source](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)\n- OpenAI: caching is automatic (no opt-in) for prompts ≥1024 tokens; cached-input price is ~1/10th of standard input across the GPT-5 family (e.g. GPT-5.5 $0.50 cached vs $5.00 standard; GPT-5.4 $0.25 vs $2.50); retention up to 24h. [Source](https://developers.openai.com/api/docs/pricing)\n\n**Batch/deferred processing:**\n- Anthropic Message Batches API: flat 50% off both input and output tokens, results within 24h (often much faster in practice per third-party reports), and the discount STACKS with prompt caching — the official docs confirm stacking explicitly. [Source](https://platform.claude.com/docs/en/about-claude/pricing)\n- OpenAI Batch API: same 50% off pattern, up to 50,000 requests / 200MB per batch file, ≤24h turnaround. [Source](https://developers.openai.com/api/docs/guides/batch)\n- Batch is a poor fit for stall/milestone escalations that need a same-session answer, but a good fit for deferrable strategic work (e.g., an overnight/idle-time \"review today's session, propose curriculum for tomorrow\" Reflexion-style pass).\n\n**Per-hour/session budget caps:**\n- LiteLLM's `max_iterations` / `max_budget_per_session` pattern: budget stored in a virtual key's metadata, agent execution halts when cumulative cost crosses the cap. [Source](https://docs.litellm.ai/docs/a2a_iteration_budgets)\n- General production guidance converges on: pre-estimate token cost before firing a call, enforce a hard daily/hourly spend cap independent of any single agent's internal accounting (bounds worst-case loss even if something inside the loop misbehaves). [Sources](https://www.truefoundry.com/blog/rate-limiting-ai-agents-preventing-llm-api-exhaustion), [Sources](https://arxiv.org/pdf/2606.04056) (\"Token Budgets: An Empirical Catalog of 63 LLM-Agent Budget-Overrun Incidents\").\n\n**Invoke-on-milestone-only:** Voyager's automatic curriculum is the cleanest existing example — the expensive model is called exactly once per task boundary (success or failure), never on a fixed clock. This generalizes directly to \"call the frontier tier when an advancement is earned/attempted, not every N seconds.\"\n\n**Model-tier selection as a cost lever:** Given Anthropic's published price ladder (Haiku 4.5 $1/$5 → Sonnet 5 $2-3/$10-15 → Opus 4.8 $5/$25 → Fable 5 $10/$50), and OpenAI's (nano $0.20/$1.25 → mini $0.75/$4.50 → GPT-5.4 $2.50/$15 → GPT-5.5 $5/$30 → Pro $30/$180), routing routine strategic calls to a mid-tier model and reserving the top tier for rare hard calls is itself a major cost lever, independent of caching/batching — and matches the operator's own pre-existing budget convention noted in project memory (Sonnet default, Opus for hard cases, top-tier only for short supervision).\n\n## (d) Frontier API latencies (2026) for a ~2-8k prompt / ~500-2k completion planning call\n\nAll numbers below are drawn from Artificial Analysis provider-benchmark pages (secondary aggregator of real measured API performance, cross-checked against official docs where possible) — see caveats in gaps.\n\n| Regime | TTFT (time to first token) | Generation speed | Rough total for 500-2k output tokens |\n|---|---|---|---|\n| Claude, non-reasoning (Sonnet-4.5-class) | ~1.0-1.4s (best providers) to ~2s (general) | ~0.0125-0.015s/tok → ~65-80 tok/s | ~7-40s |\n| Claude Opus 4.8, standard | not isolated cleanly from reasoning numbers | ~60-69 tok/s across providers | ~8-35s (inferred) |\n| Claude, \"adaptive reasoning, max effort\" | ~32-142s TTFT depending on provider | n/a (dominated by TTFT) | 40s to several minutes |\n| GPT-5.4, non/low-reasoning | sub-second to ~1s (OpenAI) | ~146.5 tok/s (OpenAI), 117.7 (Azure), 40.7 (Amazon) | ~5-20s |\n| GPT-5.5, high reasoning | ~27.9s | ~62 tok/s | ~35-60s |\n| GPT-5.4-mini (marketing claim, low confidence) | n/a | n/a | \"4-6s typical\" vs \"8-12s\" for full GPT-5.4 |\n| Reasoning-effort scaling (secondary, task-specific) | n/a | n/a | low ~10.5s / medium ~28.8s / high ~65.6s mean total latency |\n\nSources: [Claude 4.5 Sonnet providers](https://artificialanalysis.ai/models/claude-4-5-sonnet/providers), [Claude Sonnet 4.6 providers](https://artificialanalysis.ai/models/claude-sonnet-4-6-adaptive/providers), [Claude Opus 4.8 providers](https://artificialanalysis.ai/models/claude-opus-4-8/providers), [GPT-5.4 providers](https://artificialanalysis.ai/models/gpt-5-4/providers), [GPT-5.5 (high) providers](https://artificialanalysis.ai/models/gpt-5-5-high/providers), GPT-5.4 mini/nano launch coverage ([OpenAI](https://openai.com/index/introducing-gpt-5-4-mini-and-nano/), [Microsoft Community Hub](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/introducing-openai%E2%80%99s-gpt-5-4-mini-and-gpt-5-4-nano-for-low-latency-ai/4500569)).\n\n**Practical read for Phyriager:** a non-reasoning or low-effort strategic call is entirely tolerable to run asynchronously alongside a few tactical cycles (~5-20s); a heavy reasoning call is tolerable ONLY if the async-handoff pattern in (b) is used, since 30s-few-minute latencies would be unacceptable if anything blocked on them. This is a strong argument for defaulting Tier 2 to non/low reasoning effort and reserving high/max effort for genuinely rare, non-urgent strategic decisions (e.g., \"what's my long-term advancement route\") rather than time-sensitive ones (e.g., \"should I flee this fight\").\n\n## (e) Context/state summary formats for a stateless strategic tier\n\n**Structured digest vs raw logs — the literature consistently favors structured, compact state:**\n- \"The Effect of State Representation on LLM Agent Behavior in Dynamic Routing Games\" ([arXiv:2506.15624](https://arxiv.org/pdf/2506.15624)): proposes a 3-axis framework for state representation (action informativeness, reward informativeness, prompting style/compression); finds summarized/tabular prompting (vs full-chat history) reduces context usage and enforces a more structured, meta-learning-style prompt.\n- LLM-State ([arXiv:2311.17406](https://arxiv.org/pdf/2311.17406)): task-specific, expandable dictionary/key-value representation — many object entries with attributes, plus one retrospective-summary entry reasoning about history. This is a strong template match for a Minecraft state digest: {advancements: {...}, inventory: {...}, position/biome/time: {...}, threats(perception-gated): [...], recent_events: [...]}.\n- ContextWeaver ([arXiv:2604.23069](https://arxiv.org/html/2604.23069v1)): maintains a dependency graph of logical/causal relationships between context items and produces compact dependency-path summaries under token constraints — relevant if the digest ever needs to explain *why* a threat/goal matters, not just list it.\n- Long-horizon summarization-based context compaction for multi-turn RL ([arXiv referenced via search, SUPO](https://miaolu3.github.io/ArXiv_SUPO.pdf)): periodically compress tool-use/action history into concise LLM-generated summaries as part of the policy itself.\n\n**Game-agent precedents for the actual digest content:** Voyager's prompt combines current inventory/state + top-5 retrieved relevant skills + execution feedback/errors; GITM's structured-action interface is inherently a compact symbolic representation, not raw sensor/log data; Inner Monologue explicitly argues that injecting terse environment/execution feedback (not full logs) into the prompt is what drives closed-loop improvement.\n\n**Caching interacts directly with digest design (see (c)):** because Anthropic's official guidance is \"cache the static prefix, leave the small dynamic suffix uncached,\" the state digest should be architected as a small, append/replace-friendly JSON block placed AFTER a large, mostly-static system block (advancement tree, crafting knowledge, playbook/rules) — this makes every strategic call cheap (only the small dynamic digest is billed at full price; the large static context is billed at 0.1x after the first call in the cache window) while keeping the prompt inside the requested 2-8k-token budget.\n\n## Recommended 3-tier wiring for Phyriager (synthesis)\n\n```\nTier 0  REFLEX      C++, no LLM, continuous (ms-scale)\n        ~= HLA \"Executor\" / 3T \"reactive controller\"\n        dodging, pathing corrections, immediate hazard reaction\n\nTier 1  TACTICAL     local LLM (Ollama, 1080 Ti), medium cadence /\n        on-macro-action-completion\n        ~= HLA \"Fast Mind\" / 3T \"sequencer\" / SayCan's affordance-gated\n           skill selection\n        selects & parameterizes which C++ reflex mode runs; carries the\n        \"standing plan\" handed down by Tier 2 between strategic calls\n\nTier 2  STRATEGIC    frontier API, invoked ONLY on trigger, ASYNC\n        ~= HLA \"Slow Mind\" / 3T \"deliberator\" / RAE's planner consult /\n           Voyager's automatic curriculum\n        Triggers: milestone (advancement/goal complete-or-failed),\n                  stall/anomaly (no progress in k cycles / T minutes,\n                  cheap local Trajectory-Guard-style gate before\n                  spending an LLM call to confirm), low-confidence /\n                  novel-state flag from Tier 1, backstop staleness timer\n                  — all subordinate to a hard per-hour/day budget cap\n        Handoff: fire-and-continue (RAE+UPOM / AgileThinker style) —\n                  Tier 1 keeps running the last standing plan while the\n                  call is in flight (5-90s typical); response merges in\n                  as a priority patch to the goal stack, not a blocking\n                  replace; concurrent in-flight calls are coalesced/\n                  debounced, never duplicated\n        Prompt:   large STATIC system block (advancement tree, tech\n                  knowledge, playbook) behind a 1h cache breakpoint +\n                  small DYNAMIC state digest (LLM-State-style JSON: \n                  advancements, inventory, position/biome/time, \n                  perception-gated threats, recent milestones) appended\n                  uncached — keeps cost near cache-hit rates every call\n        Model:    default mid-tier (Sonnet-5/GPT-5.4 class, non/low\n                  reasoning effort) for routine milestone calls;\n                  escalate within Tier 2 itself to the top tier\n                  (Opus/Fable/GPT-5.5-class, higher reasoning effort)\n                  only for a small number of hard decisions; defer\n                  genuinely non-urgent strategic work (curriculum\n                  planning, post-session review) to the Batch API\n```\n"
+}

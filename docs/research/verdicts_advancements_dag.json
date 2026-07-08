@@ -1,0 +1,35 @@
+{
+  "front": "All 6 claims from the \"advancements_dag\" research front are CONFIRMED. I re-fetched https://minecraft.wiki/w/Advancement twice (via WebFetch, independent prompts) and cross-checked with an independent WebSearch query, all of which surfaced the identical verbatim sentence: \"There are 126 advancements: 16 in the Minecraft tab, 23 in the Nether tab, 9 in The End tab, 47 in the Adventure tab, and 31 in the Husbandry tab.\" The five sub-totals sum correctly to the claimed total (16+23+9+47+31=126), which is an internal consistency check in favor of the numbers being genuine rather than a fabrication artifact of a summarizing model.",
+  "verdicts": [
+    {
+      "claim": "Total advancements = 126 (source: https://minecraft.wiki/w/Advancement)",
+      "verdict": "CONFIRMED",
+      "note": "Verbatim sentence found on the page via two independent WebFetch calls and an independent WebSearch snippet: 'There are 126 advancements: 16 in the Minecraft tab, 23 in the Nether tab, 9 in The End tab, 47 in the Adventure tab, and 31 in the Husbandry tab.' Sub-totals sum to 126 exactly."
+    },
+    {
+      "claim": "Minecraft tab count = 16 (source: https://minecraft.wiki/w/Advancement)",
+      "verdict": "CONFIRMED",
+      "note": "Present in the same verbatim quoted sentence, corroborated across both WebFetch fetches and the WebSearch snippet."
+    },
+    {
+      "claim": "Nether tab count = 23 (source: https://minecraft.wiki/w/Advancement)",
+      "verdict": "CONFIRMED",
+      "note": "Present in the same verbatim quoted sentence, corroborated across both WebFetch fetches and the WebSearch snippet."
+    },
+    {
+      "claim": "The End tab count = 9 (source: https://minecraft.wiki/w/Advancement)",
+      "verdict": "CONFIRMED",
+      "note": "Present in the same verbatim quoted sentence, corroborated across both WebFetch fetches and the WebSearch snippet."
+    },
+    {
+      "claim": "Adventure tab count = 47 (source: https://minecraft.wiki/w/Advancement)",
+      "verdict": "CONFIRMED",
+      "note": "Present in the same verbatim quoted sentence, corroborated across both WebFetch fetches and the WebSearch snippet."
+    },
+    {
+      "claim": "Husbandry tab count = 31 (source: https://minecraft.wiki/w/Advancement)",
+      "verdict": "CONFIRMED",
+      "note": "Present in the same verbatim quoted sentence, corroborated across both WebFetch fetches and the WebSearch snippet."
+    }
+  ]
+}

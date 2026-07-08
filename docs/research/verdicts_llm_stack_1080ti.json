@@ -1,0 +1,35 @@
+{
+  "front": "Verified 4 of 6 claims via direct first-hand primary-source fetches (2,3,4,5,6 confirmed with caveats noted below on 1,2,5); 1 claim refuted on close inspection (SKU/card mismatch); overall the local-LLM-stack numbers hold up, but claim 1's exact source attribution is wrong.",
+  "verdicts": [
+    {
+      "claim": "GTX 1080 Ti FP16 throughput = 177.2 GFLOPS (= FP32 11.34 TFLOPS / 64), sourced to techpowerup.com/gpu-specs/msi-gtx-1080-ti-gaming-trio.b4986",
+      "verdict": "REFUTED",
+      "note": "The cited MSI Gaming Trio SKU page (b4986) itself returns a Cloudflare bot-challenge on direct fetch (WebFetch 403; jina.ai reader proxy only rendered the 'similar products' carousel, not the spec table), so I could not literally read the printed number. But that same carousel — server-rendered from the exact cited URL — shows THIS card's own clocks as 'Base 1493 MHz / Boost 1607 MHz / Mem 1376 MHz', not the reference card's 1582 MHz boost. I verified TechPowerUp scales FP32 GFLOPS per-SKU by each card's own boost clock (control check: ASUS ROG Strix GTX 1080 Ti Gaming OC, boost 1683 MHz, TechPowerUp-sourced FP32 = 12.06 TFLOPS = 3584 cores x2 x1683MHz exactly). Applying that formula to the Gaming Trio's own 1607 MHz boost gives ~11.52 TFLOPS (matches a targeted web search explicitly stating '11.52 TFLOPS at the 1607 MHz boost clock' for this SKU, and is close to gpu-monkey.com's independently-listed 11.61 TFLOPS for this exact card, fetched directly). 11.34 TFLOPS / 177.2 GFLOPS is the well-established figure for the REFERENCE/Founders Edition GTX 1080 Ti (boost 1582 MHz) -- techpowerup.com/gpu-specs/geforce-gtx-1080-ti.c2877 -- not the Gaming Trio SKU page cited. The underlying physics (Pascal GP102 1:64 FP16:FP32 ratio) is correct and 177.2 GFLOPS is a real, commonly-cited number for the 1080 Ti family, but it is misattributed to this specific card/URL; the actual value on that page is very likely ~180 GFLOPS FP16 / ~11.5 TFLOPS FP32."
+    },
+    {
+      "claim": "GTX 1080 Ti memory bandwidth = 484 GB/s (11GB GDDR5X, 352-bit bus), sourced to the same techpowerup page and corroborated by ariya.io/2026/02/gtx-1080-ti-for-local-llm/",
+      "verdict": "CONFIRMED",
+      "note": "The 352-bit / GDDR5X / 1376 MHz memory-clock figures for THIS exact card were confirmed first-hand from the cited techpowerup URL's own server-rendered meta tag (og:description = 'NVIDIA GP102, 1607 MHz, 3584 Cores, 224 TMUs, 88 ROPs, 11264 MB GDDR5X, 1376 MHz, 352 bit'), which is not gated by the JS bot-challenge. Unlike the core boost clock, the memory clock is unchanged from reference (1376 MHz on both the Founders Edition page and the Gaming Trio page, confirmed by direct fetch of both). 1376 MHz x8 (GDDR5X) = 11 Gbps effective; 11 Gbps x 352-bit / 8 = 484 GB/s, matching the claim exactly. HOWEVER: the claimed corroborating source ariya.io was fetched directly and does NOT state a bandwidth figure at all -- it only mentions '11 GB of VRAM', no GB/s number, no bus width. So the 484 GB/s figure itself checks out via the primary source's own metadata + arithmetic, but the stated corroboration by ariya.io is false/overstated."
+    },
+    {
+      "claim": "1080 Ti, Llama-2 7B Q4_0, llama.cpp CUDA bench (no FA): pp512=1084.41 tok/s, tg128=62.49 tok/s (github.com/ggml-org/llama.cpp/discussions/15013)",
+      "verdict": "CONFIRMED",
+      "note": "Directly fetched the GitHub discussion. It contains exactly 'pp512: 1084.41 +/- 3.01 t/s' and 'tg128: 62.49 +/- 0.06 t/s' for GTX 1080 Ti (compute capability 6.1, 11GB VRAM), submitted by user @ariya, build commit 9c35706, dated 2025-08-02."
+    },
+    {
+      "claim": "1080 Ti, Llama-2 7B Q4_0, llama.cpp CUDA bench (with FA): pp512=1138.14 tok/s, tg128=61.38 tok/s; modest pp gain, negligible/slightly-negative tg change on Pascal",
+      "verdict": "CONFIRMED",
+      "note": "Same GitHub discussion fetch directly returned 'pp512: 1138.14 +/- 2.02 t/s' and 'tg128: 61.38 +/- 0.03 t/s' with FA=1, same submitter/build/GPU. Arithmetic check: pp gain = (1138.14-1084.41)/1084.41 = +4.95% (modest); tg change = (61.38-62.49)/62.49 = -1.78% (slightly negative) -- both characterizations in the claim are accurate given the confirmed numbers."
+    },
+    {
+      "claim": "Plain GTX 1080 (8GB), real Ollama generation, 8B-class Q4 models: Qwen3-8B prompt 230.41/eval 31.74 tok/s; Llama3.1-8B prompt 299.65/eval 34.64 tok/s; ~4096-token default context (xda-developers.com article)",
+      "verdict": "CONFIRMED",
+      "note": "Directly fetched the article. It states exactly: Qwen3(8B) prompt eval 230.41 tok/s / generation 31.74 tok/s; Llama3.1(8B) prompt eval 299.65 tok/s / generation 34.64 tok/s; and 'Ollama with its default 4096 context length' on a Proxmox LXC with GPU passthrough. One caveat: I re-fetched specifically checking quantization and the article does NOT state Q4/Q4_K_M anywhere -- it only names the models by Ollama tag (qwen3:8b, llama3.1:8b) without quant detail. Labeling them 'Q4 models' is a reasonable inference from Ollama's default-pull convention (Ollama's untagged default for most 8B models is Q4_K_M) but is not something the article itself asserts -- flagging as an unverified inference layered onto otherwise-confirmed numbers."
+    },
+    {
+      "claim": "Two 1080 Ti GPUs (22GB combined), Qwen 3.6 27B = 14 tok/s generation at 65K context, full OpenAI-compatible API (X/Twitter post, secondary reference only)",
+      "verdict": "CONFIRMED",
+      "note": "Direct curl fetch of the X post URL got HTTP 200 with the tweet's full text embedded server-side in JSON-LD/React initial-state blobs (not gated behind login for this content). Exact text recovered: 'Running Qwen 3.6 27B locally on hardware from 2016.\\n\\n2x GTX 1080 Ti (Pascal, sm_61) - 10-year-old GPUs.\\n14 tok/s generation, 65K context, full OpenAI API.\\n\\nHardware: HP Z840 workstation\\n - 2x Xeon E5-2650 v3 (40 threads)\\n - 128GB DDR4 ECC\\n - 2x GTX 1080 Ti (22GB VRAM total)' by author Daniel Moll (@rumgewieselt), dated 2026-04-26. All specific figures in the claim (22GB combined, Qwen 3.6 27B, 14 tok/s, 65K context, full OpenAI API) match verbatim. The claim's own hedge that this is a 'secondary, order-of-magnitude reference only' source is appropriate -- it's a single self-reported anecdote with no independent reproduction, but the text itself is accurately transcribed."
+    }
+  ]
+}

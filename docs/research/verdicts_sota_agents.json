@@ -1,0 +1,35 @@
+{
+  "front": "Adversarial verification against first-hand fetches of the two primary sources (ar5iv HTML rendering of arXiv:2206.11795 \"Video PreTraining (VPT)\" and arXiv:2305.16291 \"Voyager\"). All 6 claims CONFIRMED — every number matched an exact quoted sentence from the source text itself (not taken on the researcher's word). One nuance surfaced on claim 1: the RL fine-tuning run that hits 2.5% used a purely item-based *extrinsic* reward (rewards for obtaining logs → planks → tools → diamond pickaxe), but the RL objective also adds an auxiliary KL-divergence *loss* term against the frozen pretrained policy (regularization to prevent catastrophic forgetting) — this KL term is a loss, not a reward-shaping signal, so \"extrinsic reward only\" remains an accurate characterization of the reward function itself, but should not be read as \"vanilla PPO with no other loss terms.\"",
+  "verdicts": [
+    {
+      "claim": "VPT diamond pickaxe success rate (RL fine-tuned, extrinsic reward only) = 2.5%",
+      "verdict": "CONFIRMED",
+      "note": "Source (ar5iv.labs.arxiv.org/html/2206.11795) states verbatim: \"it achieves over 80% reliability on iron pickaxes, almost 20% reliability on collecting diamonds, and 2.5% reliability on obtaining a diamond pickaxe.\" Figure caption confirms the model \"crafts a diamond pickaxe in 2.5% of episodes.\" Achieved via 3-phase training (web pretraining -> BC fine-tune to early-game data -> RL fine-tune). Reward function itself is a hand-crafted item-collection (extrinsic) reward per Appendix G (\"Agents are rewarded for each item obtained in the sequence...\"). Caveat: RL objective also includes an auxiliary KL-divergence LOSS to the frozen pretrained policy (regularizer against catastrophic forgetting) -- this is separate from the reward signal, so 'extrinsic reward only' describes the reward function accurately but the training objective is not reward-only in the loss sense."
+    },
+    {
+      "claim": "VPT IDM contractor-labeled training data = 1,962 hours",
+      "verdict": "CONFIRMED",
+      "note": "Source states verbatim: \"our best IDM trains on only 1962 hours of data (compared to the ~70k hours of clean data we collected from the internet) and achieves 90.6% keypress accuracy and a 0.97 R^2 for mouse movements.\""
+    },
+    {
+      "claim": "VPT foundation-model pretraining video (filtered internet Minecraft footage) = ~70,000 hours (from ~270k hrs filtered)",
+      "verdict": "CONFIRMED",
+      "note": "Source confirms ~70,000 hours of filtered 'clean' Minecraft footage (the web_clean dataset) used for foundation model training, derived from an initial collection of ~270k hours of video before filtering. The ~70k figure is corroborated independently in the IDM-data sentence above (\"compared to the ~70k hours of clean data we collected from the internet\")."
+    },
+    {
+      "claim": "VPT foundation model training compute = 9 days on 720 V100 GPUs",
+      "verdict": "CONFIRMED",
+      "note": "Source states training required \"~9 days on 720 V100 GPUs\" to complete approximately 30 epochs of training."
+    },
+    {
+      "claim": "VPT observation resolution = 128x128 px (downsampled from 640x360 render)",
+      "verdict": "CONFIRMED",
+      "note": "Source confirms model observations were downsampled to \"128x128\" as input, reduced from a native render resolution of \"640x360\" pixels."
+    },
+    {
+      "claim": "Voyager unique items discovered = 63 items (3.3x prior SOTA)",
+      "verdict": "CONFIRMED",
+      "note": "Source (arxiv.org/html/2305.16291) states verbatim: \"Voyager's superiority is evident in its ability to consistently make new strides, discovering 63 unique items within 160 prompting iterations, 3.3x many novel items compared to its counterparts.\" The abstract also states Voyager \"obtains 3.3x more unique items\" than prior SOTA."
+    }
+  ]
+}

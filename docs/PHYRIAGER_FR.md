@@ -4,6 +4,14 @@ Status: `0.1.0-experimental`. This is **Phyriager's own** FR registry (the *what
 and why*), separate from Phyriad's pillar FRs in `docs/canon/`. Companion impl
 doc: [`PHYRIAGER_FR_IMPL.md`](PHYRIAGER_FR_IMPL.md) (the *how*).
 
+> **[Identity note 2026-07-08 — the holonic justification is RELEASED.]** The
+> operator dropped the holonic framing (see [`VISION.md`](VISION.md) identity
+> note; mirror of Phyriad's 2026-07-02 pivot). The "holon-substrate / the fleet
+> is a holarchy" language below is retained as the historical framing; the FR
+> GATE MECHANICS (the two-scope Q1 rule, the recursive procedure) never depended
+> on the ontology and remain fully in force. Read "holon" below as "decision
+> module"; no design decision is justified "because holonic" from this date.
+
 ## Why Phyriager owns these (and Phyriad must not)
 
 Phyriager is a **consumer** of Phyriad built entirely on its dogmas + protocols,

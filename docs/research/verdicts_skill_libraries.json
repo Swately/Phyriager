@@ -1,0 +1,35 @@
+{
+  "front": "All 6 claims verified against primary sources fetched first-hand. 5 CONFIRMED outright; 1 (claim 6) CONFIRMED but with a minor imprecision in the \"top-k plateau\" framing that's worth flagging.",
+  "verdicts": [
+    {
+      "claim": "Odyssey skill library size = 40 primitive skills + 183 compositional skills (223 total)",
+      "verdict": "CONFIRMED",
+      "note": "Fetched https://arxiv.org/abs/2407.15325 directly. Exact quote found: 'An interactive agent with an open-world skill library that consists of 40 primitive skills and 183 compositional skills.' 40+183=223 arithmetic checks out."
+    },
+    {
+      "claim": "JARVIS-1 memory size after 4 epochs = 425 successful trajectories",
+      "verdict": "CONFIRMED",
+      "note": "Fetched https://arxiv.org/html/2311.05997 directly. Exact quote found in Figure 7's caption: 'After 4 epochs of learning, JARVIS-1 had accumulated a total of 425 successful trajectories in its memory.'"
+    },
+    {
+      "claim": "MineEvolve library size at 400 episodes = 143 skills + 191 remedies; 1216 retrieved tokens; 0.25s retrieval latency",
+      "verdict": "CONFIRMED",
+      "note": "The claimed URL (arxiv.org/pdf/2603.13131) initially returned unreadable binary/image PDF content, so this was re-verified via the HTML rendering at https://arxiv.org/html/2603.13131v3 (same paper, correct arXiv ID, title 'MineEvolve: Self-Evolution with Accumulated Knowledge for Long-Horizon Embodied Minecraft Agents' confirmed via arxiv.org/abs/2603.13131 and independent web search). Full Table 7 was transcribed row-by-row (0/50/100/200/400 eps checkpoints) and the 400-eps row reads exactly: 143 skills, 191 remedies, 1216 retrieved tokens, 0.25s retrieval latency, 8.31 eval LLM calls. Note the researcher's cited PDF link is not directly readable — the HTML variant should be cited instead. Confidence note in the original claim ('single-pass extraction') is reasonable to keep since the PDF itself resisted direct extraction, though the HTML fetch independently corroborated all four numbers via two separate fetch passes (one primed, one asking for a raw table transcription) that agreed exactly."
+    },
+    {
+      "claim": "Goal-Oriented-Graph vs GraphRAG fragmentation = 703 nodes / 1,653 edges (GoG) vs 12,388 nodes / 18,347 edges (GraphRAG) from identical source — ~18x more fragmentation for entity-level graphs",
+      "verdict": "CONFIRMED",
+      "note": "Fetched https://arxiv.org/html/2505.18607v2 directly. Exact quote: 'our GoG consists of 703 nodes and 1,653 edges, whereas the knowledge graph constructed using GraphRAG contains 12,388 nodes and 18,347 edges from the same source.' Node counts match exactly. The '~18x' figure is an approximation of the true node-count ratio (12388/703 = 17.6x); edge ratio is lower (11.1x). The claim's phrasing 'fragmentation' and '~18x' is a reasonable rounded characterization of the node-count blowup, not a verbatim paper figure, but the underlying raw numbers are exact matches."
+    },
+    {
+      "claim": "Goal-level vs entity-level retrieval success on hard tasks = GoG 72.3% vs hierarchical-KG 5.6% vs GraphRAG 0% on gold-tier tasks",
+      "verdict": "CONFIRMED",
+      "note": "Fetched https://arxiv.org/html/2505.18607v2 directly. Gold-group figures found: GoG '72.3 ± 6.4', Hierarchical KG '5.6 ± 3.5', GraphRAG '0.00'. All three numbers match the claim exactly (as means, with the paper also reporting error bars/std the claim omits, which does not change the verdict)."
+    },
+    {
+      "claim": "GoG merge/dedup threshold = cosine similarity >= 0.92 on name embedding + matching pre/postconditions triggers merge; retrieval accuracy plateaus at top-k >= 2-3",
+      "verdict": "CONFIRMED",
+      "note": "Fetched https://arxiv.org/html/2505.18607v2 directly (two passes). Threshold confirmed exactly: 'θ = 0.92 with nomic-text-embed-v1.5' for name-embedding similarity, with merge triggered when 'name_sim >= θ' and pre/postconditions also show high cosine similarity — matches the claim precisely. For the top-k plateau: the paper's own words are 'increasing k leads to only a marginal improvement in query accuracy, highlighting the robustness of our goal matching strategy' (no single explicit 'k=2-3' sentence), but Table 5 data corroborates the claim's framing: k=1 -> .97, k=2 -> .985-.988, k=3 -> .987-.989, k=4/k=5 -> similar to k=3. So the accuracy curve does flatten starting around k=2, and is essentially flat by k=3, supporting 'plateaus at top-k >= 2-3' as an accurate paraphrase rather than a verbatim quote. Minor precision note: the biggest single jump is actually k=0->k=1 (.87-.95 -> .97) and k=1->k=2, with k=2->k=3 being the point of true marginal-only gain — so 'plateau begins at k=2-3' is defensible but the claim could be read as slightly generous about where the knee occurs."
+    }
+  ]
+}

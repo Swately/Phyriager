@@ -1,0 +1,195 @@
+{
+  "front": "GTX 1080 Ti (Pascal GP102, cc 6.1, 11GB, no tensor cores, FP16 = 1:64 of FP32 — techpowerup-verified) is a viable but constrained host for BOTH a small VLM and a tool-calling planner. llama.cpp/Ollama are the only realistic runtimes — vLLM officially requires cc≥7.0 (needs flash-attention) and users report giving up trying to force Pascal support; exllamav2 has no confirmed Pascal support and its own lineage (exllama) explicitly warns Pascal's poor FP16 hurts perf; Aphrodite (wraps exllamav2 kernels) claims Pascal support but is unverified beyond a marketing blog. Real tok/s on a 1080-class GPU for 7-8B Q4 models cluster around 60 tok/s (raw llama.cpp bench, best case) to 30-35 tok/s (real Ollama-wrapped generation, more representative) — both directly sourced. Tool-calling reliability drops off sharply under ~7B unless specifically fine-tuned (academic TinyLLM paper: 1-3B models hit only 55-66% BFCL accuracy even WITH hybrid SFT+RL optimization; a separate ~3,000-call real-harness benchmark found sub-7B models \"emit malformed tool calls past trivial single-step tasks\"). Given the project's planner role is narrow (select/parameterize a fixed set of C++ reflex modes — mostly single-step calls), an 4-8B model with GBNF-grammar-constrained JSON decoding is the pragmatic floor; smaller models are workable ONLY for shallow single-step selection, not complex multi-argument planning. VRAM math (weights+KV) comfortably allows a small VLM (0.5-2B) plus a 4-8B planner co-resident, or a stronger 7-8B VLM swapped sequentially with keep_alive.",
+  "key_findings": [
+    {
+      "claim": "GTX 1080 Ti FP16 throughput is 177.2 GFLOPS vs 11.34 TFLOPS FP32 — exactly the stated 1:64 ratio; consumer Pascal (GP102/GP104) has no fast FP16 path (only GP100/Tesla P100 gets 2x FP16).",
+      "evidence": "TechPowerUp GPU database spec figures (177.2 GFLOPS FP16 / 11.34 TFLOPS FP32 / 354.4 GFLOPS FP64) plus corroborating note that GP100 alone gets 2x FP16 throughput while GP104-class chips get 1/64.",
+      "source": "https://www.techpowerup.com/gpu-specs/msi-gtx-1080-ti-gaming-trio.b4986 ; corroborated via search of GP100 vs GP104 FP16 differential"
+    },
+    {
+      "claim": "vLLM does not officially support compute capability 6.1 (requires ≥7.0 because of a flash-attention dependency); a community PR exists to add Pascal support but with feature loss (no triton-based prefix caching), and at least one user gave up after a day trying to force it to work on a GTX 1080.",
+      "evidence": "GitHub issue thread (installation failure on Pascal), GitHub issue #963 (feature request for cc<7.0), and PR #4409 (community Pascal-support patch) all corroborate the same conclusion from three independent vLLM-repo sources.",
+      "source": "https://github.com/vllm-project/vllm/issues/19542 ; https://github.com/vllm-project/vllm/issues/963 ; https://github.com/vllm-project/vllm/pull/4409"
+    },
+    {
+      "claim": "exllamav2 has no confirmed, documented Pascal support; its predecessor project (exllama) explicitly states Pascal-or-older GPUs with poor FP16 'aren't going to perform well.' Aphrodite Engine (which reuses exllamav2 kernels) advertises Pascal (GTX 1080, P100) support, but this claim is from a secondary blog, not the Aphrodite docs directly, and was not independently verified in this pass.",
+      "evidence": "exllama README language on Pascal FP16 weakness surfaced in search synthesis; Aphrodite Pascal-support claim only found via a third-party deployment blog (Spheron), not the Aphrodite GitHub docs themselves.",
+      "source": "https://github.com/turboderp/exllama ; https://www.spheron.network/blog/deploy-aphrodite-engine-gpu-cloud/ (secondary, unverified against primary Aphrodite docs)"
+    },
+    {
+      "claim": "Ollama officially supports Pascal (min compute capability 5.0+), with driver 570+ recommended for compute-capability-5.0-6.2 cards — GTX 1080 Ti is squarely inside the supported range.",
+      "evidence": "Ollama's own hardware-support documentation states the 5.0 minimum and Pascal-range driver requirement.",
+      "source": "https://docs.ollama.com/gpu"
+    },
+    {
+      "claim": "llama.cpp's CUDA backend runs Flash Attention on Pascal only via a non-tensor-core 'vec' fallback kernel (head sizes 64/128 only), and this fallback has a known crash/bug at long context (>~24K tokens) on Pascal specifically — a real but avoidable risk given this project's short tactical-decision context.",
+      "evidence": "llama.cpp GitHub discussion on running Pascal GPUs (confirms 'vec fallback, no MMA/WMMA') plus a live bug report reproducing a flash-attention crash at >24K context specifically on Pascal.",
+      "source": "https://github.com/ggml-org/llama.cpp/discussions/19248 ; https://github.com/ggml-org/llama.cpp/issues/22032"
+    },
+    {
+      "claim": "Real-world (non-benchmark-tool) llama.cpp/Ollama throughput on a Pascal 1080-class GPU for 8B-class Q4 models is roughly 30-35 tok/s generation, meaningfully lower than the ~60 tok/s reported by the raw llama.cpp bench utility for a comparable 7B Q4_0 model on a 1080 Ti — a real, sourced spread that should be assumed for latency planning rather than the more optimistic bench-tool number.",
+      "evidence": "Two independently-sourced datasets: (1) llama.cpp's own community benchmark scoreboard shows 1080 Ti at pp512=1084-1138 tok/s / tg128=61-62 tok/s for Llama-2 7B Q4_0; (2) a hands-on Ollama test on a plain GTX 1080 (8GB, weaker than the Ti) got Qwen3-8B eval=31.74 tok/s and Llama3.1-8B eval=34.64 tok/s under real generation load.",
+      "source": "https://github.com/ggml-org/llama.cpp/discussions/15013 ; https://www.xda-developers.com/i-ran-local-llms-on-a-dead-gpu-and-the-results-surprised-me/"
+    },
+    {
+      "claim": "Tool-calling reliability at small model scale is NOT free: sub-7B models tested with a real MCP/Cline harness (~3,000 graded calls) 'emit malformed tool calls past trivial single-step tasks'; an academic paper (TinyLLM, focused specifically on edge-device SLM agentic tool-use via BFCL) found even 1-3B models specially fine-tuned with SFT+RL/DPO only reach 55.62% multi-turn / up to 65.74% overall BFCL accuracy — i.e. reliable ONLY for shallow, single-step calls, not complex multi-turn planning, and only after deliberate optimization the base checkpoint won't have out of the box.",
+      "evidence": "PromptQuorum ran a controlled, fixed-harness study (Cline+Goose/MCP, 4 tool servers, 50 prompts x3 repeats x multiple models) explicitly stating sub-7B models fail past trivial tasks; the TinyLLM arXiv paper (2511.22138) reports the 55.62%/65.74% ceiling for 1-3B models under hybrid optimization, evaluated on BFCL.",
+      "source": "https://www.promptquorum.com/power-local-llm/best-local-models-tool-calling-2026 ; https://arxiv.org/abs/2511.22138"
+    },
+    {
+      "claim": "Contradicting evidence exists at very small scale on a much narrower test: a different, much smaller-N benchmark claims Qwen3-1.7B hits a 0.960 'reliability score' and is 'the only model to get all three hard prompts right' — but this is a 3-hard-prompt test, far weaker evidence than PromptQuorum's ~3,000-call harness or the academic BFCL paper, and should not be trusted over them.",
+      "evidence": "Search-engine summary only; source not independently re-fetched/verified in this pass because the underlying page could not be pinned down to a specific, checkable methodology.",
+      "source": "unverified secondary search snippet, not re-fetched — flagged as low confidence"
+    },
+    {
+      "claim": "MiniCPM-V naming is a trap: 'MiniCPM-V-2.6' is an 8B-class model (7.61B LLM + 504M projector, Q4_K_M = 5.7GB total), while the newer-numbered 'MiniCPM-V-4.6' is actually a MUCH smaller ~1.2B model (Qwen3.5-0.8B backbone + SigLIP2-400M vision encoder, Q4_K_M language file = only 529MB). Version number does not track size in this family.",
+      "evidence": "Directly fetched both HuggingFace/Ollama model card pages and cross-checked exact file sizes and parameter counts.",
+      "source": "https://huggingface.co/openbmb/MiniCPM-V-4.6-gguf ; https://ollama.com/openbmb/minicpm-v2.6:q4_K_M"
+    },
+    {
+      "claim": "llama.cpp GBNF grammar constraints can force syntactically-valid JSON/tool-call output structurally (independent of model tool-calling training), which is the strongest lever available for improving reliability on an underpowered planner model — though it doesn't guarantee semantically-correct tool/argument SELECTION, and has known limits with PCRE-style regex in JSON schemas and with running out of tokens mid-structure.",
+      "evidence": "llama.cpp's own grammar README plus a GitHub issue documenting JSON-Schema-to-GBNF failures with regex shorthands (\\d, \\w, \\s).",
+      "source": "https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md ; https://github.com/ggml-org/llama.cpp/issues/22314"
+    },
+    {
+      "claim": "KV-cache quantization (Q8_0/Q4_0) in llama.cpp REQUIRES flash attention to be enabled to actually save time (without FA the cache must be dequantized every attention step, which can be slower than not quantizing) — this interacts with the Pascal FA caveat above (FA works on Pascal only via the non-tensor vec-fallback path, and has a bug at long context), so aggressive KV quantization on a 1080 Ti is a real but nontrivial optimization, best kept to short/moderate context.",
+      "evidence": "Direct statement from a technical llama.cpp KV-cache optimization writeup plus corroborating GitHub discussion on quantized KV cache tradeoffs at long context (Q4_0 up to 92% slower at 64K context due to dequant overhead).",
+      "source": "https://medium.com/rigel-computer-com/optimize-your-gpu-kv-cache-for-llama-cpp-opencode-co-13b6bc74f5ec ; https://github.com/ggml-org/llama.cpp/discussions/20969"
+    },
+    {
+      "claim": "No direct evidence was found of any VLM (Qwen-VL family, MiniCPM-V, InternVL, Gemma vision, Moondream) being evaluated specifically on Minecraft-style game screenshots for scene-description accuracy. Minecraft-agent literature (STEVE-EYE, MineDreamer, OmniJARVIS, JARVIS-VLA) exists but evaluates action/planning success, not raw VLM captioning fidelity on vanilla Minecraft frames — this is a genuine, unfilled evidence gap for MC-scene aptitude specifically.",
+      "evidence": "Searches for 'Minecraft VLM screenshot benchmark' surfaced Minecraft-agent RL/planning papers, not VLM-captioning-accuracy studies; general-purpose VLM benchmarks (OCRBench, ScreenSpot, MMBench, etc.) do not include a Minecraft category.",
+      "source": "https://arxiv.org/html/2303.10571v2 (Minecraft VLM planning, not captioning-accuracy eval) — treated as a gap, see gaps[]"
+    }
+  ],
+  "numbers": [
+    {
+      "name": "GTX 1080 Ti FP16 throughput",
+      "value": "177.2 GFLOPS (= FP32 11.34 TFLOPS / 64)",
+      "source": "https://www.techpowerup.com/gpu-specs/msi-gtx-1080-ti-gaming-trio.b4986"
+    },
+    {
+      "name": "GTX 1080 Ti memory bandwidth",
+      "value": "484 GB/s (11GB GDDR5X, 352-bit bus)",
+      "source": "https://www.techpowerup.com/gpu-specs/msi-gtx-1080-ti-gaming-trio.b4986 ; corroborated by https://ariya.io/2026/02/gtx-1080-ti-for-local-llm/"
+    },
+    {
+      "name": "1080 Ti, Llama-2 7B Q4_0, llama.cpp CUDA bench (no FA)",
+      "value": "pp512 = 1084.41 tok/s, tg128 = 62.49 tok/s",
+      "source": "https://github.com/ggml-org/llama.cpp/discussions/15013"
+    },
+    {
+      "name": "1080 Ti, Llama-2 7B Q4_0, llama.cpp CUDA bench (with FA)",
+      "value": "pp512 = 1138.14 tok/s, tg128 = 61.38 tok/s (FA gives modest pp gain, ~negligible/slightly negative tg change on Pascal)",
+      "source": "https://github.com/ggml-org/llama.cpp/discussions/15013"
+    },
+    {
+      "name": "Plain GTX 1080 (8GB, weaker than Ti), real Ollama generation, 8B-class Q4 models",
+      "value": "Qwen3-8B: prompt 230.41 tok/s / eval 31.74 tok/s; Llama3.1-8B: prompt 299.65 tok/s / eval 34.64 tok/s; ~4096-token default context",
+      "source": "https://www.xda-developers.com/i-ran-local-llms-on-a-dead-gpu-and-the-results-surprised-me/"
+    },
+    {
+      "name": "Two 1080 Ti GPUs (22GB combined), Qwen 3.6 27B",
+      "value": "14 tok/s generation at 65K context, full OpenAI-compatible API",
+      "source": "https://x.com/rumgewieselt/status/2048504486398681303 (X/Twitter post, secondary — order-of-magnitude reference only)"
+    },
+    {
+      "name": "AMD Radeon 780M iGPU (RDNA3, Vulkan backend), 7B Q4 / 3B Q4",
+      "value": "7B Q4: 12-20 tok/s; 3B Q4: 30-50 tok/s",
+      "source": "https://zenvanriel.com/ai-engineer-blog/local-ai-integrated-graphics-vulkan-offload/"
+    },
+    {
+      "name": "Modern 8-core laptop CPU-only baseline, 7B Q4",
+      "value": "3-7 tok/s",
+      "source": "https://zenvanriel.com/ai-engineer-blog/local-ai-integrated-graphics-vulkan-offload/"
+    },
+    {
+      "name": "Qwen2.5-VL-7B-Instruct, Q5_K_M GGUF",
+      "value": "5.4 GB download size, 125K context window",
+      "source": "https://ollama.com/ingu627/Qwen2.5-VL-7B-Instruct-Q5_K_M"
+    },
+    {
+      "name": "MiniCPM-V-2.6 (8B-class), Q4_K_M",
+      "value": "7.61B LLM + 504M projector = 5.7GB total (4.7GB model + 1.0GB projector); OpenCompass avg score 65.2 across 8 benchmarks",
+      "source": "https://ollama.com/openbmb/minicpm-v2.6:q4_K_M"
+    },
+    {
+      "name": "MiniCPM-V-4.6 (much smaller, confusingly numbered), Q4_K_M",
+      "value": "~1.2B total (Qwen3.5-0.8B + SigLIP2-400M); language-model GGUF Q4_K_M = 529MB (F16 full = 1.52GB); mmproj vision-encoder file size not disclosed on the page",
+      "source": "https://huggingface.co/openbmb/MiniCPM-V-4.6-gguf"
+    },
+    {
+      "name": "Moondream 2 (2B), FP16",
+      "value": "~5.2GB VRAM to load in FP16 (quantized int4/int8 variants exist for edge but no sourced exact GGUF file size found)",
+      "source": "secondary source found via search synthesis, not independently re-fetched — see gaps"
+    },
+    {
+      "name": "Gemma 4 E2B (edge, ~2B effective / ~5.1B total elastic params)",
+      "value": "~11.4GB in BF16, down to ~2.9GB at 4-bit (Q4_0) quantization; natively multimodal (text/image/video/audio)",
+      "source": "https://ai.google.dev/gemma/docs/core"
+    },
+    {
+      "name": "Qwen3-VL family sizes",
+      "value": "Dense variants at 2B/4B/8B/32B plus MoE 30B-A3B/235B-A22B; native vision support for 4B/8B confirmed in Ollama; 256K context (expandable to 1M)",
+      "source": "https://arxiv.org/abs/2511.21631 (Qwen3-VL Technical Report) ; corroborated by Ollama-focused search summary"
+    },
+    {
+      "name": "Qwen3 8B / 8B-class model, Q4_K_M weight footprint",
+      "value": "~5.5-6.5GB VRAM (rule-of-thumb range cited across multiple secondary sources; not independently derived from a primary spec sheet)",
+      "source": "secondary blog aggregation, https://localllm.in/blog/llamacpp-vram-requirements-for-local-llms — treated as approximate, see gaps"
+    },
+    {
+      "name": "KV-cache growth for ~9B-class models",
+      "value": "roughly +1-2GB VRAM going from 8K to 32K context (implies ~0.3-0.5GB per 8K tokens as a rough extrapolation)",
+      "source": "secondary blog aggregation, not independently derived — see gaps"
+    },
+    {
+      "name": "llama.cpp Flash Attention on Pascal",
+      "value": "uses 'vec' fallback path (no MMA/WMMA tensor-core kernels), restricted to head sizes 64/128; known crash bug (MUL_MAT/cudaStreamSynchronize failure) beyond ~24K context specifically on Pascal",
+      "source": "https://github.com/ggml-org/llama.cpp/discussions/19248 ; https://github.com/ggml-org/llama.cpp/issues/22032"
+    },
+    {
+      "name": "vLLM minimum compute capability",
+      "value": "7.0+ (hard dependency on flash-attention); GTX 1080 Ti's 6.1 is below this floor for the official build",
+      "source": "https://github.com/vllm-project/vllm/issues/963 ; https://github.com/vllm-project/vllm/issues/19542"
+    },
+    {
+      "name": "Ollama minimum compute capability",
+      "value": "5.0+ (driver 570+ recommended for the 5.0-6.2 range that includes the 1080 Ti's 6.1)",
+      "source": "https://docs.ollama.com/gpu"
+    },
+    {
+      "name": "BFCL-v4 leaderboard (large/cloud-tier models, for calibration only — not small local models)",
+      "value": "Qwen3.7 Max leads at 0.750; Qwen3.5-27B at 0.685 ($0.30/M input tokens)",
+      "source": "https://llm-stats.com/benchmarks/bfcl-v4"
+    },
+    {
+      "name": "TinyLLM (arXiv 2511.22138) — 1-3B SLMs, BFCL, hybrid SFT+RL/DPO optimization",
+      "value": "up to 65.74% overall BFCL accuracy; 55.62% multi-turn accuracy — this is the FINE-TUNED ceiling, not out-of-the-box performance",
+      "source": "https://arxiv.org/abs/2511.22138"
+    },
+    {
+      "name": "PromptQuorum real-harness tool-calling reliability (large/mid local models, for calibration)",
+      "value": "Llama 3.3 70B ~97%; Qwen3-Coder 30B ~96%(code)/91%(non-code); Gemma 4 27B ~95%; GLM-5.1 32B ~94%; Qwen3 32B ~93% — sub-7B models explicitly reported to fail past trivial single-step tasks (no numeric score given for them)",
+      "source": "https://www.promptquorum.com/power-local-llm/best-local-models-tool-calling-2026"
+    }
+  ],
+  "recommendations": [
+    "OPTION A — 'always-warm, narrow-scope' co-resident pair (recommended default): MiniCPM-V-4.6 (~1.2B, Q4_K_M language file 529MB + F16 mmproj, likely well under 1.5GB total) permanently resident as the frame-glance VLM, plus Qwen3 4B (Q4_K_M, ~2.5-3GB) permanently resident as the planner, both via llama.cpp/Ollama CUDA on the 1080 Ti. Combined weights ~4-4.5GB, leaving ~6.5GB+ for KV cache and headroom — trivially fits OLLAMA_MAX_LOADED_MODELS=2 with generous keep_alive (no swap latency, ever). Tradeoff: MiniCPM-V-4.6's ~0.8B LLM backbone is far below the 65.2-OpenCompass-scoring 8B-class MiniCPM-V-2.6, so scene-description fidelity on complex frames (multiple threats, cluttered inventory UI) is unverified and likely weaker — treat this as the FAST/frequent reflex-tier glance, not the source of truth for hard decisions. Constrain the planner's tool schema to be as shallow/single-step as possible (matches the PromptQuorum finding that sub-7B models are viable for single-step calls) and wrap every planner call in llama.cpp GBNF grammar constraints derived from the tool JSON schema to structurally force valid syntax regardless of the 4B model's training quality.",
+    "OPTION B — 'periodic strategic tier' with sequential swap: when Option A's fast VLM flags something ambiguous/high-stakes, cold-swap in Qwen2.5-VL-7B-Instruct Q5_K_M (5.4GB, confirmed download size) or Qwen3-VL-4B/8B (native Ollama vision support) for a single higher-fidelity scene read, then swap back. This does NOT fit co-resident with an 8B planner (5.4GB VLM + ~6GB 8B planner ≈ 11.4GB+ KV cache would exceed 11GB) — must be sequential, gated by Ollama's model manager (OLLAMA_KEEP_ALIVE tuned short for the heavy VLM so it unloads promptly). Swap latency itself was NOT found sourced numerically in this pass (flagged as a gap) — budget for it empirically before relying on this tier for anything latency-sensitive (e.g. combat).",
+    "OPTION C — offload the VLM to the AMD iGPU via llama.cpp Vulkan backend, freeing the entire 11GB for the planner: sourced Vulkan-iGPU numbers (12-20 tok/s for 7B Q4, 30-50 tok/s for 3B Q4 on an AMD Radeon 780M) suggest a MiniCPM-V-2.6-class (8B, 5.7GB Q4_K_M) or a 3B-class VLM is plausible on iGPU at usable-but-not-fast rates, while Qwen3 8B (Q4_K_M, ~6GB) runs solo on the 1080 Ti with maximal KV-cache headroom (multi-tens-of-thousands of tokens of context, comfortably supporting a long tactical/advancement-tracking prompt). This is the most VRAM-generous option and cleanly isolates VLM and planner failure domains, at the cost of the VLM being meaningfully slower and running on an architecturally unverified iGPU model (the sourced number is for a Radeon 780M RDNA3 chip specifically, not confirmed to be the same iGPU in this rig) — verify the actual AMD iGPU model and re-benchmark before committing to this path.",
+    "Regardless of option chosen: (1) do NOT attempt vLLM on the 1080 Ti — three independent primary sources (two GitHub issues + a merge-attempt PR) converge on 'not officially supported, community patches lose features, real users give up' — this is not worth the engineering time; (2) treat exllamav2/EXL2 as unproven on Pascal — either skip it or budget a short spike to test Aphrodite's claimed Pascal support against a primary source before depending on it; (3) keep any context length modest and avoid enabling KV-cache quantization + long context simultaneously on this GPU, given llama.cpp's own documented Pascal-specific flash-attention crash bug above ~24K tokens; for a ~200-token tactical decision at a realistically-sized prompt (a few hundred to low-thousands of tokens of game-state context), expect roughly 3-8 seconds end-to-end latency for an 8B-class planner under real (Ollama-wrapped) conditions, or roughly 2-4 seconds for a 4B-class planner — both EXTRAPOLATED from the sourced 30-65 tok/s range above, not directly measured for this exact prompt/output shape, so treat as a planning estimate to be replaced with an in-repo measurement before any latency-critical (e.g. combat) commitment."
+  ],
+  "gaps": [
+    "No source was found benchmarking any VLM specifically on Minecraft (or Minecraft-like block-world) screenshots for scene-description/captioning ACCURACY (object identification, threat detection, terrain reading). Minecraft-agent papers found (STEVE-EYE, MineDreamer, OmniJARVIS, JARVIS-VLA) evaluate end-to-end action/task success, not raw VLM perceptual fidelity — this must be measured empirically in-repo (feed real Phyriager frames to candidate VLMs and grade the captions by hand) before trusting any of these models for the perception layer.",
+    "Model-swap latency in Ollama (unload one model + load another into an already-warm CUDA context) was not found as a sourced concrete number anywhere in this pass — only qualitative statements about keep_alive/cold-start behavior. This directly affects the viability of Option B (sequential VLM/planner swap) and should be measured directly.",
+    "Exact VRAM arithmetic (weights + KV cache at a specific context length, e.g. 4K/8K tokens) for Qwen3 4B/8B and Qwen3-VL-4B/8B was only found as rough secondary-blog rules of thumb (~5.5-6.5GB for 8B Q4_K_M weights, ~0.3-0.5GB KV cache per 8K context for ~9B-class models) — not derived from a primary spec sheet or a first-hand `llama-server --verbose` VRAM report. Should be re-derived from actual GGUF metadata (n_layer, n_embd, n_head_kv) before finalizing a stack.",
+    "Aphrodite Engine's claimed Pascal (GTX 1080/P100) support was sourced only from a third-party deployment blog (Spheron), not Aphrodite's own GitHub README/docs — not independently verified in this pass.",
+    "The 'Qwen3-1.7B scores 0.960 reliability, gets all 3 hard prompts right' claim surfaced only as a low-N (3 hard-prompt), unverified secondary search snippet; the underlying source/methodology was not re-fetched or confirmed, and it directly contradicts the much larger-N PromptQuorum finding that sub-7B models fail past trivial tasks. Treat the 0.960 figure as unreliable until traced to a primary source.",
+    "No exact quantized (int4/int8 GGUF) VRAM footprint was confirmed first-hand for Moondream 2 or Moondream 3/Photon — only the unquantized FP16 ~5.2GB figure was found, plus qualitative mentions of int4/int8 edge variants without file sizes.",
+    "The AMD iGPU actually present in this rig (model/generation) was not specified in the prompt beyond 'an AMD iGPU exists' — the sourced Vulkan-offload numbers (Radeon 780M, RDNA3) may not transfer to whatever iGPU is actually installed; needs to be identified and, ideally, benchmarked directly.",
+    "FP16:FP32 1:64 ratio was confirmed for GTX 1080 Ti (GP102) via TechPowerUp's own listed FP16 spec (177.2 GFLOPS), not via an NVIDIA whitepaper table broken out by chip (GP100 vs GP102 vs GP104) — high confidence given the number matches the well-known Pascal-consumer 1:64 pattern, but a primary NVIDIA architecture-whitepaper citation for GP102 specifically was not located.",
+    "No first-hand benchmark was found for InternVL3-2B/8B, Gemma-4-12B (vision), or Qwen3-VL-4B/8B running specifically on a GTX 1080/1080 Ti — VRAM and tok/s figures for these models come from general (non-Pascal) sources or model-card metadata only, and should be spot-checked on the actual target GPU."
+  ],
+  "full_detail_markdown": "## FRONT 5 — Local LLM Stack for GTX 1080 Ti (Phyriager)\n\n### (c) Runtime constraints on Pascal / compute capability 6.1 — the load-bearing finding\n\n| Runtime | Pascal (cc 6.1) status | Evidence |\n|---|---|---|\n| **llama.cpp (CUDA backend)** | Fully works, mature. Flash Attention runs via a **non-tensor-core \"vec\" fallback** kernel (Pascal has no MMA/WMMA units), limited to head sizes 64/128, and has a **documented crash bug beyond ~24K context** specifically on Pascal. | https://github.com/ggml-org/llama.cpp/discussions/19248 , https://github.com/ggml-org/llama.cpp/issues/22032 |\n| **Ollama** (wraps llama.cpp) | Officially supported — min compute capability **5.0+**; driver **570+** recommended for the 5.0-6.2 band that includes the 1080 Ti. | https://docs.ollama.com/gpu |\n| **vLLM** | **Not officially supported.** Hard-requires cc ≥7.0 because of a flash-attention dependency. A community PR (#4409) adds partial Pascal support but drops triton-dependent features (e.g. prefix caching); real users report giving up after a full day trying to force it. | https://github.com/vllm-project/vllm/issues/19542 , https://github.com/vllm-project/vllm/issues/963 , https://github.com/vllm-project/vllm/pull/4409 |\n| **exllamav2** | No confirmed/documented Pascal support found. Its predecessor (exllama) explicitly warns Pascal-or-older GPUs with \"poor FP16\" won't perform well. Aphrodite Engine (built on exllamav2 kernels) *claims* Pascal (1080/P100) support, but only via a secondary deployment blog, not Aphrodite's own docs — **unverified**. | https://github.com/turboderp/exllama , https://www.spheron.network/blog/deploy-aphrodite-engine-gpu-cloud/ (secondary) |\n\n**Bottom line:** llama.cpp (raw or via Ollama) is the only realistic runtime for this GPU. Do not spend engineering time on vLLM; treat exllamav2/EXL2 as an unproven side-quest.\n\n### (a) Small VLM landscape\n\n- **MiniCPM-V-2.6** — 8B-class (7.61B LLM + 504M projector). Q4_K_M GGUF = **5.7GB total** (4.7GB model + 1.0GB projector). OpenCompass avg **65.2** across 8 benchmarks, claimed to beat GPT-4o-mini/GPT-4V/Gemini-1.5-Pro/Claude-3.5-Sonnet on single-image understanding (vendor claim, not independently reproduced here), strong OCRBench score. https://ollama.com/openbmb/minicpm-v2.6:q4_K_M , https://github.com/openbmb/MiniCPM-V\n- **MiniCPM-V-4.6** — confusingly, this is a *much smaller* ~1.2B model (Qwen3.5-0.8B backbone + SigLIP2-400M vision encoder). Language-model file at Q4_K_M is only **529MB** (F16 full = 1.52GB); mmproj vision-encoder file size not disclosed on its HF page. Version number does NOT track capability/size in this family — verify which \"MiniCPM-V\" you actually mean before quoting numbers. https://huggingface.co/openbmb/MiniCPM-V-4.6-gguf\n- **Qwen2.5-VL-7B-Instruct** — Q5_K_M GGUF = **5.4GB**, 125K context window (community quant on Ollama). https://ollama.com/ingu627/Qwen2.5-VL-7B-Instruct-Q5_K_M\n- **Qwen3-VL family** — dense variants at 2B/4B/8B/32B (+ MoE 30B-A3B/235B-A22B). Native vision support confirmed for 4B and 8B in Ollama; 256K context, expandable to 1M. Technical report: https://arxiv.org/abs/2511.21631\n- **Gemma 4** (successor line to Gemma 3/3n) — E2B/E4B \"effective-parameter\" elastic edge models are natively multimodal (text+image, and E2B/E4B/12B also natively do video+audio). E2B: ~11.4GB BF16 → ~2.9GB at Q4_0. Official QAT GGUF releases exist. https://ai.google.dev/gemma/docs/core\n- **Moondream 2** (2B) — ~5.2GB VRAM in FP16; strong at zero-shot object detection (a task most MLLMs fail) and UI/element localization (ScreenSpot F1@0.5 improved 60.3→80.4 in one study cited by Roboflow). No independently-verified quantized GGUF VRAM number found (gap). https://blog.roboflow.com/moondream-2/ , https://huggingface.co/vikhyatk/moondream2\n- **InternVL3(.5) 2B/8B** — GGUF quants exist and are llama.cpp-compatible (community quants from bartowski/QuantStack); no Pascal-specific benchmark found (gap). https://huggingface.co/bartowski/OpenGVLab_InternVL3_5-2B-GGUF\n- **MC-scene aptitude for ANY of the above: no direct evidence found** — this is a real gap, not just an omission. Minecraft-agent papers (STEVE-EYE, MineDreamer, OmniJARVIS, JARVIS-VLA) evaluate task/action success, not raw captioning accuracy on vanilla frames. Must be measured empirically.\n\n### (b) Small planner landscape + tool-calling reliability\n\n- **Qwen3 family** (0.6B/1.7B/4B/8B/32B, and newer 3.5/3.6/3.7 lines referenced in mid-2026 sources) is the most-cited local tool-calling option.\n- **BFCL-v4 leaderboard** (large/cloud-tier calibration only, not small local models): Qwen3.7 Max leads at 0.750; Qwen3.5-27B at 0.685. https://llm-stats.com/benchmarks/bfcl-v4\n- **PromptQuorum real-harness study** (Cline+Goose/MCP, 4 tool servers, ~3,000 graded calls): Llama 3.3 70B ~97%, Qwen3-Coder 30B ~96%(code)/91%(non-code), Gemma 4 27B ~95%, GLM-5.1 32B ~94%, Qwen3 32B ~93%. **Sub-7B models (Llama 3.2 1B/3B, Phi-3 Mini, Gemma 2 2B) explicitly reported to emit malformed tool calls past trivial single-step tasks** — no numeric score given because they're described as unreliable outright. https://www.promptquorum.com/power-local-llm/best-local-models-tool-calling-2026\n- **TinyLLM (arXiv 2511.22138)**, an academic paper specifically about small models for agentic/tool tasks on edge devices, evaluated on BFCL: 1-3B models, even WITH hybrid SFT+RL/DPO fine-tuning, cap at **65.74% overall / 55.62% multi-turn accuracy**. This is the fine-tuned ceiling — out-of-the-box small models will likely score lower. https://arxiv.org/abs/2511.22138\n- **A contradicting low-N claim** (\"Qwen3-1.7B: 0.960 reliability, only model to nail all 3 hard prompts\") surfaced only via search synthesis and was not traced to a checkable primary source — treat as unreliable given it conflicts with the two studies above.\n- **Phi-4-mini (3.8B)** supports structured/native function calling out of the box per its own documentation-adjacent sources, runs at 300+ tok/s on an RTX 4090 (not 1080 Ti) and ~2.2GB at Q4 — an option worth a direct empirical test on Pascal given the VRAM headroom it would leave. https://localaimaster.com/models/phi-4-mini\n- **Structural mitigation**: llama.cpp GBNF grammars can force syntactically valid JSON/tool-call structure independent of the model's own training, which is the single strongest lever for improving reliability on an underpowered model — though it does not fix semantic tool/argument SELECTION errors, and has known limits with PCRE-regex JSON schemas and premature token exhaustion. https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md , https://github.com/ggml-org/llama.cpp/issues/22314\n- **Architectural fit**: because this project's planner only needs to select/parameterize a fixed, small set of C++ reflex modes (not open-ended multi-tool multi-turn planning), it sits closer to the \"single-step tool call\" case where even sub-7B models are reported viable — but should still be validated in-repo, not assumed from these external benchmarks.\n\n### (d) Realistic tokens/s on a 1080-class GPU (directly sourced)\n\n| Source | GPU | Model | Numbers |\n|---|---|---|---|\n| llama.cpp community scoreboard | GTX 1080 Ti | Llama-2 7B Q4_0 | pp512=1084-1138 tok/s, **tg128=61-62 tok/s** (best-case, raw bench tool, no real prompt/gen overhead) |\n| llama.cpp community scoreboard | GTX 1080 (non-Ti) | Llama-2 7B Q4_0 | pp512=789-825 tok/s, tg128=45.75-47.50 tok/s |\n| xda-developers hands-on | GTX 1080 (8GB, weaker than Ti) via Ollama | Qwen3-8B / Llama3.1-8B (Q4 default) | **eval 31.74 / 34.64 tok/s** (real generation, 4096 ctx — this is the more representative \"real world\" number) |\n| X/Twitter user report (secondary) | 2× GTX 1080 Ti (22GB combined) | Qwen 3.6 27B | 14 tok/s at 65K context |\n| AMD Radeon 780M iGPU, Vulkan | — | 7B Q4 / 3B Q4 | 12-20 tok/s / 30-50 tok/s |\n| Modern 8-core laptop CPU | — | 7B Q4 | 3-7 tok/s (CPU is clearly the worst option here) |\n\nSources: https://github.com/ggml-org/llama.cpp/discussions/15013 , https://www.xda-developers.com/i-ran-local-llms-on-a-dead-gpu-and-the-results-surprised-me/ , https://x.com/rumgewieselt/status/2048504486398681303 , https://zenvanriel.com/ai-engineer-blog/local-ai-integrated-graphics-vulkan-offload/\n\nThere is a real, unresolved ~2x spread between the raw-bench-tool number (~60 tok/s) and the real-Ollama-generation number (~32-35 tok/s) for comparable 7-8B Q4 models on 1080-class GPUs — likely from differing context length, quant granularity (Q4_0 vs Q4_K_M), and Ollama wrapper overhead. **Plan latency using the lower, real-world number.**\n\n### (e) CPU / AMD iGPU as VLM host\n\n- **CPU-only**: 3-7 tok/s for a 7B Q4 model on a modern 8-core laptop CPU — viable only for a very infrequent/background VLM call, not a tight reflex loop.\n- **AMD iGPU via llama.cpp Vulkan backend**: sourced numbers are for a Radeon 780M (RDNA3) — 12-20 tok/s (7B Q4) / 30-50 tok/s (3B Q4). This is a genuinely useful option to **fully free the 1080 Ti's 11GB for the planner alone**, at the cost of a slower VLM and an unverified match to whatever iGPU is actually in this rig (gap — identify the exact iGPU model and re-benchmark).\n- One data point on vision models specifically via Vulkan (RX 580 Polaris, discrete not integrated, found via secondary search synthesis and not re-fetched): ~25 tok/s for a 4B vision model, ~15 tok/s for a 9B vision model — directionally useful but lower-confidence (V2/V3, not re-verified first-hand).\n\n### VRAM / KV-cache arithmetic (rough — see gaps for caveats)\n\n- 8B-class model, Q4_K_M: **~5.5-6.5GB weights** (secondary-blog rule of thumb, not derived from primary GGUF metadata — verify with actual `n_layer`/`n_embd`/`n_head_kv` before trusting)\n- KV cache for ~9B-class models: roughly **+1-2GB going 8K→32K context** (~0.3-0.5GB per 8K tokens, rough extrapolation)\n- KV-cache quantization (Q8_0/Q4_0) in llama.cpp **requires Flash Attention enabled** to actually be faster (otherwise dequant-per-step overhead can make it SLOWER than FP16); Q4_0 specifically can be up to 92% slower than FP16 at 64K context due to dequant overhead. This interacts badly with the Pascal FA long-context crash bug noted above — **keep context modest** if using quantized KV cache on this GPU. https://medium.com/rigel-computer-com/optimize-your-gpu-kv-cache-for-llama-cpp-opencode-co-13b6bc74f5ec , https://github.com/ggml-org/llama.cpp/discussions/20969\n\n### Concrete stack options (see `recommendations` for full writeup)\n\n1. **Option A (recommended default)**: MiniCPM-V-4.6 (~1.2B, <1.5GB) + Qwen3 4B (Q4_K_M, ~2.5-3GB) co-resident, always warm, GBNF-constrained planner output, shallow single-step tool schema. Combined ~4-4.5GB, huge headroom.\n2. **Option B**: Add a periodic-strategic-tier swap to Qwen2.5-VL-7B (5.4GB confirmed) or Qwen3-VL-8B for hard/ambiguous frames — sequential only, swap latency unmeasured (gap).\n3. **Option C**: Offload VLM entirely to AMD iGPU via Vulkan (frees all 11GB for an 8B planner with large KV-cache headroom) — iGPU model/benchmark unverified for this specific rig (gap).\n\nUniversal cautions: skip vLLM entirely; treat exllamav2 as unproven; keep context modest given the Pascal FA long-context bug; measure swap latency and actual scene-description accuracy in-repo before committing to any option as final.\n"
+}

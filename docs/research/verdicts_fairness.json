@@ -1,0 +1,35 @@
+{
+  "front": "Verified 6 claims from research front \"fairness_line\" against primary sources directly. 4 CONFIRMED as stated, 1 CONFIRMED (with a minor sourcing nuance), 1 REFUTED (compound claim with multiple factual errors relative to the cited primary source).",
+  "verdicts": [
+    {
+      "claim": "MineRL POV resolution = 64x64 pixels (source: ar5iv 2101.11071 / AIcrowd rules)",
+      "verdict": "CONFIRMED",
+      "note": "Fetched ar5iv.labs.arxiv.org/html/2101.11071 directly (Section 1.4.1, Task). Exact text: 'The learning algorithm will have direct access to a 64x64 pixel point-of-view observation from the perspective of the embodied Minecraft agent.' Matches claim exactly."
+    },
+    {
+      "claim": "VPT input resolution = 128x128 pixels, downsampled from native render (source: ar5iv 2206.11795)",
+      "verdict": "CONFIRMED",
+      "note": "Fetched ar5iv.labs.arxiv.org/html/2206.11795 directly. Exact text: 'The rendering resolution is 640x360, which is downsampled to 128x128 before being input to the models.' Confirms both the 128x128 figure and that it is downsampled from native (640x360) render resolution."
+    },
+    {
+      "claim": "VPT action rate = 20 Hz, native keyboard+mouse (source: ar5iv 2206.11795)",
+      "verdict": "CONFIRMED",
+      "note": "Same source, exact text: 'Despite using the native human interface (mouse and keyboard at 20Hz), we show that this behavioral prior has nontrivial zero-shot capabilities.' Matches claim exactly."
+    },
+    {
+      "claim": "VPT pretraining scale = 250M parameters, 70,000 hours of contractor video, 230,000+ hours of RL fine-tuning (source: ar5iv 2206.11795)",
+      "verdict": "REFUTED",
+      "note": "Fetched the full ar5iv text directly and cross-checked every 'hours'/parameter-count mention plus the OpenAI GitHub README and arXiv abstract. Three sub-errors found: (1) '250M parameters' is attributed to 'pretraining' but the paper states the BC-trained foundation/pretraining model is '0.5 billion parameter' (Sec 4.2: 'a 0.5 billion parameter model was required'); the ~248M figure instead describes a SEPARATE, smaller model used only for RL fine-tuning ('Due to computational constraints, RL experiments use a ∼248 million parameter VPT model', Sec 4.4) — so 250M is the RL model size, not the pretraining model size, contradicting the claim's framing. (2) '70,000 hours of contractor video' mislabels the dataset: the paper explicitly says the ~70k-hour dataset is unlabeled INTERNET video ('web_clean'; Sec 4.2: '...yielding an unlabeled dataset of ∼70k hours, which we refer to as web_clean'), not contractor video. Actual contractor-collected video totals only ~4,500 hours (Appendix B.2: 'All of the results presented in this paper are based on about 4,500 hours of data'), with 1,962 hours used for the best IDM. (3) '230,000+ hours of RL fine-tuning' does not appear anywhere in the paper — I extracted every sentence containing the word 'hours' from the full document (18 instances across main text and appendices) and none states this figure or anything close to it stated as a total. This number appears only in secondary/tertiary sources (news summaries) found via web search, not in the cited primary source itself, so citing ar5iv 2206.11795 for it is not supportable."
+    },
+    {
+      "claim": "F3 targeted-block range cap = up to 16 blocks away (source: minecraft.wiki/w/Debug_screen)",
+      "verdict": "CONFIRMED",
+      "note": "Fetched minecraft.wiki/w/Debug_screen directly. The page's version-history section (Java Edition 1.13-pre7 entry) states verbatim: '\"Targeted Block\" information now targets through fluids. It displays information for blocks up to 16 blocks away.' This is on the cited page and matches the claim, though it is documented as a version-history changelog entry rather than restated in the current info-line description table on that same page."
+    },
+    {
+      "claim": "MineDojo default voxel window = 3x3x3 blocks (baseline/non-privileged); expandable e.g. to 10x10x10 only as 'privileged' (source: docs.minedojo.org obs_space.html + privileged_obs.html)",
+      "verdict": "CONFIRMED",
+      "note": "Fetched both pages directly. obs_space.html: 'We also provide voxels observation (3x3x3 surrounding blocks around the agent).' privileged_obs.html: 'Furthermore, it is also possible to cover a larger region (e.g., a 10x10x10 region around the agent), which may become helpful when designing a navigation bot leveraging search algorithms,' combined with 'Privileged observations such as voxels and lidar are restricted in favor of fairness.' This confirms both the 3x3x3 default and the 10x10x10 example being classified under the 'privileged observations' page/category."
+    }
+  ]
+}

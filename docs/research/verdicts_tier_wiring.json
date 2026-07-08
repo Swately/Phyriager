@@ -1,0 +1,35 @@
+{
+  "front": "All 6 claims CONFIRMED by first-hand re-fetch of the primary arXiv sources (abstract pages + full HTML text for the AgileThinker paper, which required body text not just abstract). No refutations found; numbers match to the precision quoted (some are rounded from more precise source values, noted below).",
+  "verdicts": [
+    {
+      "claim": "FrugalGPT cost reduction at matched quality = up to 98% cheaper than always-GPT-4, or +4% accuracy at same cost (arXiv:2305.05176)",
+      "verdict": "CONFIRMED",
+      "note": "Fetched https://arxiv.org/abs/2305.05176 directly. Abstract states verbatim: 'FrugalGPT can match the performance of the best individual LLM (e.g. GPT-4) with up to 98% cost reduction' and 'improve the accuracy over GPT-4 by 4% with the same cost.' Exact match to the claim, both figures present in the same abstract."
+    },
+    {
+      "claim": "RouteLLM cost savings = >2x on popular benchmarks (arXiv:2406.18665)",
+      "verdict": "CONFIRMED",
+      "note": "Fetched https://arxiv.org/abs/2406.18665 directly. Abstract states verbatim: 'Our evaluation on widely-recognized benchmarks shows that our approach significantly reduces costs—by over 2 times in certain cases—without compromising the quality of responses.' Matches '>2x' claim. Caveat: the abstract itself does not name which specific benchmarks (e.g., MMLU/GSM8K/MT-Bench) hit the >2x figure — that level of detail would require the paper body, which was not fetched; the claim as stated ('on popular benchmarks', unspecific) is still accurate to what the abstract says."
+    },
+    {
+      "claim": "AgileThinker token->wall-clock relation = T = 0.0473*N + 334.55 seconds, R^2=0.9986 (arXiv:2511.04898)",
+      "verdict": "CONFIRMED",
+      "note": "Fetched full HTML body at https://arxiv.org/html/2511.04898 (not just abstract, since this detail is not in the abstract). Found verbatim: 'T = αN + β, where T represents total runtime and N represents generated tokens. Least squares estimation on all experiment trajectories... yields α = 0.0473 s/token, β = 334.55 s, with R² = 0.9986.' Exact numeric match."
+    },
+    {
+      "claim": "AgileThinker reactive-thread token budget (optimal) = ~5k tokens (Freeway), ~2k tokens (Snake/Overcooked) (arXiv:2511.04898)",
+      "verdict": "CONFIRMED",
+      "note": "Same full-text fetch of https://arxiv.org/html/2511.04898. Found verbatim: 'In Freeway, optimal budget is approximately 5k tokens, while Snake and Overcooked achieve peak performance around 2k tokens.' Exact match."
+    },
+    {
+      "claim": "AgileThinker vs single-paradigm score (8k tok/step, Hard) = Freeway 0.506 vs reactive 0.056 / planning 0.101; Snake 0.391 vs 0.295 / 0.014; Overcooked 0.598 vs 0.088 / 0.000 (arXiv:2511.04898)",
+      "verdict": "CONFIRMED",
+      "note": "Same full-text fetch found a results table for Hard difficulty at 8k tokens/step: Freeway — Reactive(V3) 0.0562, Planning(R1) 0.1011, AgileThinker 0.5056; Snake — Reactive 0.2950, Planning 0.0137, AgileThinker 0.3906; Overcooked — Reactive 0.0877, Planning 0.0000, AgileThinker 0.5982. These match the claimed figures exactly once rounded to 3 decimals (0.0562→0.056, 0.1011→0.101, 0.5056→0.506, 0.2950→0.295, 0.0137→0.014, 0.3906→0.391, 0.0877→0.088, 0.5982→0.598, 0.0000→0.000). No discrepancy."
+    },
+    {
+      "claim": "Voyager gains vs prior SOTA = 3.3x unique items, 2.3x terrain explored, up to 15.3x faster tech-tree milestones (arXiv:2305.16291)",
+      "verdict": "CONFIRMED",
+      "note": "Fetched https://arxiv.org/abs/2305.16291 directly. Abstract states verbatim: 'It obtains 3.3x more unique items, travels 2.3x longer distances, and unlocks key tech tree milestones up to 15.3x faster than prior SOTA.' Exact match (note: 'travels 2.3x longer distances' is the source's own phrasing for what the claim calls 'terrain explored' — same metric, consistent characterization)."
+    }
+  ]
+}
