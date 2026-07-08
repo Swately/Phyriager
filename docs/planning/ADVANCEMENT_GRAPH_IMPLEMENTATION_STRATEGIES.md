@@ -185,6 +185,30 @@ with fixtures under `brain/tests/fixtures/`. CORRECTIONS the recon forced:
   completes one full round-trip (read → diagnose → act → the act visible in the
   next digest).
 
+## S10 — MotionSense (FG-adapted motion/contour perception; operator-ordered pre-launch, 2026-07-08)
+
+**Adaptation, not transplant** (operator rule, [feedback-adapt-not-transplant]): the
+FG's Sobel edge field + GME object/background separation re-derived for Phyriager's
+regime — 384×216 @ ~5 Hz, CPU-only (no Vulkan), **known** camera rotation from
+perception (yaw/pitch deltas at matching ticks) instead of GME estimation.
+
+- `brain/{include/voyager/MotionSense.hpp, src/MotionSense.cpp}` + `voyager_motion_test`:
+  per new frame.v1 seq — grayscale → Sobel edge field → rotation-compensated diff vs
+  prev frame → threshold → connected-component clustering (fixed grid, D-4 caps) →
+  regions {cx,cy (frame px), size, magnitude, mean dir}. Fixed buffers, zero-alloc
+  steady state, noexcept, budget <2 ms/frame CPU.
+- **Confidence gating (honest wall):** rotation is compensated exactly; TRANSLATION
+  parallax is not — confidence scales down with self-motion speed (best when
+  stationary; synergy with OBSERVE-DECIDE-COMMIT's stop-to-look). Emitted per region.
+- **Telemetry:** new pinned kind `"motion"` d={n, regions:[{cx,cy,size,mag,dir,conf}]}
+  (additive; daemon/report skip unknown kinds by design — extend both to display it).
+- **Consumers:** telemetry (the operator's stated goal), the vision UI's "flow" slot
+  + disagreement check (e): motion-region without a matching entity projection, and
+  vice versa when stationary.
+- **Gates:** synthetic frame-pair tests — pure-rotation pair ⇒ ZERO regions (the
+  compensation gate); translated-blob pair ⇒ one region with correct centroid/dir;
+  static pair ⇒ zero; budget measured and printed.
+
 ---
 
 ## Explicitly out of scope (tracked elsewhere)
