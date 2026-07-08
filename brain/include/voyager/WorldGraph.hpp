@@ -46,8 +46,78 @@ enum class Primitive : std::uint8_t {
 // PEdge so the risk-aware WeightFn can price it, and surfaced on the chosen WorldPlan.method so the
 // executor honours the risk pick. A deep ore has BOTH a MineBranch (safe/slow) and a MineDigDown
 // (fast/deadly) producer; plan_backward_cost picks the cheaper one given the agent's perceived safety.
+// P3 (ADVANCEMENT_GRAPH S4): the four Loot* methods are the harvested loot-table producers — one per
+// obtainment class (block break, mob kill, structure chest, gameplay: fishing/bartering/gifts/…).
 enum class ObtainMethod : std::uint8_t {
     None = 0, Craft = 1, Smelt = 2, Gather = 3, MineBranch = 4, MineDigDown = 5, Hunt = 6,
+    LootBlock = 7, LootEntity = 8, LootChest = 9, LootGameplay = 10,
+};
+
+// P3 (ADVANCEMENT_GRAPH §5 D-13): every producer edge carries its provenance — `Legacy` = the
+// pre-existing hand-curated tables (block_drops/entity_drops/RecipeBook, loaded as today), `Jar` =
+// the harvested-from-the-real-jar tables (recipes_all / loot_* / tags). The new tables ADD producers
+// alongside the legacy ones; they never replace them (so every existing behaviour is preserved).
+enum class Provenance : std::uint8_t { Legacy = 0, Jar = 1 };
+
+// P2 (ADVANCEMENT_GRAPH S3): the goal vocabulary beyond item-goals. Each visible advancement's
+// criteria triggers map onto these capability classes (ADVANCEMENTS_DAG.md). A goal node holds one
+// GoalSpec PER criterion, so the spec LIST *is* the version-exact checklist harvested from the jar
+// (adventuring_time → 54 VisitBiome specs = the biome roster; monsters_hunted → the mob roster;
+// balanced_diet → the food set) — D-16, derived not hand-copied.
+enum class GoalKind : std::uint8_t {
+    HaveItem = 0,       // inventory_changed / recipe_crafted / consume_item / placed_block / filled_bucket …
+    VisitBiome = 1,     // location (biome predicate)
+    VisitStructure = 2, // location (structure predicate) / player_generates_container_loot
+    EnterDimension = 3, // changed_dimension / nether_travel
+    KillMob = 4,        // player_killed_entity / killed_by_arrow / player_hurt_entity / spear_mobs …
+    StatusEffects = 5,  // effects_changed / levitation / used_totem / hero_of_the_village
+    Ride = 6,           // started_riding / ride_entity_in_lava
+    Breed = 7,          // bred_animals
+    Interact = 8,       // tame_animal / item_used_on_block / villager_trade / … (honest catch-all)
+};
+
+// One criterion, mapped to a goal capability. `payload`: for HaveItem = the item id (tag → first
+// resolved member) when discernible else 0; for KillMob = the mob-table index when discernible else
+// 0; for the location/dimension/interact classes = the criterion's ordinal within its advancement
+// (an opaque checklist slot — the count of specs is the roster size, which is what the gate asserts).
+struct GoalSpec {
+    GoalKind      kind    = GoalKind::Interact;
+    std::uint16_t payload = 0u;
+};
+
+// One obtainment VIA of an item = one producer edge, surfaced for the golden-via-set oracle tests
+// (ADVANCEMENT_GRAPH P3). `base_cost` is the deterministic table-derived cost (see WorldGraph.cpp
+// "BASE-COST FORMULA"); jar producers set it (>0), legacy producers report 0 (their cost is the
+// method risk model). `detail` = recipe index / loot-class ordinal (diagnostic only).
+struct Via {
+    ObtainMethod  method    = ObtainMethod::None;
+    Provenance    prov      = Provenance::Legacy;
+    std::uint16_t detail    = 0u;
+    float         base_cost = 0.0f;
+};
+
+// The all-advancements goal layer (ADVANCEMENT_GRAPH P2). kMaxGoals caps the visible-advancement set
+// (125 today = the rows NOT under minecraft:recipes/) with headroom; the done-bitset is over the
+// SAME index order (goal_index_of / goal_adv_id expose the mapping so ProgressReader's done-id
+// strings can be turned into bits without this header depending on ProgressReader).
+inline constexpr std::uint16_t kMaxGoals    = 160u;      // 125 visible advancements + headroom
+inline constexpr std::uint16_t kInvalidGoal = 0xFFFFu;
+
+// A fixed-width done set over the goal-index space (bit i ⇔ goal i complete). POD, alloc-free — the
+// caller (a mapper over ProgressReader.snapshot().done_ids) sets bits via goal_index_of(id).
+struct GoalBitset {
+    std::uint64_t w[(kMaxGoals + 63u) / 64u] = {};
+    void set(std::uint16_t i) noexcept { if (i < kMaxGoals) w[i >> 6] |= (std::uint64_t{1} << (i & 63u)); }
+    bool test(std::uint16_t i) const noexcept { return i < kMaxGoals && (w[i >> 6] & (std::uint64_t{1} << (i & 63u))); }
+};
+
+// next_goal()'s pick: the cheapest reachable unsatisfied goal + the actionable item to pursue toward
+// it now (0 for a pure nav/interact goal). goal_index == kInvalidGoal ⇒ nothing left / nothing
+// reachable.
+struct GoalChoice {
+    std::uint16_t goal_index   = kInvalidGoal;
+    std::uint16_t want_item_id = 0u;
+    float         cost         = 0.0f;
 };
 
 struct WorldPlan {
@@ -89,8 +159,32 @@ public:
 
     // Goal layer: the cheapest still-unheld item among the FIRST unsatisfied `story/*` advancement
     // whose parent is satisfied (the data-driven goal, replacing the hardcoded ladder). 0 if all
-    // satisfied / no advancements loaded. Cold/warm.
+    // satisfied / no advancements loaded. Cold/warm. UNCHANGED (the brain-facing compat surface).
     [[nodiscard]] std::uint16_t next_goal_item(const shm::RawPerception& p) const noexcept;
+
+    // P2 (ADVANCEMENT_GRAPH S3): the generalised goal frontier over ALL visible advancements. Given a
+    // `done` bitset (produced elsewhere from the save read-back — this class does NOT depend on
+    // ProgressReader), returns the cheapest REACHABLE unsatisfied goal by plan_backward_cost over its
+    // enabling item(s). An overload of next_goal_item's role (kept alongside it, not replacing it).
+    // Hot-ish, zero-alloc (reuses the PIMPL arena; no heap growth).
+    [[nodiscard]] GoalChoice next_goal(const shm::RawPerception& p, const GoalBitset& done) const noexcept;
+
+    // ── goal-table introspection (cold/warm; alloc-free) ──────────────────────────────────────────
+    [[nodiscard]] std::uint16_t goal_count() const noexcept;                    // # visible advancements loaded
+    [[nodiscard]] const char*   goal_adv_id(std::uint16_t goal_index) const noexcept;   // "" if out of range
+    [[nodiscard]] std::uint16_t goal_index_of(const char* adv_id) const noexcept;       // kInvalidGoal if absent
+    // The goal's criteria-derived GoalSpec checklist. Writes up to `cap` specs into `out`, returns the
+    // count written (== the full criterion count when cap is large enough). 0 for an unknown index.
+    [[nodiscard]] std::uint8_t  goal_specs(std::uint16_t goal_index, GoalSpec* out, std::uint8_t cap) const noexcept;
+
+    // ── producer-edge introspection (cold/warm; alloc-free) — the golden via-set oracle (P3) ──────
+    // Enumerate every obtainment via of `item_id` (each producer edge → one Via with its method +
+    // provenance + table-derived base cost). Writes up to `cap`, returns the count.
+    [[nodiscard]] std::uint8_t  vias_of(std::uint16_t item_id, Via* out, std::uint8_t cap) const noexcept;
+
+    // Resolved members of a harvested item/block tag (e.g. "oak_logs" → {oak_log, oak_wood, …}).
+    // Writes up to `cap` member item ids, returns the count (0 if the tag was not harvested).
+    [[nodiscard]] std::uint8_t  tag_members(const char* tag_name, std::uint16_t* out, std::uint8_t cap) const noexcept;
 
     // Convenience (cold/warm): total held count of one item id, summed across inventory slots.
     [[nodiscard]] static std::uint32_t count_item(const shm::RawPerception& p,

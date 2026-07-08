@@ -60,7 +60,7 @@ int main() {
     ItemTable  items;
     RecipeBook recipes;
     const char* dir = std::getenv("PHYRIAGER_DATA_DIR");
-    if (!dir) dir = "G:/phyriad/apps/voyager_agent/data";
+    if (!dir) dir = "G:/Phyriager/brain/data";   // fork data dir (holds legacy + the P2/P3 harvested tables)
     char itp[640], rcp[640];
     std::snprintf(itp, sizeof(itp), "%s/item_table_26.1.2.json", dir);
     std::snprintf(rcp, sizeof(rcp), "%s/recipes_26.1.2.json", dir);
@@ -204,16 +204,130 @@ int main() {
               "T9b: WorldGraph, holding birch_log → craft BIRCH planks (held species wins)");
     }
 
+    // ══ P2/P3 (ADVANCEMENT_GRAPH) GATES ═════════════════════════════════════════════════════════════
+    // Via-set helpers (count producers by class/provenance).
+    auto count_vias = [&](std::uint16_t id, ObtainMethod m) -> int {
+        Via v[96]; const std::uint8_t n = wg.vias_of(id, v, 96);
+        int c = 0;
+        for (std::uint8_t i = 0; i < n; ++i) if (v[i].method == m) ++c;
+        return c;
+    };
+    auto count_recipe_vias = [&](std::uint16_t id) -> int {   // Craft + Smelt (either provenance)
+        Via v[96]; const std::uint8_t n = wg.vias_of(id, v, 96);
+        int c = 0;
+        for (std::uint8_t i = 0; i < n; ++i)
+            if (v[i].method == ObtainMethod::Craft || v[i].method == ObtainMethod::Smelt) ++c;
+        return c;
+    };
+    auto count_loot_vias = [&](std::uint16_t id) -> int {
+        Via v[96]; const std::uint8_t n = wg.vias_of(id, v, 96);
+        int c = 0;
+        for (std::uint8_t i = 0; i < n; ++i)
+            if (v[i].method == ObtainMethod::LootBlock || v[i].method == ObtainMethod::LootEntity
+             || v[i].method == ObtainMethod::LootChest || v[i].method == ObtainMethod::LootGameplay) ++c;
+        return c;
+    };
+
+    // ── T10: goal vocabulary — every VISIBLE advancement resolves to a goal node with ≥1 GoalSpec. ─
+    // NOTE (honest mapping): the 51 distinct 26.1.2 criteria triggers map onto the 9 GoalKinds; the
+    // long tail (tame_animal, item_used_on_block, villager_trade, slept_in_bed, feats like fall_from_
+    // height/lightning_strike, avoid_vibration…) honestly falls through to GoalKind::Interact rather
+    // than inventing a kind. No advancement is dropped — the 125 count is asserted below.
+    {
+        const std::uint16_t gc = wg.goal_count();
+        std::printf("  T10 goal_count = %u (expect 125 visible advancements)\n", gc);
+        check(gc == 125u, "T10a: all 125 visible advancements (NOT under recipes/) load as goal nodes");
+        int all_have_spec = 1, total_specs = 0;
+        for (std::uint16_t gi = 0; gi < gc; ++gi) {
+            GoalSpec sp[64]; const std::uint8_t ns = wg.goal_specs(gi, sp, 64);
+            if (ns == 0) { all_have_spec = 0; std::printf("    goal %s has 0 specs!\n", wg.goal_adv_id(gi)); }
+            total_specs += ns;
+        }
+        std::printf("  T10 total GoalSpecs across 125 goals = %d\n", total_specs);
+        check(all_have_spec == 1, "T10b: every goal node carries ≥1 criteria-derived GoalSpec (checklist)");
+        // id round-trip + the biome checklist size (adventuring_time criteria == the biome roster).
+        const std::uint16_t root_i = wg.goal_index_of("story/root");
+        check(root_i != kInvalidGoal && std::strcmp(wg.goal_adv_id(root_i), "story/root") == 0,
+              "T10c: goal_index_of/goal_adv_id round-trip (story/root)");
+        const std::uint16_t adv_i = wg.goal_index_of("adventure/adventuring_time");
+        GoalSpec at[64]; const std::uint8_t at_n = (adv_i != kInvalidGoal) ? wg.goal_specs(adv_i, at, 64) : 0;
+        int biomes = 0; for (std::uint8_t i = 0; i < at_n; ++i) if (at[i].kind == GoalKind::VisitBiome) ++biomes;
+        std::printf("  T10 adventuring_time VisitBiome specs = %d (the harvested biome checklist)\n", biomes);
+        check(biomes >= 50, "T10d: adventuring_time's criteria ARE the biome checklist (>=50 VisitBiome specs)");
+    }
+
+    // ── T11: next_goal(empty done, fresh spawn) → the early-tech ladder (crafting-table/wood class). ─
+    {
+        const shm::RawPerception p = inv_of(nullptr, 0);
+        GoalBitset done{};   // nothing done yet
+        const GoalChoice gc = wg.next_goal(p, done);
+        const char* aid = (gc.goal_index != kInvalidGoal) ? wg.goal_adv_id(gc.goal_index) : "<none>";
+        const char* wn  = gc.want_item_id ? items.name_of(gc.want_item_id) : "<nav>";
+        std::printf("  T11 next_goal(empty) → goal=%s want=%s cost=%.2f\n", aid, wn, gc.cost);
+        const bool early = wn && (std::strcmp(wn, "crafting_table") == 0 || std::strstr(wn, "planks")
+                              || std::strstr(wn, "_log") || std::strcmp(wn, "stick") == 0);
+        check(gc.goal_index != kInvalidGoal && early,
+              "T11: fresh-spawn frontier is an early-tech (crafting-table/planks/log class) goal, cheapest first");
+    }
+
+    // ── T12: golden via-sets (the harvested obtainment truth, asserted against the real tables). ───
+    {
+        const std::uint16_t obsidian = items.id_of("obsidian");
+        const std::uint16_t ipick    = items.id_of("iron_pickaxe");
+        // oak_planks: a recipe via + the #oak_logs tag links its members.
+        const int op_recipe = count_recipe_vias(planks);
+        std::uint16_t om[24]; const std::uint8_t on = wg.tag_members("oak_logs", om, 24);
+        bool oak_log_in_tag = false; const std::uint16_t oak_log = items.id_of("oak_log");
+        for (std::uint8_t i = 0; i < on; ++i) if (om[i] == oak_log) oak_log_in_tag = true;
+        std::printf("  T12 oak_planks: recipe_vias=%d ; #oak_logs members=%u (oak_log present=%d)\n",
+                    op_recipe, on, oak_log_in_tag ? 1 : 0);
+        check(op_recipe >= 1 && oak_log_in_tag,
+              "T12a: oak_planks has a recipe via + the harvested #oak_logs tag resolves oak_log");
+        // iron_pickaxe: recipe + >=4 chest-loot sources.
+        const int ip_recipe = count_recipe_vias(ipick), ip_chest = count_vias(ipick, ObtainMethod::LootChest);
+        std::printf("  T12 iron_pickaxe: recipe_vias=%d chest_vias=%d\n", ip_recipe, ip_chest);
+        check(ip_recipe >= 1 && ip_chest >= 4,
+              "T12b: iron_pickaxe = recipe + >=4 chest-loot sources");
+        // obsidian: 0 recipes, >=5 loot sources incl piglin bartering (LootGameplay).
+        const int ob_recipe = count_recipe_vias(obsidian), ob_loot = count_loot_vias(obsidian),
+                  ob_gp = count_vias(obsidian, ObtainMethod::LootGameplay);
+        std::printf("  T12 obsidian: recipe_vias=%d loot_vias=%d gameplay_vias=%d\n", ob_recipe, ob_loot, ob_gp);
+        check(ob_recipe == 0 && ob_loot >= 5 && ob_gp >= 1,
+              "T12c: obsidian = 0 recipes + >=5 loot sources incl piglin_bartering (LootGameplay)");
+        // stick: recipe + fishing junk (LootGameplay present).
+        const int st_recipe = count_recipe_vias(stickid), st_gp = count_vias(stickid, ObtainMethod::LootGameplay);
+        std::printf("  T12 stick: recipe_vias=%d gameplay_vias=%d\n", st_recipe, st_gp);
+        check(st_recipe >= 1 && st_gp >= 1, "T12d: stick = recipe + fishing-junk (LootGameplay) via");
+    }
+
+    // ── T13: cost-ordering sanity — crafting oak_planks is cheaper than chest-loot hunting it. ─────
+    {
+        Via v[96]; const std::uint8_t n = wg.vias_of(planks, v, 96);
+        float min_craft = 1e30f, min_chest = 1e30f;
+        for (std::uint8_t i = 0; i < n; ++i) {
+            if (v[i].method == ObtainMethod::Craft && v[i].prov == Provenance::Jar && v[i].base_cost < min_craft)
+                min_craft = v[i].base_cost;
+            if (v[i].method == ObtainMethod::LootChest && v[i].base_cost < min_chest) min_chest = v[i].base_cost;
+        }
+        std::printf("  T13 oak_planks base costs: craft(jar)=%.2f  chest-loot=%.2f\n", min_craft, min_chest);
+        check(min_craft < min_chest,
+              "T13: base_cost(craft oak_planks) < base_cost(chest-loot oak_planks) — deterministic cost order");
+    }
+
     // ── T8: plan() is ZERO-ALLOC (verified, not assumed). ────────────────────────────────────────
     {
         const InvEntry inv[] = { {raw_iron,8},{furnace,1},{coal,1} };
         const shm::RawPerception p = inv_of(inv, 3);
+        GoalBitset done{};
         g_allocs = 0; g_count = true;
-        volatile Primitive k = Primitive::NoPlan;
-        for (int i = 0; i < 8; ++i) { const WorldPlan d = wg.plan(p, (i & 1) ? ingot : chest); k = d.kind; }
-        g_count = false; (void)k;
-        std::printf("  T8 plan() x8 allocations = %zu\n", g_allocs);
-        check(g_allocs == 0u, "T8: plan() is zero-alloc on the hot path (D-2) — measured, not assumed");
+        volatile Primitive k = Primitive::NoPlan; volatile std::uint16_t gg = 0u;
+        for (int i = 0; i < 8; ++i) {
+            const WorldPlan d = wg.plan(p, (i & 1) ? ingot : chest); k = d.kind;
+            const GoalChoice gc = wg.next_goal(p, done); gg = gc.goal_index;   // P2 next_goal on the same hot budget
+        }
+        g_count = false; (void)k; (void)gg;
+        std::printf("  T8 plan()+next_goal() x8 allocations = %zu\n", g_allocs);
+        check(g_allocs == 0u, "T8: plan() AND next_goal() are zero-alloc on the hot path (D-2) — measured");
     }
 
     if (failures == 0) { std::puts("\nvoyager_worldmodel_test: all checks PASS."); return 0; }
