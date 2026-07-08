@@ -39,6 +39,7 @@
 #include "voyager/MaintenanceGoals.hpp"   // MP-0: the standing-goal selector + the MaintenanceGoal type
 #include "voyager/InventoryUtility.hpp"   // INV: marginal item-utility ranker (load drive + obtain self-limit)
 #include "voyager/ProgressWatchdog.hpp"   // INSTRUMENTAL: goal-stall detector → escalating StuckSignal
+#include "voyager/EventLog.hpp"           // P4 (ADVANCEMENT_GRAPH S5): append-only JSONL telemetry log
 #include "voyager/BuildPlanner.hpp"       // BUILD: diff-driven build_step → BuildAct (Place/Clear/Nav/Activate)
 #include "voyager/Structures.hpp"         // BUILD: named structure schemas (pillar_up / shelter_box / nether_portal)
 #include "voyager/HuntCook.hpp"           // LOOPS MP-1a: kFoodGoals + huntcook_decide
@@ -146,6 +147,24 @@ int main() {
     // instead of re-planning (and wandering) every second while the slow analysis lags.
     planner.set_external_plan_control(true);
 
+    // ── P4 (ADVANCEMENT_GRAPH S5): the append-only JSONL telemetry event log ──────────────
+    // Owned here (static → its 256 KB setvbuf buffer is off the loop stack frame). It records
+    // plans / primitive transitions / stall escalations / LLM round-trips / periodic position —
+    // the ground truth the measured-cost (P5), route graph (P6), lessons (P7) and supervisor
+    // daemon (P8) are built against. Honest degrade: a failed open() leaves every emit a no-op.
+    static EventLog event_log;
+    if (event_log.open()) {
+        std::printf("[brain] telemetry: %s (append-only JSONL, flush ≤64 events / ≤2 s)\n",
+                    event_log.path());
+        planner.set_event_log(&event_log);   // the LLM round-trip emits "llm" from the planner
+    } else {
+        std::fprintf(stderr, "[brain] telemetry: DISABLED (could not open a log file) — emits are no-ops\n");
+    }
+    // Enum → wire-name tables for the telemetry `prim` / `reason` string fields (EventLog is
+    // domain-agnostic; the brain owns the enum vocabulary). kPrimName/kMethName are defined below
+    // for the mind dashboard and reused here; the stall-reason names mirror StallReason.
+    static const char* const kStallName[] = {"None","NoMove","NoDepth","NoYield","Oscillating"};
+
     // Holonic fleet (Stage 1): a fast rule-based Reflex holon shares this blackboard with
     // the slow LLM planner. The reflex overrides locomotion on hazards (e.g. stuck in
     // water); its threat is woven into the planner's observation so the planner is aware.
@@ -163,7 +182,7 @@ int main() {
     {
         const char* drops_path = std::getenv("PHYRIAGER_DROPS_JSON");
         if (!drops_path)
-            drops_path = "G:/phyriad/apps/voyager_agent/data/block_drops_26.1.2.json";
+            drops_path = "G:/Phyriager/brain/data/block_drops_26.1.2.json";   // P4 repoint: fork data dir
         const bool ok = drops.load(drops_path);
         std::printf("[brain] drop-knowledge: %s (%s, %u tables) — outcome-aware verifier %s\n",
                     ok ? "loaded" : "baked-fallback",
@@ -178,7 +197,7 @@ int main() {
     {
         const char* bt_path = std::getenv("PHYRIAGER_BLOCKTABLE_JSON");
         if (!bt_path)
-            bt_path = "G:/phyriad/apps/voyager_agent/data/block_table_26.1.2.json";
+            bt_path = "G:/Phyriager/brain/data/block_table_26.1.2.json";   // P4 repoint: fork data dir
         const bool ok = block_table.load(bt_path);
         std::printf("[brain] block-table: %s (%s, %u blocks) — fine identity %s\n",
                     ok ? "loaded" : "absent",
@@ -196,9 +215,9 @@ int main() {
     static RecipeBook recipe_book;
     {
         const char* it_path = std::getenv("PHYRIAGER_ITEMTABLE_JSON");
-        if (!it_path) it_path = "G:/phyriad/apps/voyager_agent/data/item_table_26.1.2.json";
+        if (!it_path) it_path = "G:/Phyriager/brain/data/item_table_26.1.2.json";   // P4 repoint: fork data dir
         const char* rc_path = std::getenv("PHYRIAGER_RECIPES_JSON");
-        if (!rc_path) rc_path = "G:/phyriad/apps/voyager_agent/data/recipes_26.1.2.json";
+        if (!rc_path) rc_path = "G:/Phyriager/brain/data/recipes_26.1.2.json";   // P4 repoint: fork data dir
         const bool it_ok = item_tbl.load(it_path);
         const bool rc_ok = recipe_book.load(rc_path, item_tbl);
         std::printf("[brain] item-table: %s (%u items); recipe-book: %s (%u recipes)\n",
@@ -294,10 +313,15 @@ int main() {
     // save() periodically + on shutdown. lmwire::kPickaxeTier is parallel to pickaxe_ids' order above.
     LandmarkMemory landmarks;
     const char* lm_path = std::getenv("PHYRIAGER_LANDMARKS_JSON");
-    if (!lm_path) lm_path = "G:/phyriad/apps/voyager_agent/data/landmarks.json";
+    if (!lm_path) lm_path = "G:/Phyriager/brain/data/landmarks.json";   // P4 repoint: fork data dir
     const bool lm_loaded = landmarks.load(lm_path);   // tolerant of a missing file (fresh start)
     std::printf("[brain] landmark place-book: %s (%d known) from %s\n",
                 lm_loaded ? "loaded" : "fresh (no file yet)", landmarks.size(), lm_path);
+
+    // P4 repoint: the mind-dashboard JSON sink → the fork's tools/mindview/ (was the stale
+    // G:/phyriad/apps/voyager_agent/tools/mindview path). Override with PHYRIAGER_MINDVIEW_JSON.
+    const char* mindview_path = std::getenv("PHYRIAGER_MINDVIEW_JSON");
+    if (!mindview_path) mindview_path = "G:/Phyriager/tools/mindview/phyriager_mind.json";
 
     // Foundation B0 localmap reader: OPEN the honest 3-D local map the mod publishes (coarse cat).
     // Non-fatal (older mod → absent → fan-only populate). The ~115 KB snapshot is ONE static buffer
@@ -382,6 +406,16 @@ int main() {
     uint64_t commands_written = 0;
     uint64_t loop_n = 0;
     char     last_obs[256] = {0};
+    // ── P4 telemetry cross-tick state (transition-detected emits; never per-tick spam) ──
+    std::uint64_t tel_last_pos_tick   = 0u;      // "pos" cadence anchor (game ticks)
+    std::uint8_t  tel_prim_kind       = 0u;      // active primitive kind (Primitive enum); 0 = none active
+    std::uint16_t tel_prim_target     = 0u;      // its want_item_id (the sub-target)
+    std::uint32_t tel_prim_have0      = 0u;      // held count of the target when the primitive started
+    std::uint8_t  tel_stuck_level     = 0u;      // last-emitted stall level
+    std::uint8_t  tel_stuck_reason    = 0u;      // last-emitted StallReason (as its enum value)
+    float         tel_last_health     = 20.0f;   // for the HP→0 death detector
+    bool          tel_death_latched   = false;   // one death event per death (cleared on respawn/heal)
+    constexpr std::uint64_t kPosEveryTicks = 100u;   // ~5 s of game time at 20 Hz (route-graph feed)
     // FR-PHYRIAGER-3 narration (principle 8b): track the last goal rung so transitions
     // fire a one-shot say event (Java's !say.equals(lastSay) de-dupe keeps it quiet).
     char     prev_goal[64]  = {};
@@ -425,6 +459,25 @@ int main() {
 
         PlanKind plan_kind = PlanKind::NoPlan;   // FR-PHYRIAGER-11: the planner's verdict this tick
         if (ctx.have_perception) {
+            // ── P4 telemetry: periodic position (route-reconstruction feed, ~every 5 s game time) ──
+            // dim = 0: the perception ABI carries no dimension field yet (a PERCEPTION_CONTRACT
+            // amendment, operator-gated) — emitted as overworld/0 and refined when that field lands.
+            if (ctx.perception.game_tick - tel_last_pos_tick >= kPosEveryTicks || tel_last_pos_tick == 0u) {
+                event_log.pos(ctx.perception.game_tick, ctx.perception.px, ctx.perception.py,
+                              ctx.perception.pz, 0u);
+                tel_last_pos_tick = ctx.perception.game_tick;
+            }
+            // ── P4 telemetry: coarse death detector (HP crossed to ~0). cause is "hp0" — the precise
+            // minecraft:killed_by cause needs the world/stats read-back (P1/S2 ProgressReader), not yet
+            // built; this is the cleanly-available signal in P4. Latched → one event per death.
+            if (!tel_death_latched && tel_last_health > 0.5f && ctx.perception.health <= 0.0f) {
+                event_log.death(ctx.perception.game_tick, "hp0");
+                tel_death_latched = true;
+            } else if (ctx.perception.health > 1.0f) {
+                tel_death_latched = false;   // healed / respawned → re-arm
+            }
+            tel_last_health = ctx.perception.health;
+
             // FR-PHYRIAGER-11: the data-driven planner replaces the hardcoded ladder + caps-bit
             // gather/craft. Goal = the first milestone tool not yet held; the planner returns the
             // next concrete step over the COUNTED inventory (search::plan_backward + demand walk).
@@ -523,6 +576,34 @@ int main() {
                 if (obtain_plan.kind == Primitive::Smelt) ctx.plan_smelt_item_id = obtain_plan.result_item_id;
                 std::strncpy(hud_wg, obtain_plan.digest, sizeof(hud_wg) - 1); hud_wg[sizeof(hud_wg) - 1] = '\0';
                 if (loop_n % 40 == 0) std::fprintf(stderr, "[brain] WORLDGRAPH: %s\n", obtain_plan.digest);
+
+                // ── P4 telemetry: the plan (fields map 1:1 from WorldPlan) + primitive transitions ──
+                // The obtain_plan IS the primitive the agent executes → this refresh is the ONE clean
+                // choke point (a single prim concept, not a spray of hooks). prim_s/prim_e fire only on
+                // an ACTIVE (kind,target) change; ok is derived from counted progress on the prior
+                // target (held count rose) or a Done verdict — purely from data already in hand.
+                const std::uint8_t pk  = static_cast<std::uint8_t>(obtain_plan.kind);
+                const char* const  pnm = (pk < 8u) ? kPrimName[pk] : "NoPlan";
+                const char* const  mnm = (obtain_plan.method < 7u) ? kMethName[obtain_plan.method] : "none";
+                event_log.plan(ctx.perception.game_tick, goal_id, pnm, obtain_plan.want_item_id, mnm,
+                               obtain_plan.need, obtain_plan.have, obtain_plan.digest);
+                const std::uint16_t tgt = obtain_plan.want_item_id;
+                if (tel_prim_kind != 0u && (!have_obtain_plan || pk != tel_prim_kind
+                                            || tgt != tel_prim_target)) {
+                    const std::uint32_t have_now = tel_prim_target
+                        ? RecipePlanner::count_item(ctx.perception, tel_prim_target) : 0u;
+                    const bool ok = (obtain_plan.kind == Primitive::Done) || (have_now > tel_prim_have0);
+                    event_log.prim_end(ctx.perception.game_tick,
+                                       (tel_prim_kind < 8u) ? kPrimName[tel_prim_kind] : "NoPlan",
+                                       ok, ok ? "progress" : "replan");
+                    tel_prim_kind = 0u; tel_prim_target = 0u;
+                }
+                if (have_obtain_plan && tel_prim_kind == 0u) {
+                    event_log.prim_start(ctx.perception.game_tick, pnm, tgt);
+                    tel_prim_kind   = pk;
+                    tel_prim_target = tgt;
+                    tel_prim_have0  = tgt ? RecipePlanner::count_item(ctx.perception, tgt) : 0u;
+                }
             }
 
             // FR-PHYRIAGER-4: perception cortex — ingest the fan + decay, then compute a
@@ -1096,6 +1177,16 @@ int main() {
             const std::uint32_t wd_count = wd_goal ? RecipePlanner::count_item(ctx.perception, wd_goal) : 0u;
             const bool          wd_intent = have_obtain_plan || obtain_drove || det_move || build_drove;
             stuck = watchdog_update(ctx.perception, wd_target_y, wd_goal, wd_count, wd_intent, watchdog_state);
+            // ── P4 telemetry: the StuckSignal was COMPUTED-AND-DISCARDED before P4 (front-8 audit).
+            // Emit only on a level/reason CHANGE (not every tick) — the escalation edges are what the
+            // post-mortem / lessons care about, never the steady state.
+            const std::uint8_t sreason = static_cast<std::uint8_t>(stuck.reason);
+            if (stuck.level != tel_stuck_level || sreason != tel_stuck_reason) {
+                event_log.stuck(ctx.perception.game_tick, stuck.level,
+                                (sreason < 5u) ? kStallName[sreason] : "None", stuck.escalated_urg);
+                tel_stuck_level  = stuck.level;
+                tel_stuck_reason = sreason;
+            }
         }
 
         if (!survival_overriding && ctx.have_perception && !reflex_overriding) {
@@ -1419,7 +1510,7 @@ int main() {
                 else if (c == sh::ent::PASSIVE) ++hud_pass;
             }
             const char* hud_drv = survival_overriding ? "survival" : (det_move ? "explore" : "plan");
-            std::FILE* mf = std::fopen("G:/phyriad/apps/voyager_agent/tools/mindview/phyriager_mind.json", "wb");
+            std::FILE* mf = std::fopen(mindview_path, "wb");
             if (mf) {
                 // OBTAIN Phase A: the "how to get it" object for the dashboard's strategy panel.
                 const unsigned ob_k = static_cast<unsigned>(obtain_plan.kind);
@@ -1485,6 +1576,7 @@ int main() {
     VoyagerOllamaClientShutdown::shutdown_async_worker();
     if (landmarks.save(lm_path))   // Foundation C2: persist the place-book on exit (survives restart)
         std::printf("[brain] landmark place-book saved (%d known) to %s\n", landmarks.size(), lm_path);
+    event_log.close();   // P4: flush + close the telemetry log (the static dtor also would; explicit here)
     std::printf("[brain] wrote %llu command(s). Bye.\n",
                 static_cast<unsigned long long>(commands_written));
     return 0;

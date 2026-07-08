@@ -88,12 +88,12 @@ struct GraphFixture {
     WorldGraph wg;
     bool       ready = false;
     GraphFixture() {
-        const char* itf = "G:/phyriad/apps/voyager_agent/data/item_table_26.1.2.json";
-        const char* rbf = "G:/phyriad/apps/voyager_agent/data/recipes_26.1.2.json";
+        const char* itf = "G:/Phyriager/brain/data/item_table_26.1.2.json";
+        const char* rbf = "G:/Phyriager/brain/data/recipes_26.1.2.json";
         const bool it_ok = items.load(itf);
         const bool rb_ok = it_ok ? recipes.load(rbf, items) : false;
         (void)rb_ok;
-        if (it_ok) ready = wg.build(items, recipes, "G:/phyriad/apps/voyager_agent/data");
+        if (it_ok) ready = wg.build(items, recipes, "G:/Phyriager/brain/data");
     }
 };
 

@@ -15,6 +15,7 @@
 //   9. Captureless — iter_descriptors callback is a plain function pointer lambda.
 
 #include <voyager/VoyagerPlannerLogic.hpp>
+#include <voyager/EventLog.hpp>          // P4 (ADVANCEMENT_GRAPH S5): "llm" round-trip telemetry
 #include <voyager/ActionTranslator.hpp>  // action_from_tool_call (§4/§5, Phase 1c)
 #include <voyager/FrameTap.hpp>          // FR-PHYRIAGER-5 5c: non-fatal frame reader (SCOUT)
 #include <voyager/FrameHiTap.hpp>        // FR-PHYRIAGER-6: hi-res INSPECT reader
@@ -112,6 +113,13 @@ static std::size_t json_unescape(const char* src, std::size_t src_len,
 // may be active per process (process-singleton pattern, same as master_holon).
 
 namespace {
+
+// P4 telemetry: wall-clock epoch ms (system_clock) — the "llm" latency clock. Called on the tick
+// thread only (compose start + response drain), so no concurrency with the HTTP worker.
+[[nodiscard]] uint64_t tel_now_ms() noexcept {
+    const auto d = std::chrono::system_clock::now().time_since_epoch();
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(d).count());
+}
 
 // Async state machine — guarded by hal::ctrl_* wrappers (dogma 8).
 static std::atomic<uint32_t> s_async_state{static_cast<uint32_t>(
@@ -1009,6 +1017,9 @@ void VoyagerPlannerLogic::compose_prompt_and_start_async_() noexcept
     // ── Fire async chat ───────────────────────────────────────────────────────
     if (ollama.start_chat_async(model_, s_messages_json, s_tools_json)) {
         dispatch_state_ = 1u;  // WaitingForResponse
+        // P4 telemetry: mark the round-trip start (the "llm" record is emitted on drain).
+        llm_start_ms_   = tel_now_ms();
+        llm_start_tick_ = last_player_tick;
     } else {
         std::fprintf(stderr,
             "[VoyagerPlannerLogic] start_chat_async refused "
@@ -1091,6 +1102,7 @@ void VoyagerPlannerLogic::dispatch_tool_calls_(const char* resp,
         // multi-turn extension per master_holon's f4_process_async_response pattern.
         if (ollama.start_chat_async(model_, s_messages_json, s_tools_json)) {
             dispatch_state_ = 1u;
+            llm_start_ms_ = tel_now_ms();   // P4: the agent-iter continuation is its own round-trip
         } else {
             dispatch_state_ = 0u;
         }
@@ -1107,6 +1119,18 @@ void VoyagerPlannerLogic::process_async_response_() noexcept
     resp_local[0] = '\0';
 
     const VoyagerChatResult cr = ollama.fetch_chat_result(resp_local, sizeof(resp_local));
+
+    // ── P4 telemetry: the "llm" round-trip record (tier, input digest, decision, real latency ms) ──
+    // Emitted for BOTH success and failure (a failed/timed-out call is itself signal). tier="t1a"
+    // for now (the always-hot tactical pair, VISION.md); in/out are truncated to 256 chars + escaped
+    // inside EventLog. On the tick thread → no race with the HTTP worker.
+    if (event_log_) {
+        const uint64_t ms = tel_now_ms() - llm_start_ms_;
+        event_log_->llm(llm_start_tick_, "t1a", s_messages_json,
+                        (cr == VoyagerChatResult::Ok) ? resp_local : "[fetch-error]",
+                        static_cast<uint32_t>(ms));
+    }
+
     if (cr != VoyagerChatResult::Ok) {
         std::fprintf(stderr,
             "[VoyagerPlannerLogic] fetch_chat_result error: code=%u\n",

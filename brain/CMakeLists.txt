@@ -148,6 +148,8 @@ add_library(phyriad_voyager_agent_lib STATIC
     src/VisionLight.cpp
     # INV-A — marginal item-utility ranker (hotbar curation / discard order / capacity)
     src/InventoryUtility.cpp
+    # P4 (ADVANCEMENT_GRAPH S5) — append-only JSONL telemetry event log (plan/prim/stuck/llm/pos)
+    src/EventLog.cpp
 )
 
 target_include_directories(phyriad_voyager_agent_lib PUBLIC

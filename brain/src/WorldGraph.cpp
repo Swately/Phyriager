@@ -475,7 +475,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
 
     char base[512];
     if (data_dir && data_dir[0]) std::snprintf(base, sizeof(base), "%s", data_dir);
-    else std::snprintf(base, sizeof(base), "G:/phyriad/apps/voyager_agent/data");
+    else std::snprintf(base, sizeof(base), "G:/Phyriager/brain/data");   // P4 repoint: fork data dir
     char path[640];
 
     // ── block_table → name → {mine tool, tier rank} (temp parse into a parallel array) ──────────

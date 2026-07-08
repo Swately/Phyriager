@@ -43,6 +43,8 @@ namespace phyriad::voyager {
 
 namespace pa = phyriad::architecture;
 
+class EventLog;   // P4 (ADVANCEMENT_GRAPH S5): the telemetry sink for the "llm" round-trip record.
+
 // ── VoyagerChatResult ─────────────────────────────────────────────────────────
 // Mirrors master::ChatResultCode; no dep on master_holon_lib.
 enum class VoyagerChatResult : uint8_t {
@@ -177,6 +179,11 @@ struct VoyagerPlannerLogic {
     }
     // Request exactly ONE plan on the next tick (Idle), regardless of the interval.
     void request_plan() noexcept { plan_requested_ = 1u; }
+
+    // ── P4 (ADVANCEMENT_GRAPH S5): telemetry hookup ───────────────────────────
+    // Wire the brain's EventLog so each Ollama round-trip emits an "llm" record (tier, input
+    // digest, decision, real latency ms). Not owned; nullptr → no telemetry (tests/standalone).
+    void set_event_log(EventLog* el) noexcept { event_log_ = el; }
     // True while a plan is in flight (an async LLM call has been started, not yet processed).
     [[nodiscard]] bool is_planning() const noexcept { return dispatch_state_ == 1u; }
 
@@ -204,6 +211,10 @@ struct VoyagerPlannerLogic {
     DataTap               tap_                {};         // perception seam (mock or bridge backend); ctx not owned
     VoyagerOllamaClient   ollama;
     char                  model_[64]          = "qwen3:14b";
+    // P4 telemetry: the "llm" round-trip record (adds 24 B → still ≪ 4 KiB, still trivially movable).
+    EventLog*             event_log_          = nullptr;  // telemetry sink (not owned; nullptr = off)
+    uint64_t              llm_start_ms_       = 0;        // wall epoch ms when the in-flight call started
+    uint64_t              llm_start_tick_     = 0;        // game tick the in-flight call was composed at
 
 private:
     // ── Helpers (implemented in VoyagerPlannerLogic.cpp) ──────────────────────

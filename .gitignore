@@ -4,6 +4,9 @@ build-*/
 out/
 cmake-build-*/
 
+# P4 telemetry event logs (runtime output; PHYRIAGER_TELEMETRY_DIR default)
+telemetry/
+
 # Vendored WebView2 / large runtime blobs (if any land later)
 *.cab
 

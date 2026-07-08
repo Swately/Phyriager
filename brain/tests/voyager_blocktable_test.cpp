@@ -45,7 +45,7 @@ inline int cell(int r, int c) { return r * shm::RawPerception::kVisCols + c; }
 static void test_T1_blocktable_load() {
     BlockTable bt;
     const char* env = std::getenv("PHYRIAGER_BLOCKTABLE_JSON");
-    const char* path = env ? env : "G:/phyriad/apps/voyager_agent/data/block_table_26.1.2.json";
+    const char* path = env ? env : "G:/Phyriager/brain/data/block_table_26.1.2.json";
     const bool ok = bt.load(path);
     if (!ok) {
         std::printf("  T1: block table not found at '%s' — skipping (chop-aim tests below still run)\n", path);
