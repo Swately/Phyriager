@@ -43,6 +43,32 @@ struct ShmBrainCtx {
     int                seen_resource_ttl = 0;    // ticks remaining before the memory fades
     bool               has_seen_resource = false;
 
+    // Drop-collect preemption commitment + give-up state (auditor findings a/b/c).
+    // emit_action's PRIORITY drop-collect pre-empt (walk onto a dropped item) used to hijack
+    // locomotion for ANY in-band ITEM every tick with no timeout — an unreachable drop (landed
+    // on the canopy, down a cliff, or jittering at the ~1.5 m dead-band) hijacked forever while
+    // the agent orbited. This state commits to ONE drop, measures whether the agent is actually
+    // closing on it, and BLACKLISTS a drop it cannot reach so the LLM/gather loop resumes.
+    // Zero allocation (dogma 1+9): a fixed struct + a tiny fixed blacklist ring (D-4 caps).
+    struct DropCollectState {
+        bool          committed     = false;   // we are pre-empting toward a specific drop
+        float         tgt_wx        = 0.0f;    // its WORLD x when committed (stable as we move)
+        float         tgt_wz        = 0.0f;    // its WORLD z when committed
+        std::uint64_t first_tick    = 0u;      // game_tick we first committed to it
+        float         best_d2       = 0.0f;    // closest squared-distance to it seen so far
+        std::uint64_t progress_tick = 0u;      // last tick best_d2 improved (we got closer)
+
+        static constexpr int kBlacklistN = 4;  // drops we gave up on (fixed ring, D-4 cap)
+        struct Entry {
+            bool          used   = false;
+            float         wx     = 0.0f;
+            float         wz     = 0.0f;
+            std::uint64_t expiry = 0u;         // game_tick at which this blacklist lapses
+        };
+        Entry         blacklist[kBlacklistN]{};
+    };
+    DropCollectState   drop_collect{};
+
     // FR-PHYRIAGER-3: current gather target set by the brain from the goal↔resource table
     // (gather_for_progress in phyriager_brain.cpp — single source, D-16).
     // 0 = not in a gathering phase (crafting / idle).

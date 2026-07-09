@@ -118,6 +118,30 @@ void aim_at_ray(ShmBrainCtx* c, int row, int col) noexcept {
 
 namespace {
 
+// ── Drop-collect preemption tuning (auditor findings a/b/c; named, honest, D-4 caps) ──
+constexpr float kDropBandMin2 = 2.25f;   // (1.5 m)^2 dead-band: closer = MC auto-pickup range
+constexpr float kDropBandMax2 = 64.0f;   // (8 m)^2: farthest a walk-collect pre-empt is worthwhile
+constexpr float kDropMaxDy    = 2.0f;    // |Δy| gate: a drop up the canopy / down a cliff is NOT
+                                         //           walk-collectable — never hijack locomotion for it
+constexpr std::uint64_t kDropGiveUpTicks  = 100u;  // absolute hijack ceiling for one drop
+constexpr std::uint64_t kDropStallTicks   = 40u;   // give up if the distance stops decreasing this long
+constexpr std::uint64_t kDropBlacklistTtl = 600u;  // how long a given-up drop stays blacklisted
+constexpr float kDropMatchR2  = 2.25f;   // (1.5 m)^2: same-drop / blacklist-hit match radius (world XZ)
+constexpr float kDropProgEps2 = 0.25f;   // (0.5 m)^2: min squared-dist improvement counted as progress
+
+// Blacklist a drop's WORLD position into the fixed ring: reuse a free/expired slot, else evict the
+// oldest. Zero allocation (dogma 1+9) — a tiny fixed array, no growth.
+void blacklist_drop(ShmBrainCtx::DropCollectState& ds, float wx, float wz,
+                    std::uint64_t expiry) noexcept {
+    using DS = ShmBrainCtx::DropCollectState;
+    int slot = 0; std::uint64_t oldest = ~0ull;
+    for (int i = 0; i < DS::kBlacklistN; ++i) {
+        if (!ds.blacklist[i].used) { slot = i; break; }                       // prefer a free slot
+        if (ds.blacklist[i].expiry < oldest) { oldest = ds.blacklist[i].expiry; slot = i; }
+    }
+    ds.blacklist[slot] = DS::Entry{ true, wx, wz, expiry };
+}
+
 // ── DataTap function-pointer implementations ────────────────────────────────────
 
 bool shm_read_player_state(void* ctx, PlayerState* out) noexcept {
@@ -296,26 +320,96 @@ bool shm_emit_action(void* ctx, const GameAction* act) noexcept {
     // only reaches ~1.5 m; the LLM interleaves break_block (stationary) with move, so the agent
     // mines in place and never reaches the drop. Pre-empting here closes the chop→collect loop.
     // (The reflex arbiter can still override this — life > goal.)
+    //
+    // HARDENED (auditor findings a/b/c):
+    //   FIX 1 — VERTICAL gate: a drop up the canopy or down a cliff (|Δy| > kDropMaxDy) is NOT
+    //           walk-collectable, so never hijack for it (the old 2D-only band orbited forever).
+    //   FIX 2 — COMMITMENT + give-up: commit to ONE drop (by stable world pos); if we cannot close
+    //           on it (no progress for kDropStallTicks, or kDropGiveUpTicks elapsed), BLACKLIST it
+    //           and release locomotion so the LLM/gather loop resumes — ends the permanent hijack
+    //           and the dead-band jitter on an unreachable/blocked drop.
+    //   FIX 4 — preserve the verifier's InvCategoryDelta expectation during an active gather so the
+    //           chop-verify loop is not thrashed (old code zeroed `want` → bb.expectation=None).
+    //   FIX 3 (mid-strike suppression) DELIBERATELY NOT DONE: a blanket "don't pre-empt while the
+    //           prior tick was striking (attack=1,has_move=0)" would defeat the chop→collect loop
+    //           itself — the drop we must collect is EXACTLY the one a stationary chop just made.
+    //           FIX 2's give-up already de-thrashes the pathological case (a strike that yields a
+    //           drop it cannot reach now blacklists after non-progress), so a heuristic here would
+    //           add risk with no clean win. Left honest rather than guessed.
     if (c->have_perception) {
         using RP = shm::RawPerception;
+        auto& ds = c->drop_collect;
+        const std::uint64_t now = c->perception.game_tick;
+
+        // Expire any blacklist entries whose TTL has lapsed.
+        for (auto& b : ds.blacklist)
+            if (b.used && now >= b.expiry) b.used = false;
+
+        // Nearest ITEM drop that is IN-BAND (1.5–8 m), vertically reachable, and not blacklisted.
         int bestI = -1; float bestD = 1e9f;
         const int ec = c->perception.entity_count > RP::kMaxEnt
                      ? RP::kMaxEnt : static_cast<int>(c->perception.entity_count);
         for (int i = 0; i < ec; ++i) {
             const auto& e = c->perception.entities[i];
             if (e.cat != static_cast<std::uint8_t>(shm::ent::ITEM)) continue;
+            if (std::fabs(e.dy) > kDropMaxDy) continue;                     // FIX 1: vertical gate
             const float d = e.dx * e.dx + e.dz * e.dz;
+            if (d <= kDropBandMin2 || d >= kDropBandMax2) continue;         // in the 1.5–8 m band
+            const float wx = c->perception.px + e.dx, wz = c->perception.pz + e.dz;
+            bool blacklisted = false;                                       // FIX 2: skip given-up drops
+            for (const auto& b : ds.blacklist)
+                if (b.used) {
+                    const float bx = wx - b.wx, bz = wz - b.wz;
+                    if (bx * bx + bz * bz <= kDropMatchR2) { blacklisted = true; break; }
+                }
+            if (blacklisted) continue;
             if (d < bestD) { bestD = d; bestI = i; }
         }
-        if (bestI >= 0 && bestD > 2.25f && bestD < 64.0f) {   // a drop 1.5–8 m away
+
+        bool preempt = false; float wx = 0.0f, wz = 0.0f;
+        if (bestI >= 0) {
             const auto& e = c->perception.entities[bestI];
-            c->command.move_x   = c->perception.px + e.dx;
-            c->command.move_z   = c->perception.pz + e.dz;
+            wx = c->perception.px + e.dx; wz = c->perception.pz + e.dz;
+            // Same drop we were already chasing? Match by stable world position (the agent moves,
+            // so a relative snapshot would drift — world XZ does not).
+            const float mx = wx - ds.tgt_wx, mz = wz - ds.tgt_wz;
+            const bool same = ds.committed && (mx * mx + mz * mz) <= kDropMatchR2;
+            if (!same) {                                    // FIX 2: fresh commitment to this drop
+                ds.committed = true; ds.tgt_wx = wx; ds.tgt_wz = wz;
+                ds.first_tick = now; ds.best_d2 = bestD; ds.progress_tick = now;
+                preempt = true;
+            } else {
+                if (bestD + kDropProgEps2 < ds.best_d2) {   // measurably closer → real progress
+                    ds.best_d2 = bestD; ds.progress_tick = now;
+                }
+                const bool timed_out = (now - ds.first_tick)    >= kDropGiveUpTicks;
+                const bool stalled   = (now - ds.progress_tick) >= kDropStallTicks;
+                if (timed_out || stalled) {                 // FIX 2: give up → blacklist + release
+                    blacklist_drop(ds, ds.tgt_wx, ds.tgt_wz, now + kDropBlacklistTtl);
+                    ds.committed = false;
+                    preempt = false;                        // fall through to the LLM/gather logic
+                } else {
+                    preempt = true;
+                }
+            }
+        } else {
+            ds.committed = false;    // nothing collectable (drop gone/collected) → release cleanly
+        }
+
+        if (preempt) {
+            c->command.move_x   = wx;
+            c->command.move_z   = wz;
             c->command.has_move = 1u;
             c->command.attack   = 0u;
             c->command.use      = 0u;
             c->action_value     = arb::VAL_GOTO_WOOD;
-            c->want             = Expectation{};   // pure navigation onto the drop
+            // FIX 4: during an active gather, KEEP the InvCategoryDelta expectation so the verifier
+            // stays in "wait:collecting" (VerifierHolon.cpp:187) until the pickup lands the item —
+            // zeroing it (old code) dropped bb.expectation to None and thrashed the chop-verify loop.
+            if (c->gather_block_cat != 0u)
+                c->want = { ExpectKind::InvCategoryDelta, c->gather_item_cat, 1.0f, 0.0f, 0.0f };
+            else
+                c->want = Expectation{};   // pure navigation onto a stray drop (not gathering)
             std::snprintf(c->command.say, sizeof(c->command.say), "Collecting drop ~%.0fm",
                           std::sqrt(static_cast<double>(bestD)));
             ++c->command.seq;

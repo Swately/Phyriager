@@ -7,11 +7,14 @@
 // try_read_consistent seqlock, which is the exact mechanism the dll (writer) and the
 // external brain (reader) use across processes.
 #include "voyager/ShmChannels.hpp"
+#include "voyager/ShmDataTap.hpp"          // drop-collect preemption seam (emit_action)
+#include "voyager/pods/ActionPods.hpp"     // GameAction + kAction* for the emit path
 
 #include <cstdio>
 #include <cstring>
 
 using namespace phyriad::voyager::shm;
+using namespace phyriad::voyager;
 
 namespace {
 int failures = 0;
@@ -86,6 +89,90 @@ int main() {
     check(csnap.has_move == 1u && csnap.move_x == 100.0f && csnap.move_z == -50.0f,
           "command: move target round-trips");
     check(csnap.yaw == 135.0f && csnap.pitch == 10.0f, "command: look round-trips");
+
+    // ── ShmDataTap drop-collect PREEMPTION (auditor findings a/b/c) ─────────────
+    // The PRIORITY drop-collect pre-empt in shm_emit_action walks the agent onto a dropped
+    // item before the LLM's action. Regressions it must not have: (a) hijacking for an
+    // elevated/sunken drop it can never walk to; (b) hijacking forever with no give-up; and
+    // it must (4) preserve the verifier's InvCategoryDelta expectation during an active gather.
+    // Drive the real seam (make_shm_datatap → emit_action) with crafted perceptions.
+    std::puts("\n--- drop-collect preemption (FIX 1 vertical gate / FIX 2 give-up / FIX 4 expectation) ---");
+
+    // Place ONE ITEM drop at (dx,dy,dz) relative to a fixed origin at this game_tick; preserves
+    // ctx.drop_collect (commitment/blacklist) across calls so multi-tick give-up can be exercised.
+    auto set_drop = [](ShmBrainCtx& c, float dx, float dy, float dz, std::uint64_t tick,
+                       std::uint8_t gather_cat, std::uint16_t gather_item) {
+        c.have_perception = true;
+        c.perception.game_tick = tick;
+        c.perception.px = 0.0f; c.perception.py = 64.0f; c.perception.pz = 0.0f;
+        c.perception.entity_count = 1u;
+        c.perception.entities[0] = {};
+        c.perception.entities[0].cat = static_cast<std::uint8_t>(ent::ITEM);
+        c.perception.entities[0].dx = dx; c.perception.entities[0].dy = dy; c.perception.entities[0].dz = dz;
+        c.gather_block_cat = gather_cat;
+        c.gather_item_cat  = gather_item;
+        c.command.say[0]   = '\0';     // clear so we can detect whether emit_action pre-empted
+        c.command.has_move = 0u; c.command.attack = 0u;
+    };
+    auto is_collecting = [](const ShmBrainCtx& c) {
+        return std::strncmp(c.command.say, "Collecting drop", 15) == 0;
+    };
+    GameAction look{}; look.action_kind = kActionLookAt;   // benign fallthrough → say "Looking around"
+
+    // (i) FIX 1 — a drop 2 m away but 6 m UP (on the canopy) is NOT walk-collectable → no hijack.
+    {
+        ShmBrainCtx ctx{}; DataTap tap = make_shm_datatap(ctx);
+        set_drop(ctx, 2.0f, 6.0f, 0.0f, 1000u, block::LOG, item::WOOD);
+        tap.emit_action(tap.ctx, &look);
+        check(!is_collecting(ctx), "drop-collect: elevated drop (dy=+6) does NOT pre-empt (FIX 1)");
+    }
+    // Contrast: the SAME drop at dy=0 DOES pre-empt, steers, and (FIX 4) keeps the expectation.
+    {
+        ShmBrainCtx ctx{}; DataTap tap = make_shm_datatap(ctx);
+        set_drop(ctx, 2.0f, 0.0f, 0.0f, 1000u, block::LOG, item::WOOD);
+        tap.emit_action(tap.ctx, &look);
+        check(is_collecting(ctx), "drop-collect: same drop at dy=0 DOES pre-empt (walk-collectable)");
+        check(ctx.command.has_move == 1u && ctx.command.attack == 0u,
+              "drop-collect: pre-empt steers onto the drop (has_move=1, attack=0)");
+        check(ctx.want.kind == ExpectKind::InvCategoryDelta && ctx.want.cat == item::WOOD,
+              "drop-collect: FIX 4 keeps InvCategoryDelta(WOOD) during an active gather");
+    }
+    // FIX 4 other branch: a stray drop with NO gather phase pre-empts but zeroes the expectation.
+    {
+        ShmBrainCtx ctx{}; DataTap tap = make_shm_datatap(ctx);
+        set_drop(ctx, 2.5f, 0.0f, 0.0f, 3000u, /*gather_cat=*/0u, /*gather_item=*/0u);
+        tap.emit_action(tap.ctx, &look);
+        check(is_collecting(ctx), "drop-collect: stray drop (not gathering) still pre-empts");
+        check(ctx.want.kind == ExpectKind::None,
+              "drop-collect: FIX 4 zeroes want when NOT gathering (pure navigation)");
+    }
+    // (ii)+(iii) FIX 2 — a reachable in-band drop that never gets closer is blacklisted (~40 ticks)
+    // and the pre-empt released; the blacklist then expires (~600 ticks) so it is collectable again.
+    {
+        ShmBrainCtx ctx{}; DataTap tap = make_shm_datatap(ctx);
+        set_drop(ctx, 2.5f, 0.0f, 0.0f, 2000u, block::LOG, item::WOOD);   // d^2=6.25, in band
+        tap.emit_action(tap.ctx, &look);
+        check(is_collecting(ctx), "drop-collect: reachable in-band drop pre-empts (commit)");
+
+        std::uint64_t release_tick = 0u;
+        for (std::uint64_t t = 2001u; t <= 2060u; ++t) {
+            set_drop(ctx, 2.5f, 0.0f, 0.0f, t, block::LOG, item::WOOD);   // same drop, held distance
+            tap.emit_action(tap.ctx, &look);
+            if (!is_collecting(ctx)) { release_tick = t; break; }
+        }
+        check(release_tick != 0u && (release_tick - 2000u) <= 41u,
+              "drop-collect: FIX 2 non-closing drop blacklisted after ~40 ticks → pre-empt released");
+
+        // Still blacklisted a few ticks later → must stay released (no re-hijack).
+        set_drop(ctx, 2.5f, 0.0f, 0.0f, release_tick + 5u, block::LOG, item::WOOD);
+        tap.emit_action(tap.ctx, &look);
+        check(!is_collecting(ctx), "drop-collect: blacklisted drop stays released (no re-hijack)");
+
+        // Past the ~600-tick expiry → the blacklist lapses and the drop is collectable again.
+        set_drop(ctx, 2.5f, 0.0f, 0.0f, release_tick + 601u, block::LOG, item::WOOD);
+        tap.emit_action(tap.ctx, &look);
+        check(is_collecting(ctx), "drop-collect: blacklist expires (~600 ticks) → drop collectable again");
+    }
 
     if (failures == 0) {
         std::puts("\nvoyager_shm_test: all checks PASS — the grifo (cross-process SHM tap) works.");
