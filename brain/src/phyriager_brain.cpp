@@ -505,6 +505,12 @@ int main() {
     // and the cycle restarts at OBSERVE on stand-down. State lives in the struct (D-2 POD).
     ObserveDecideCommit odc;
     ObsPhase            last_odc_phase = ObsPhase::Observe;   // for transition logging only
+    // AUDITOR ADDENDUM (2026-07-09): consecutive verifier-Fail streak on the current navigation
+    // target. Fail #1..#kVerifierFailRetries RETRY the same target (execution-side misses — e.g.
+    // the input press-edge bug — must not make the agent forget a good target and wander off);
+    // only a spent streak wipes has_seen_resource/has_explore for a re-scan.
+    constexpr std::uint8_t kVerifierFailRetries = 2u;
+    std::uint8_t           vfail_streak         = 0u;
     char                hud_wg[160] = "";   // last WorldGraph digest, for the mind-dashboard snapshot
     // OBTAIN Phase A: the WorldGraph plan toward the current goal — refreshed ~2 Hz, EXECUTED every
     // tick by obtain_execute (Mine/dig-to-Y/Hunt/Gather/Craft) so the agent goes and GETS the raw
@@ -1152,7 +1158,15 @@ int main() {
                 follow_step(nr, ctx.command);
                 ctx.command.jump = (nr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;  // B1a flag: world-y compare
             } else {
-                recovery_tick(nr, ctx.perception, lm_snapshot, rstate, ctx.command);
+                const Maneuver rm_diag = recovery_tick(nr, ctx.perception, lm_snapshot, rstate, ctx.command);
+                if (loop_n % 40 == 0)   // DIAG (MODE-A freeze): what does B1 recovery do on the explore leg?
+                    std::fprintf(stderr, "[brain] B1-RECOVERY-DIAG det_move=%d obstruction=%d maneuver=%s esc=%u"
+                        " -> has_move=%u walk=%u atk=%u use=%u goal=(%.1f,%.1f)\n",
+                        det_move ? 1 : 0, static_cast<int>(nr.obstruction), maneuver_name(rm_diag),
+                        static_cast<unsigned>(rstate.escalation),
+                        static_cast<unsigned>(ctx.command.has_move), static_cast<unsigned>(ctx.command.walk),
+                        static_cast<unsigned>(ctx.command.attack), static_cast<unsigned>(ctx.command.use),
+                        static_cast<double>(gx), static_cast<double>(gz));
                 if (rstate.abandon) {   // cannot reach this goal → forget it so the planner re-plans
                     landmarks.mark_consumed(rstate.abandon_x, rstate.abandon_y, rstate.abandon_z,
                                             LmKind::DeferredOre);
@@ -1204,10 +1218,27 @@ int main() {
             verify_tick(ctx.perception, bb, vrf, octx.enabled ? &octx : nullptr);
         }
         if (bb.verdict == Verdict::Fail) {
-            // The action produced no outcome → re-plan: drop navigation memory so we re-scan.
-            ctx.has_seen_resource = false;
-            ctx.has_explore       = false;
-            std::fprintf(stderr, "[brain] VERIFIER Fail: %s — re-acquiring\n", bb.last_outcome);
+            // The action produced no outcome. A single Fail is often EXECUTION-side (the input
+            // press-edge bug; a swing a hair off target) — wiping the navigation memory on the
+            // first Fail made the agent forget the perfectly-good target it was standing at and
+            // wander off (operator-observed "se distrae"). RETRY the SAME target for up to
+            // kVerifierFailRetries consecutive Fails (each Fail = a full elapsed verify window,
+            // an edge — VerifierHolon re-arms after emitting it); only a spent streak drops the
+            // memory for a re-scan. Any Success resets the streak.
+            ++vfail_streak;
+            if (vfail_streak > kVerifierFailRetries) {
+                ctx.has_seen_resource = false;
+                ctx.has_explore       = false;
+                vfail_streak          = 0u;
+                std::fprintf(stderr, "[brain] VERIFIER Fail: %s — re-acquiring (retries spent)\n",
+                             bb.last_outcome);
+            } else {
+                std::fprintf(stderr, "[brain] VERIFIER Fail: %s — retrying same target (%u/%u)\n",
+                             bb.last_outcome, static_cast<unsigned>(vfail_streak),
+                             static_cast<unsigned>(kVerifierFailRetries));
+            }
+        } else if (bb.verdict == Verdict::Success) {
+            vfail_streak = 0u;
         }
         // Principle 8b: announce the verdict the tick it transitions from Pending (one-shot).
         if (narrate_verdict(ctx.command.say, sizeof(ctx.command.say),

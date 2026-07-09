@@ -2,9 +2,13 @@ package swately.dev.phyriager.client;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import swately.dev.phyriager.Phyriager;
 import swately.dev.phyriager.Voyager;
@@ -42,6 +46,23 @@ public class PhyriagerClient implements ClientModInitializer {
     // single brain command (one seq) places exactly one block even though the client runs at 20 Hz
     // while the brain updates at ~1-5 Hz (the same command stays live for several client ticks).
     private static long    lastPlaceSeq  = -1L;
+
+    // PRESS-EDGE (bytecode-verified in 1.21.11 mojmap): Minecraft.handleKeybinds fires startAttack
+    // ONLY inside {@code while (keyAttack.consumeClick())} — the click COUNT, which a physical press
+    // increments and {@code setDown(true)} does NOT. startAttack is the canonical break-STARTER and
+    // the ONLY entity-melee path (continueAttack handles blocks alone). Holding the key without an
+    // edge therefore (a) never melees an entity and (b) intermittently fails to BEGIN a block break
+    // (operator-observed: a single human click "unsticks" the agent's held swing). These trackers
+    // fire one synthetic press edge — {@link KeyMapping#click} — exactly where a human would click:
+    // the mining-hold 0→1 transition, a block retarget while holding, and each combat cooldown pulse.
+    private static boolean  wasMineHolding = false;
+    private static BlockPos lastMinePos    = null;
+    private static boolean  wasCombatPulse = false;
+
+    /** One synthetic attack-key press edge (clickCount++ → handleKeybinds → startAttack). */
+    private static void pressAttackEdge(Minecraft mc) {
+        KeyMapping.click(KeyMappingHelper.getBoundKeyOf(mc.options.keyAttack));
+    }
 
     // Active vision: head turns at a human rate (no instant snap) so the FOV sweeps the scene
     // as it moves (active perception), and side-to-side while wandering far targets.
@@ -84,7 +105,10 @@ public class PhyriagerClient implements ClientModInitializer {
                 keyAttack.setDown(false);
                 keyUse.setDown(false);
                 keySprint.setDown(false);
-                wasDriving = false;
+                wasDriving      = false;
+                wasMineHolding  = false;   // PRESS-EDGE trackers: re-arm for the next activation
+                lastMinePos     = null;
+                wasCombatPulse  = false;
             }
             return;
         }
@@ -154,14 +178,17 @@ public class PhyriagerClient implements ClientModInitializer {
                 final float scale = p.getAttackStrengthScale(0f);
                 final boolean fullHit = scale >= 0.9f;
                 keyAttack.setDown(fullHit);
-                if (fullHit) {
+                if (fullHit && !wasCombatPulse) {
+                    pressAttackEdge(mc);   // entity melee happens ONLY in startAttack → needs the edge
                     Phyriager.LOGGER.info(
-                        "[Phyriager] [combat] full-scale hit fired (scale={}, moving)",
+                        "[Phyriager] [combat] full-scale hit fired (scale={}, moving, edge)",
                         String.format("%.2f", scale));
                 }
+                wasCombatPulse = fullHit;
             } else {
                 // Crosshair not on entity while moving-attack: don't swing blindly.
                 keyAttack.setDown(false);
+                wasCombatPulse = false;
             }
 
             keyForward.setDown(true);
@@ -189,11 +216,13 @@ public class PhyriagerClient implements ClientModInitializer {
                 final float scale = p.getAttackStrengthScale(0f);
                 final boolean fullHit = scale >= 0.9f;
                 keyAttack.setDown(fullHit);
-                if (fullHit) {
+                if (fullHit && !wasCombatPulse) {
+                    pressAttackEdge(mc);   // entity melee happens ONLY in startAttack → needs the edge
                     Phyriager.LOGGER.info(
-                        "[Phyriager] [combat] full-scale hit fired (scale={}, standing)",
+                        "[Phyriager] [combat] full-scale hit fired (scale={}, standing, edge)",
                         String.format("%.2f", scale));
                 }
+                wasCombatPulse = fullHit;
             } else {
                 // ── MINING (NAV-C): reach + aim gate ──────────────────────────────────
                 // Hold keyAttack ONLY when ALL three conditions hold:
@@ -211,7 +240,24 @@ public class PhyriagerClient implements ClientModInitializer {
                 final boolean onBlock  = (hr != null && hr.getType() == HitResult.Type.BLOCK);
                 final boolean settled  = Math.abs(Mth.degreesDifference(p.getYRot(), Voyager.lookYaw))   < AIM_EPS
                                       && Math.abs(Mth.degreesDifference(p.getXRot(), Voyager.lookPitch)) < AIM_EPS;
-                keyAttack.setDown(onGround && onBlock && settled);
+                final boolean wantMine = onGround && onBlock && settled;
+                keyAttack.setDown(wantMine);
+                // PRESS-EDGE: fire the synthetic click a human would give — on the hold's 0→1
+                // transition and on a block RETARGET while holding (the next leaves/log cell).
+                // startDestroyBlock early-outs when already destroying the same target (verified
+                // MultiPlayerGameMode bytecode), so a redundant edge is harmless by construction.
+                if (wantMine) {
+                    final BlockPos minePos = ((BlockHitResult) hr).getBlockPos();
+                    if (!wasMineHolding || !minePos.equals(lastMinePos)) {
+                        pressAttackEdge(mc);
+                        Phyriager.LOGGER.info(
+                            "[Phyriager] [mine] press-edge click fired (pos={})", minePos);
+                        lastMinePos = minePos;
+                    }
+                } else {
+                    lastMinePos = null;
+                }
+                wasMineHolding = wantMine;
                 if (onGround && !onBlock) {
                     // Target is out of reach or no block at the crosshair: don't swing.
                     // The brain should issue a move-closer command; NAV-A/B provides this.

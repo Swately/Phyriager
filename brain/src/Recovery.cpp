@@ -518,6 +518,20 @@ Maneuver recovery_tick(const NavResult& nr, const shm::RawPerception& perc,
     if (m != st.active) st.phase = 0u;   // a new maneuver restarts its sub-FSM
     st.active = m;
     drive(m, nr, perc, map, st, out);
+    // AbandonGoal is the TERMINAL "mark unreachable → the caller re-plans" option. Make it a ONE-SHOT:
+    // reset the escalation (+ re-arm the diagnosis checkpoint) so recovery does NOT keep re-selecting
+    // this dead-stand every tick. While the agent stays wedged — obstruction stuck at Unreachable, so
+    // the obstruction-change reset above never fires — a saturated escalation re-picked AbandonGoal
+    // forever, and AbandonGoal drives has_move=0 with no locomotion: a PERMANENT freeze (the measured
+    // MODE-A explore-leg freeze: driver=explore, has_move=0 for >1 h; a brain restart that zeroed this
+    // RecoveryState un-froze it). Resetting here restarts the cheapest maneuver (Backtrack, a walk) on
+    // the next tick, so a wedged agent keeps actively trying to walk out instead of standing dead. The
+    // abandon SIGNAL (st.abandon + the marked cell) is unchanged — the caller still re-plans the goal.
+    if (m == Maneuver::AbandonGoal) {
+        st.escalation = 0u;
+        st.active_obs = Obstruction::None;   // force a fresh diagnosis next tick
+        st.cp_x = perc.px; st.cp_y = perc.py; st.cp_z = perc.pz; st.cp_age = 0;
+    }
     return m;
 }
 

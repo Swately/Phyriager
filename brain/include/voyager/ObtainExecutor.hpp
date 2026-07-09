@@ -46,6 +46,13 @@ struct ObtainState {
     MineState     mine{};                 // Mining.hpp — DescendTo/BranchMine campaign + safety hysteresis
     HuntCookState hunt{};                 // HuntCook.hpp — hunt target lock
     std::uint8_t  commit_ticks = 0u;      // hold the chosen Mine sub-strategy a few ticks (anti-thrash)
+    // OBSTRUCTION CLEARING (line-of-action honesty): when the committed target is KNOWN from the
+    // perceived localmap but the fan ray toward it first-hits a cheap breakable obstructor (leaves
+    // in front of a trunk; dirt over shallow stone), the executor breaks the obstructor FIRST. The
+    // tick budget bounds how long ONE target may be cleared toward (never strip-mine the forest);
+    // it re-arms when the cleared-toward target cell (world coords) changes.
+    std::uint16_t obstruct_ticks = 0u;    // remaining per-target clearing budget (0 = unarmed/exhausted)
+    std::int32_t  obstruct_tx = INT32_MIN, obstruct_ty = 0, obstruct_tz = 0;  // armed target WORLD cell
 };
 
 // Tunables (the reach/heading scales the executor maps with). PROPOSED — see the report.
@@ -63,6 +70,10 @@ inline constexpr std::uint8_t kHoldBestPickaxe  = 0x40u;  // hold_slot signal �
 inline constexpr std::uint8_t kPickaxeCriticalPct = 8u;   // ≤ this held-pickaxe durability% → do NOT mine
                                                           // it to death deep underground (strand risk) →
                                                           // retreat toward the surface; maintenance re-makes.
+// OBSTRUCTION CLEARING (line-of-action honesty):
+inline constexpr float         kObstructScan  = 8.0f;  // localmap radius where a KNOWN target arms clearing
+inline constexpr std::uint16_t kObstructTicks = 200u;  // per-target clearing budget (~10 s @20 Hz ≈ a handful
+                                                       // of cheap blocks — bounded, never strip-mine the forest)
 } // namespace obtain
 
 // Pure, noexcept, zero-alloc. Maps the WorldGraph's plan → a command sub-decision, reusing the loop

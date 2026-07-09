@@ -75,6 +75,11 @@ void lm_set(sh::LocalMapPayload& lm, int dx, int dy, int dz, std::uint8_t cat) {
     if (lx < 0 || lx >= S || ly < 0 || ly >= S || lz < 0 || lz >= S) return;
     lm.cell[(static_cast<std::size_t>(ly) * S + lz) * S + lx] = cat;
 }
+// A FOV-fan first-hit: ray (row,col) hit `cat` at `dist` (mk_perc zeroes the fan = all-AIR misses).
+void set_ray(sh::RawPerception& p, int row, int col, float dist, std::uint16_t cat) {
+    auto& y = p.vision[row * sh::RawPerception::kVisCols + col];
+    y.dist = dist; y.cat = cat; y.block_id = 0u;
+}
 } // namespace
 
 void test_craft() {
@@ -155,6 +160,84 @@ void test_mine_method_uniform() {
     ObtainState st{}; ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
     check(a.has_decision && a.want_dig_nav && a.nav_target_y < static_cast<int>(p.py),
           "(d') Mine (any method) out of sight → dig-nav DOWN (lava-honesty is in the dig-A*)");
+}
+
+// ── OBSTRUCTION CLEARING (line-of-action honesty) ────────────────────────────────────────────
+// Geometry shared by (g1..g6): agent @(0,70,0) yaw=0 pitch=0 (MC forward = +z). A target cell 6
+// blocks ahead (+z) is BEYOND the 4.5 strike reach; from the eye (~1.6 up) the ray toward it maps
+// to fan cell (row 3, col 5) — pitch offset ≈ +10.4° of the ±35° fan → row ≈ 2.59 → 3.
+void test_gather_clear_obstruction() {
+    // (g1) a LOG trunk KNOWN in the localmap, leaves first-hit toward it → attack the LEAVES first.
+    sh::RawPerception p = mk_perc();
+    lm_clear(g_lm);
+    lm_set(g_lm, 0, 0, 6, sh::block::LOG);              // trunk 6 ahead — known, beyond reach
+    set_ray(p, 3, 5, 2.0f, sh::block::LEAVES);          // canopy leaves block the action ray at 2 m
+    WorldPlan wp{}; wp.kind = Primitive::Gather; wp.gather_block_cat = sh::block::LOG;
+    ObtainState st{};
+    ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    check(a.has_decision && a.attack == 1u, "(g1) log behind leaves → attacks the LEAVES obstructor first");
+    check(std::strstr(a.say, "Clearing") != nullptr,     "(g1) says it is clearing the way");
+    check(a.pitch > 10.0f && a.pitch < 25.0f,            "(g1) aims down the obstructor ray (row 3 → +17.5°)");
+    check(a.has_move == 0u,                              "(g1) clears in place (steady aim)");
+    // (g2) line CLEAR (the fan now first-hits the LOG itself, still beyond reach) → NEVER strike
+    // toward the target from out of reach; defer so the approach path drives instead.
+    sh::RawPerception p2 = mk_perc();
+    set_ray(p2, 3, 5, 6.0f, sh::block::LOG);
+    ObtainAct a2 = obtain_execute(wp, p2, &g_lm, st, kPickaxes, kNPick);
+    check(!a2.has_decision, "(g2) line clear (target visible, out of reach) → defer to approach, no strike");
+    // (g3) then the LOG: the trunk within reach → the normal direct gather strike takes the target.
+    sh::RawPerception p3 = mk_perc();
+    lm_clear(g_lm); lm_set(g_lm, 0, 0, 3, sh::block::LOG);
+    ObtainAct a3 = obtain_execute(wp, p3, &g_lm, st, kPickaxes, kNPick);
+    check(a3.has_decision && a3.attack == 1u && std::strstr(a3.say, "Gathering") != nullptr,
+          "(g3) then the log: trunk in reach → the direct gather strike");
+}
+
+void test_mine_clear_obstruction() {
+    // (g4) the mission's live case: surface stone KNOWN behind dirt, wooden pickaxe → dirt first.
+    sh::RawPerception p = mk_perc();
+    add_inv(p, 1478u, 1u);                              // a wooden pickaxe
+    lm_clear(g_lm);
+    lm_set(g_lm, 0, 0, 6, sh::block::STONE);            // a shallow stone face known 6 ahead
+    set_ray(p, 3, 5, 2.0f, sh::block::SOLID);           // dirt is the first-hit toward it
+    WorldPlan wp{}; wp.kind = Primitive::Mine; wp.gather_block_cat = sh::block::STONE;
+    wp.want_item_id = 262u; wp.locate_y = 0;            // cobblestone (locate_y 0 = surface stone)
+    ObtainState st{};
+    ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    check(a.has_decision && a.attack == 1u && std::strstr(a.say, "Clearing") != nullptr,
+          "(g4) stone behind dirt + wooden pick → clears the dirt first");
+}
+
+void test_clear_tool_gate() {
+    // (g5) a STONE obstructor with NO pickaxe → no bare-hand stone clearing (tool-tier honest).
+    sh::RawPerception p = mk_perc();                    // empty inventory
+    lm_clear(g_lm);
+    lm_set(g_lm, 0, 0, 6, sh::block::LOG);
+    set_ray(p, 3, 5, 2.0f, sh::block::STONE);           // a stone shelf blocks the way
+    WorldPlan wp{}; wp.kind = Primitive::Gather; wp.gather_block_cat = sh::block::LOG;
+    ObtainState st{};
+    ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    check(!a.has_decision, "(g5) stone obstructor + NO pickaxe → no clearing (tool-tier honest), defer");
+}
+
+void test_clear_budget() {
+    // (g6) the budget bounds clearing per target — never strip-mine the forest.
+    sh::RawPerception p = mk_perc();
+    lm_clear(g_lm);
+    lm_set(g_lm, 0, 0, 6, sh::block::LOG);
+    set_ray(p, 3, 5, 2.0f, sh::block::LEAVES);
+    WorldPlan wp{}; wp.kind = Primitive::Gather; wp.gather_block_cat = sh::block::LOG;
+    ObtainState st{};
+    int drove = 0;
+    for (int i = 0; i < 500; ++i) {
+        ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+        if (!a.has_decision) break;
+        ++drove;
+    }
+    check(drove == static_cast<int>(obtain::kObstructTicks),
+          "(g6) clearing is budget-bounded per target (kObstructTicks, then stop)");
+    ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    check(!a.has_decision, "(g6) budget exhausted → defer (approach/explore takes the tick)");
 }
 
 void test_hunt() {
@@ -253,6 +336,10 @@ int main() {
     test_tool_guard_none();
     test_mine_descend();
     test_mine_method_uniform();
+    test_gather_clear_obstruction();
+    test_mine_clear_obstruction();
+    test_clear_tool_gate();
+    test_clear_budget();
     test_hunt();
     test_noplan();
     test_zero_alloc();

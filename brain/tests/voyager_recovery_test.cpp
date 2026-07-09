@@ -198,18 +198,40 @@ void test_unreachable_chain_and_abandon() {
     check(st2.abandon == true, "T7 AbandonGoal raises the place-book unreachable mark (out_abandon)");
     check(st2.abandon_x == 7 && st2.abandon_y == 64 && st2.abandon_z == 8,
           "T7 AbandonGoal marks the dead goal cell");
+    // FIX (MODE-A freeze root): AbandonGoal is a ONE-SHOT — the escalation resets after it fires so
+    // recovery does not re-select the has_move=0 dead-stand every tick (which permanently froze a
+    // wedged explore agent). The abandon SIGNAL above is unchanged; only the escalation is re-armed.
+    check(st2.escalation == 0u, "T7 FIX: AbandonGoal resets escalation (one-shot, not a saturated dead-stand)");
 }
 
 void test_escalation_on_repeated_stall() {
+    // MODE-A FREEZE FIXTURE (measured live 2026-07-08: driver=explore, has_move=0 for >1 h at
+    // (1050,-1141)). The agent never actually moves (no physics here) → every maneuver stalls → the
+    // FSM escalates through the Unreachable chain (Backtrack→ReRoute→FrontierExplore→AbandonGoal).
+    // BUG (pre-fix): once escalation saturated at AbandonGoal — and the obstruction stayed Unreachable
+    // so the change-reset never fired — recovery re-selected AbandonGoal EVERY tick, and AbandonGoal
+    // drives has_move=0: a permanent frozen no-op. FIX: AbandonGoal is a one-shot (escalation resets),
+    // so the agent keeps retrying locomotion instead of standing dead.
     sh::LocalMapPayload map{}; RecoveryState st{}; sh::RawCommand out{};
-    // The agent never actually moves (no physics in the test) → every maneuver stalls →
-    // the FSM escalates through the Unreachable chain and eventually abandons (escalate-on-failure).
     const NavResult nr = mk_nav(Obstruction::Unreachable, false, 4,64,4, 1,0);
-    const sh::RawPerception p = mk_perc(false, 0, 0);   // fixed position
-    Maneuver last = Maneuver::None;
-    for (int i = 0; i < 200; ++i) { out = sh::RawCommand{}; last = recovery_tick(nr, p, map, st, out); }
-    check(last == Maneuver::AbandonGoal && st.abandon == true,
-          "T8 repeated stall escalates the chain all the way to AbandonGoal");
+    const sh::RawPerception p = mk_perc(false, 0, 0);   // fixed position → every maneuver stalls
+
+    // Climb the chain until AbandonGoal fires (freeze onset) — proves the escalation still reaches it.
+    int abandon_iter = -1;
+    for (int i = 0; i < 200 && abandon_iter < 0; ++i) {
+        out = sh::RawCommand{};
+        if (recovery_tick(nr, p, map, st, out) == Maneuver::AbandonGoal) abandon_iter = i;
+    }
+    check(abandon_iter >= 0, "T8 repeated stall escalates the chain all the way to AbandonGoal (freeze onset)");
+    check(st.abandon == true, "T8 AbandonGoal raises the unreachable mark");
+    check(st.escalation == 0u, "T8 FIX: AbandonGoal resets escalation (one-shot — no permanent dead-stand)");
+
+    // The VERY NEXT tick must not re-freeze: recovery restarts at the cheapest maneuver (Backtrack, a
+    // WALK), not another has_move=0 AbandonGoal. This is the anti-freeze guarantee the live agent lost.
+    out = sh::RawCommand{};
+    const Maneuver next = recovery_tick(nr, p, map, st, out);
+    check(next == Maneuver::Backtrack && out.has_move == 1u,
+          "T8 FIX: post-abandon the agent retries locomotion (Backtrack walk), not a frozen no-op");
 }
 
 void test_honesty_never_mine_lava() {

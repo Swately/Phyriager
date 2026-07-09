@@ -124,6 +124,119 @@ bool perceived_block_in_reach(const shm::RawPerception& p, const shm::LocalMapPa
     dz = static_cast<float>( std::cos(r));
 }
 
+// ── OBSTRUCTION CLEARING (line-of-action honesty) ───────────────────────────────────────────────
+// The committed target can be KNOWN from the perceived localmap while every fan ray toward it
+// first-hits something else — leaves in front of a trunk, dirt over shallow stone. The executors
+// then deferred/approached forever: the agent walked INTO the obstructor and never swung (the
+// operator-observed "wants a log but will not break the leaves" wedge). These helpers identify the
+// obstructing FIRST-HIT along the action ray so the executor breaks IT first. Honest: the fan is
+// what the eye sees, the localmap holds only honestly-revealed cells. Tool-tier gated + budget-
+// bounded per target (ObtainState.obstruct_*) so it can never strip-mine the forest.
+
+// Nearest localmap cell of `target_cat` within `scan` blocks (agent-relative offsets out).
+inline bool nearest_lm_target(const shm::LocalMapPayload* lm, std::uint8_t target_cat, float scan,
+                              int& ox, int& oy, int& oz) noexcept {
+    if (!lm) return false;
+    const int R = static_cast<int>(scan);
+    float best_d2 = scan * scan + 1.0f; bool found = false;
+    for (int dy = -R; dy <= R; ++dy)
+        for (int dx = -R; dx <= R; ++dx)
+            for (int dz = -R; dz <= R; ++dz) {
+                if (lm_cat(lm, dx, dy, dz) != target_cat) continue;
+                const float d2 = static_cast<float>(dx * dx + dy * dy + dz * dz);
+                if (d2 < best_d2) { best_d2 = d2; ox = dx; oy = dy; oz = dz; found = true; }
+            }
+    return found;
+}
+
+// Fan cell whose ray points closest to the world direction (dx,dy,dz) from the eye; false when the
+// direction lies outside the current FOV fan (the caller defers — approach/look brings it in view).
+inline bool fan_cell_toward(const shm::RawPerception& p, float dx, float dy, float dz,
+                            int& row, int& col) noexcept {
+    using RP = shm::RawPerception;
+    const double horiz = std::sqrt(static_cast<double>(dx) * dx + static_cast<double>(dz) * dz);
+    if (horiz < 1e-3 && std::fabs(dy) < 1e-3f) return false;
+    const double des_yaw   = std::atan2(-static_cast<double>(dx), static_cast<double>(dz)) * 180.0 / kPi;
+    const double des_pitch = -std::atan2(static_cast<double>(dy), horiz) * 180.0 / kPi;
+    double yoff = des_yaw - static_cast<double>(p.yaw);
+    while (yoff > 180.0)  yoff -= 360.0;                       // wrap to [-180, 180]
+    while (yoff < -180.0) yoff += 360.0;
+    const double poff = des_pitch - static_cast<double>(p.pitch);
+    if (yoff < -RP::kVisHalfH || yoff > RP::kVisHalfH) return false;
+    if (poff < -RP::kVisHalfV || poff > RP::kVisHalfV) return false;
+    col = static_cast<int>((yoff / RP::kVisHalfH + 1.0) * (RP::kVisCols - 1) / 2.0 + 0.5);
+    row = static_cast<int>((poff / RP::kVisHalfV + 1.0) * (RP::kVisRows - 1) / 2.0 + 0.5);
+    if (col < 0) col = 0; else if (col >= RP::kVisCols) col = RP::kVisCols - 1;
+    if (row < 0) row = 0; else if (row >= RP::kVisRows) row = RP::kVisRows - 1;
+    return true;
+}
+
+// Is `cat` a cheap breakable obstructor under the agent's tooling? Leaves/plants always (hand-fast,
+// usually no drop); dirt-family/sand/logs bare-hand; stone/ore ONLY with a usable pickaxe (tool-tier
+// honest). Never water/lava/air/unknown — and never the target category itself (callers exclude it).
+inline bool obstructor_breakable(std::uint8_t cat, bool pickaxe_ok) noexcept {
+    switch (cat) {
+        case bk::LEAVES: case bk::PLANT: case bk::SOLID: case bk::SAND: case bk::LOG: return true;
+        case bk::STONE:  case bk::ORE:   return pickaxe_ok;
+        default:                         return false;
+    }
+}
+
+// The clearing sub-decision. Precondition (the call sites): no in-reach direct strike was possible
+// this tick. If the target is KNOWN in the localmap within kObstructScan and the fan's first-hit
+// toward it is a cheap breakable obstructor within reach → attack the OBSTRUCTOR (budget-bounded).
+// An on-target first-hit at the exact toward-cell means the line is CLEAR (out of reach is a range
+// problem → approach; never strike toward the target itself from here). Fills `a`, returns true.
+inline bool try_clear_obstruction(const WorldPlan& wp, const shm::RawPerception& p,
+                                  const shm::LocalMapPayload* lm, ObtainState& st,
+                                  bool pickaxe_ok, float action_val, ObtainAct& a) noexcept {
+    if (wp.gather_block_cat == 0u) return false;
+    int ox = 0, oy = 0, oz = 0;
+    if (!nearest_lm_target(lm, wp.gather_block_cat, obtain::kObstructScan, ox, oy, oz)) return false;
+    // Budget: re-arm on a NEW target cell (WORLD coords — stable as the agent shifts); 0 = exhausted.
+    const std::int32_t twx = static_cast<std::int32_t>(std::floor(p.px)) + ox;
+    const std::int32_t twy = static_cast<std::int32_t>(std::floor(p.py)) + oy;
+    const std::int32_t twz = static_cast<std::int32_t>(std::floor(p.pz)) + oz;
+    if (twx != st.obstruct_tx || twy != st.obstruct_ty || twz != st.obstruct_tz) {
+        st.obstruct_tx = twx; st.obstruct_ty = twy; st.obstruct_tz = twz;
+        st.obstruct_ticks = obtain::kObstructTicks;
+    }
+    if (st.obstruct_ticks == 0u) return false;
+    int row = 0, col = 0;                     // the fan ray toward the target (eye ≈ 1.6 above the feet)
+    if (!fan_cell_toward(p, static_cast<float>(ox), static_cast<float>(oy) + 0.5f - 1.6f,
+                         static_cast<float>(oz), row, col)) return false;
+    using RP = shm::RawPerception;
+    // 3×3 neighbourhood around the exact toward-cell (absorbs fan quantisation + eye-height error):
+    // prefer the obstructor closest to the exact aim; skip on-target hits (never break the target).
+    int br = -1, bc = -1; std::uint8_t bcat = 0u; int best_rank = 99;
+    for (int r = row - 1; r <= row + 1; ++r)
+        for (int c = col - 1; c <= col + 1; ++c) {
+            if (r < 0 || r >= RP::kVisRows || c < 0 || c >= RP::kVisCols) continue;
+            const auto& y = p.vision[r * RP::kVisCols + c];
+            const std::uint8_t ycat = static_cast<std::uint8_t>(y.cat);
+            if (ycat == wp.gather_block_cat) {
+                if (r == row && c == col) return false;   // line of action CLEAR → approach, not attack
+                continue;
+            }
+            if (y.dist > obtain::kReach) continue;
+            if (!obstructor_breakable(ycat, pickaxe_ok)) continue;
+            const int rank = (r > row ? r - row : row - r) + (c > col ? c - col : col - c);
+            if (rank < best_rank) { best_rank = rank; br = r; bc = c; bcat = ycat; }
+        }
+    if (br < 0) return false;
+    a.yaw   = p.yaw   + static_cast<float>(RP::kVisHalfH * (2.0 * bc / (RP::kVisCols - 1) - 1.0));
+    a.pitch = p.pitch + static_cast<float>(RP::kVisHalfV * (2.0 * br / (RP::kVisRows - 1) - 1.0));
+    a.attack       = 1u;
+    a.has_move     = 0u;                      // clear in place (the swing needs a steady aim)
+    if (pickaxe_ok && (bcat == bk::STONE || bcat == bk::ORE)) a.hold_slot = obtain::kHoldBestPickaxe;
+    a.action_value = action_val;
+    a.has_decision = true;
+    --st.obstruct_ticks;
+    std::snprintf(a.say, sizeof(a.say), "Clearing the way (cat %u) toward the target",
+                  static_cast<unsigned>(bcat));
+    return true;
+}
+
 } // namespace
 
 ObtainAct obtain_execute(const WorldPlan& wp, const shm::RawPerception& p,
@@ -155,6 +268,13 @@ ObtainAct obtain_execute(const WorldPlan& wp, const shm::RawPerception& p,
                 std::snprintf(a.say, sizeof(a.say), "Gathering (cat %u)", static_cast<unsigned>(wp.gather_block_cat));
                 return a;
             }
+            // OBSTRUCTION CLEARING: the trunk is KNOWN in the localmap but the line of action is
+            // blocked (canopy leaves) → break the cheap obstructor first — otherwise the approach
+            // walks INTO the leaves and the agent never swings (the operator-observed wedge).
+            if (try_clear_obstruction(wp, p, lm, st,
+                                      mining_tool_state(p, pickaxe_ids, n_pick) == TOOL_OK,
+                                      arb::VAL_CHOP, a))
+                return a;
             a.has_decision = false; return a;        // not in reach → defer to the explore/seen-resource path
         }
 
@@ -180,6 +300,13 @@ ObtainAct obtain_execute(const WorldPlan& wp, const shm::RawPerception& p,
                 std::snprintf(a.say, sizeof(a.say), "Mining the ore (tier %u)", static_cast<unsigned>(wp.tool_tier));
                 return a;
             }
+
+            // (1b) OBSTRUCTION CLEARING: the ore/stone is KNOWN nearby (localmap) but its line of
+            // action is blocked (dirt/stone in front) → break the obstructor first, BEFORE falling
+            // back to a fresh descend campaign (the known face is closer than a new staircase).
+            // The pickaxe is TOOL_OK past the guard above, so stone obstructors are in-tier here.
+            if (try_clear_obstruction(wp, p, lm, st, /*pickaxe_ok=*/true, arb::VAL_MINE, a))
+                return a;
 
             // (2) NOT in sight → the brain's DIG-AWARE A* (local_nav) reaches the target Y: it walks
             // where it can and mines where it must (no hardcoded pitch/cadence — MINING-NAV B). mining_decide
