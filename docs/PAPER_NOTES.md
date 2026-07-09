@@ -42,3 +42,12 @@ Most already flows from the protocols — keep it flowing:
 No claim enters the paper draft without its verification level; benchmark numbers
 only from BENCHMARK_FAIRNESS-style single sources; "novel" only where the SOTA
 sweep verified absence; negative results reported (they are results).
+
+## Central thesis (operator, 2026-07-08)
+
+The paper's frame: verify and document a Phyriad SIBLING PROJECT functioning as an
+**epistemological compiler** — or the honest attempt at one: a rule-space (dogmas,
+contracts, verification gates) under which orchestrated LLMs turn goals into
+verified artifacts, with the GAME as the objective oracle. Phyriager is the first
+full non-code-domain instance; every claim carries its verification level, and
+'the attempt at one' is the honest fallback title if the loop does not close.

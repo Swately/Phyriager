@@ -22,6 +22,7 @@
 #include "voyager/RecipeBook.hpp"
 #include "voyager/ShmChannels.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -208,6 +209,41 @@ void test_mine_clear_obstruction() {
           "(g4) stone behind dirt + wooden pick → clears the dirt first");
 }
 
+void test_build_to_reach_trigger() {
+    // (access) THE TRIGGER: a committed Mine target KNOWN 2..6 blocks ABOVE that cannot be struck in
+    // place → obtain signals want_build_up (the brain then drives access_build_up = pillar/stair). The
+    // live case: an iron ore in the cave CEILING the agent cannot reach. This is the branch that
+    // REPLACES abandoning an unreachable-above target — fired ONLY by a committed target with a seen cell.
+    sh::RawPerception p = mk_perc();                        // py=70
+    add_inv(p, 1255u, 1u);                                  // a stone pickaxe (TOOL_OK)
+    add_inv(p, 262u, 64u);                                  // cobblestone to build with
+    lm_clear(g_lm);
+    lm_set(g_lm, 0, 5, 0, sh::block::ORE);                  // an ORE cell 5 blocks straight UP (> 4.5 reach)
+    WorldPlan wp{}; wp.kind = Primitive::Mine; wp.gather_block_cat = sh::block::ORE;
+    wp.tool_tier = 2u; wp.want_item_id = 1096u; wp.locate_y = 16;
+    ObtainState st{}; ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
+    check(a.has_decision && a.want_build_up,
+          "(access) ore 5 up + out of reach → want_build_up (BUILD-TO-REACH, not abandon/descend)");
+    check(a.build_target_y == static_cast<std::int32_t>(std::floor(p.py)) + 5,
+          "(access) build_target_y = the ore's world-y (feet + dy)");
+    check(std::fabs(a.build_dir_x) < 0.01f && std::fabs(a.build_dir_z) < 0.01f,
+          "(access) straight-overhead ore → zero horizontal bearing (pillar, not stair)");
+    check(!a.want_dig_nav, "(access) build-to-reach ASCENDS to a seen cell — it is NOT a descend/dig-nav");
+
+    // Contrast (a): an ore only 2 up is WITHIN reach → mined in place, NOT build-to-reach.
+    sh::RawPerception p2 = mk_perc(); add_inv(p2, 1255u, 1u); add_inv(p2, 262u, 64u);
+    lm_clear(g_lm); lm_set(g_lm, 0, 2, 0, sh::block::ORE);
+    ObtainState st2{}; ObtainAct a2 = obtain_execute(wp, p2, &g_lm, st2, kPickaxes, kNPick);
+    check(a2.has_decision && a2.attack == 1u && !a2.want_build_up,
+          "(access) ore within reach (2 up) → mined in place, NOT build-to-reach (fires only when unreachable)");
+
+    // Contrast (b): an ore below/aside never arms build-to-reach (goal-GEOMETRY gated, not any wander).
+    sh::RawPerception p3 = mk_perc(); add_inv(p3, 1255u, 1u);
+    lm_clear(g_lm); lm_set(g_lm, 0, -3, 5, sh::block::ORE);
+    ObtainState st3{}; ObtainAct a3 = obtain_execute(wp, p3, &g_lm, st3, kPickaxes, kNPick);
+    check(!a3.want_build_up, "(access) ore below/aside → never build-to-reach (only a committed ABOVE target)");
+}
+
 void test_clear_tool_gate() {
     // (g5) a STONE obstructor with NO pickaxe → no bare-hand stone clearing (tool-tier honest).
     sh::RawPerception p = mk_perc();                    // empty inventory
@@ -338,6 +374,7 @@ int main() {
     test_mine_method_uniform();
     test_gather_clear_obstruction();
     test_mine_clear_obstruction();
+    test_build_to_reach_trigger();
     test_clear_tool_gate();
     test_clear_budget();
     test_hunt();

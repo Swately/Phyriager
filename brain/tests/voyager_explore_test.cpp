@@ -123,12 +123,45 @@ static void test_zero_alloc() {
     check(g_allocs == 0u, "T6: explore_decide is zero-alloc (D-2) — measured, not assumed");
 }
 
+static void test_hazard_detour_commitment() {
+    // ADDENDUM (operator live obs): the say flapped "Routing around hazard" ↔ "Exploring for resources"
+    // because the deterministic explore leg had NO commitment on a detour — a peril-ahead tick's detour
+    // was overwritten by a fresh fanning leg the next tick, so the agent never rounded the hazard. Fix:
+    // when peril is ahead + the cortex offers a routed bearing, COMMIT a detour waypoint and HOLD it.
+    std::puts("--- T7: hazard-detour COMMITMENT (arbitration-flap fix) ---");
+    ExploreState st{};
+    const float ddx = 0.0f, ddz = 1.0f;   // peril straight ahead (+x); cortex routes AROUND it to +z
+    sh::RawPerception p = mk_perc(0.0f, 0.0f, /*yaw=*/0.0f, /*can_see_sky=*/1, /*tick=*/100);
+    const ExploreGoal g0 = explore_decide(p, st, ddx, ddz, /*peril_ahead=*/true);
+    check(g0.has && g0.detour, "T7a: peril ahead + a routed bearing → a COMMITTED detour leg");
+    check(g0.z > 5.0f && std::fabs(g0.x) < 1.0f,
+          "T7b: the detour waypoint ROUNDS the hazard (offset along +z, not straight into +x)");
+    const float wx = g0.x, wz = g0.z;
+
+    // Over the dwell the SAME committed waypoint persists — even as peril stays ahead AND the agent
+    // creeps forward — instead of being overwritten by a fresh fanning leg the next tick (the flap).
+    int persist = 0;
+    for (int t = 1; t <= 30; ++t) {
+        const sh::RawPerception pc = mk_perc(0.0f, 0.05f * static_cast<float>(t), 0.0f, 1,
+                                             100u + static_cast<std::uint64_t>(t));  // creeping +z
+        const ExploreGoal g = explore_decide(pc, st, ddx, ddz, /*peril_ahead=*/true);
+        if (g.detour && std::fabs(g.x - wx) < 0.001f && std::fabs(g.z - wz) < 0.001f) ++persist;
+    }
+    check(persist >= 25, "T7c: the detour target PERSISTS ≥25 ticks (committed dwell — no per-tick flap)");
+
+    // Reaching the committed detour (rounded the hazard) releases it → resume normal fanning explore.
+    sh::RawPerception at = mk_perc(wx, wz, 0.0f, 1, /*tick=*/160);
+    const ExploreGoal gr = explore_decide(at, st, ddx, ddz, /*peril_ahead=*/false);
+    check(!gr.detour, "T7d: reaching the detour waypoint releases the commitment (resume explore)");
+}
+
 int main() {
     test_surface_return();
     test_surface_explore_pick();
     test_repick_on_reached();
     test_repick_on_stall();
     test_no_thrash();
+    test_hazard_detour_commitment();
     test_zero_alloc();
     std::printf("\n%s — %d failure(s)\n", failures == 0 ? "ALL PASS" : "FAILURES", failures);
     return failures == 0 ? 0 : 1;

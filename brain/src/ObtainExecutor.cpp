@@ -149,6 +149,47 @@ inline bool nearest_lm_target(const shm::LocalMapPayload* lm, std::uint8_t targe
     return found;
 }
 
+// ACCESS · nearest ABOVE target: the SEEN localmap cell of `cat` with dy in [dy_min,dy_max], preferring
+// the one most directly OVERHEAD (smallest horizontal offset) — so build-to-reach pillars straight up
+// when it can, and knows the horizontal bearing when it must stair toward an up-and-aside target. Honest:
+// only cells the LoS actually revealed (lm_cat returns 0/UNKNOWN otherwise).
+inline bool nearest_above_target(const shm::LocalMapPayload* lm, std::uint8_t cat,
+                                 int dy_min, int dy_max, int horiz,
+                                 int& ox, int& oy, int& oz) noexcept {
+    if (!lm) return false;
+    float best_h2 = 1e30f; bool found = false;
+    for (int dy = dy_min; dy <= dy_max; ++dy)
+        for (int dx = -horiz; dx <= horiz; ++dx)
+            for (int dz = -horiz; dz <= horiz; ++dz) {
+                if (lm_cat(lm, dx, dy, dz) != cat) continue;
+                const float h2 = static_cast<float>(dx * dx + dz * dz);
+                if (h2 < best_h2) { best_h2 = h2; ox = dx; oy = dy; oz = dz; found = true; }
+            }
+    return found;
+}
+
+// ACCESS · BUILD-TO-REACH decision (the TRIGGER): a COMMITTED target (wp.gather_block_cat) KNOWN 2..6
+// blocks ABOVE that could not be struck in place → signal build-up toward it; the brain then drives
+// access_build_up (pillar/stair). Fired ONLY here in an obtain executor with a seen cell — never on an
+// exploration wander (that path never sets gather_block_cat / never calls this). Returns true iff armed.
+inline bool try_build_to_reach(const WorldPlan& wp, const shm::RawPerception& p,
+                               const shm::LocalMapPayload* lm, ObtainAct& a) noexcept {
+    if (!lm || wp.gather_block_cat == 0u) return false;
+    int ox = 0, oy = 0, oz = 0;
+    if (!nearest_above_target(lm, wp.gather_block_cat, obtain::kBuildUpMin, obtain::kBuildUpMax,
+                              obtain::kBuildHoriz, ox, oy, oz))
+        return false;
+    a.want_build_up  = true;
+    a.build_target_y = static_cast<std::int32_t>(std::floor(p.py)) + oy;
+    const float h = std::sqrt(static_cast<float>(ox * ox + oz * oz));
+    a.build_dir_x  = (h > 0.001f) ? static_cast<float>(ox) / h : 0.f;
+    a.build_dir_z  = (h > 0.001f) ? static_cast<float>(oz) / h : 0.f;
+    a.action_value = arb::VAL_MINE;
+    a.has_decision = true;
+    std::snprintf(a.say, sizeof(a.say), "Building up to reach it (%d up)", oy);
+    return true;
+}
+
 // Fan cell whose ray points closest to the world direction (dx,dy,dz) from the eye; false when the
 // direction lies outside the current FOV fan (the caller defers — approach/look brings it in view).
 inline bool fan_cell_toward(const shm::RawPerception& p, float dx, float dy, float dz,
@@ -275,6 +316,9 @@ ObtainAct obtain_execute(const WorldPlan& wp, const shm::RawPerception& p,
                                       mining_tool_state(p, pickaxe_ids, n_pick) == TOOL_OK,
                                       arb::VAL_CHOP, a))
                 return a;
+            // ACCESS · BUILD-TO-REACH: a committed raw KNOWN 2..6 above + line-blocked (a high log the
+            // clear could not open) → build up to it. After clearing so canopy leaves are broken first.
+            if (try_build_to_reach(wp, p, lm, a)) return a;
             a.has_decision = false; return a;        // not in reach → defer to the explore/seen-resource path
         }
 
@@ -300,6 +344,12 @@ ObtainAct obtain_execute(const WorldPlan& wp, const shm::RawPerception& p,
                 std::snprintf(a.say, sizeof(a.say), "Mining the ore (tier %u)", static_cast<unsigned>(wp.tool_tier));
                 return a;
             }
+
+            // (1a) ACCESS · BUILD-TO-REACH (the TRIGGER): the ore is KNOWN 2..6 blocks ABOVE and could
+            // not be struck in place (the in-reach strike failed) → BUILD UP to it (pillar/stair) instead
+            // of tunnelling the ceiling or descending away — a goal-directed access branch (the live case:
+            // an iron ore in the cave ceiling the agent cannot reach). The brain runs access_build_up.
+            if (try_build_to_reach(wp, p, lm, a)) return a;
 
             // (1b) OBSTRUCTION CLEARING: the ore/stone is KNOWN nearby (localmap) but its line of
             // action is blocked (dirt/stone in front) → break the obstructor first, BEFORE falling

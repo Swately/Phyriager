@@ -38,6 +38,13 @@ struct ObtainAct {
     bool          want_dig_nav = false;   // MINING-NAV B: true → the brain runs the dig-aware A* toward
     std::int32_t  nav_target_y = 0;       //   nav_target_y (< py = descend to a Y-band; > py = ascend),
                                           //   walking where it can + mining where it must (no hardcoded pitch).
+    // ACCESS · BUILD-TO-REACH: the committed target is KNOWN 2..6 blocks ABOVE and cannot be struck in
+    // place → the brain runs access_build_up (pillar_up / BuildStair) toward build_target_y. build_dir_*
+    // is the unit horizontal bearing to the target (≈0,0 = straight up → pillar; aside → stair). This is
+    // fired ONLY by a committed obtain target with a seen cell — never by exploration wander (§ trigger).
+    bool          want_build_up  = false;
+    std::int32_t  build_target_y = 0;
+    float         build_dir_x = 0.f, build_dir_z = 0.f;
     char          say[64] = {};
 };
 
@@ -74,6 +81,13 @@ inline constexpr std::uint8_t kPickaxeCriticalPct = 8u;   // ≤ this held-picka
 inline constexpr float         kObstructScan  = 8.0f;  // localmap radius where a KNOWN target arms clearing
 inline constexpr std::uint16_t kObstructTicks = 200u;  // per-target clearing budget (~10 s @20 Hz ≈ a handful
                                                        // of cheap blocks — bounded, never strip-mine the forest)
+// ACCESS · BUILD-TO-REACH: a committed target this many blocks ABOVE (min..max) that could not be
+// struck in place arms the build-up branch. Below min it is (nearly) in reach; above max it is too far
+// to build to cheaply (defer to descend/re-plan). kBuildHoriz bounds the horizontal search for an
+// above-target so a far-sideways ore is not mistaken for "overhead".
+inline constexpr int kBuildUpMin = 2;
+inline constexpr int kBuildUpMax = 6;
+inline constexpr int kBuildHoriz = 6;
 } // namespace obtain
 
 // Pure, noexcept, zero-alloc. Maps the WorldGraph's plan → a command sub-decision, reusing the loop

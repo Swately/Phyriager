@@ -128,8 +128,12 @@ void test_pit_arbitration_and_feasibility() {
     st = RecoveryState{}; out = sh::RawCommand{};
     m = recovery_tick(mk_nav(Obstruction::Pit, false, 0,66,0, 1,0, +1), mk_perc(false, 64, 0), map, st, out);
     check(m == Maneuver::PillarOut, "T3 Pit (blocks, no pickaxe) → PillarOut (place)");
-    check(out.use == 1u && out.jump == 1u && out.has_move == 0u && out.pitch > 0.0f,
-          "T3 PillarOut looks down, jumps, places under feet");
+    // CLOSED-LOOP (not a timed replay): on the GROUNDED tick (py at an integer, feet clearance 0) the
+    // pillar looks straight down, jumps, and SELECTS a placeable block — but does NOT place yet (the
+    // place is state-gated on py; proven by the rising-py series in test_pillar_closed_loop below).
+    check(out.jump == 1u && out.has_move == 0u && out.pitch > 0.0f && out.hold_slot != 0u,
+          "T3 PillarOut (closed-loop) looks down, jumps, SELECTS a block; place is state-gated (no place at clr=0)");
+    check(out.use == 0u, "T3 PillarOut does NOT spam-place on the grounded tick (feet have not cleared)");
 
     // Feasibility FALL-THROUGH: no pickaxe + no blocks, but a breakable (soft) lip → DigToOpening.
     st = RecoveryState{}; out = sh::RawCommand{};
@@ -346,6 +350,97 @@ void test_dig_up_to_light() {
     check(m2 != Maneuver::DigUpToLight, "T15 no perceived brighter cell → NOT DigUpToLight (honest)");
 }
 
+// ── ACCESS · vertical-access build-to-reach (pillar_up / BuildStair) ────────────────────────────
+
+void test_pillar_closed_loop() {
+    // CLOSED-LOOP pillar_up — STATE-gated on py, NOT a timed replay. Feed a synthetic RISING-py series
+    // (a tower jump: grounded → airborne → land one higher) and assert a block is placed EXACTLY ONCE
+    // per rise level — only AFTER the feet clear the base cell — never every tick (the old PillarOut
+    // spammed use=1 every tick, and never even selected a block, so it was structurally inert).
+    sh::LocalMapPayload map{}; center_origin(map, 0, 64, 0);   // all UNKNOWN above → no ceiling cap
+    RecoveryState st{}; sh::RawCommand out{};
+    const std::int32_t target_y = 74;   // well above → keep building (never "high enough" during the series)
+    struct Step { float py; std::uint8_t og; bool expect_place; };
+    const Step series[] = {
+        {64.0f, 1u, false},   // grounded: jump + select a block, NO place (feet clearance 0)
+        {64.3f, 0u, false},   // rising, clr 0.3 < 0.5 → no place
+        {64.6f, 0u, true },   // feet CLEARED the base (clr 0.6 ≥ 0.5) → PLACE (level 64)
+        {64.9f, 0u, false},   // still clr ≥ 0.5 but already placed at 64 → NO double place (de-dup)
+        {65.0f, 1u, false},   // landed one higher (grounded at 65): clr 0 → no place
+        {65.7f, 0u, true },   // rose again → PLACE (level 65)
+        {65.9f, 0u, false},   // already placed at 65 → no place
+        {66.0f, 1u, false},   // landed at 66
+    };
+    int places = 0;
+    for (const Step& s : series) {
+        sh::RawPerception p = mk_perc(/*pickaxe=*/false, /*stone=*/64, 0, 0.0f, s.py, 0.0f);
+        p.on_ground = s.og;
+        out = sh::RawCommand{};
+        const Maneuver m = access_build_up(target_y, /*gdx=*/0.0f, /*gdz=*/0.0f, p, map, st, out);
+        check(m == Maneuver::PillarUp, "TP straight-up target → PillarUp (closed-loop)");
+        check(out.jump == 1u && out.pitch > 80.0f && out.has_move == 0u,
+              "TP pillar looks straight down + jumps each tick");
+        check(out.hold_slot != 0u, "TP pillar SELECTS a placeable block first (the missing piece in old PillarOut)");
+        const bool placed = (out.use == 1u);
+        if (placed) ++places;
+        check(placed == s.expect_place, "TP place fires ONLY when feet clear the base (state-gated on py)");
+    }
+    check(places == 2, "TP closed-loop places EXACTLY ONE block per rise level (no per-tick spam)");
+}
+
+void test_pillar_honest_abort() {
+    sh::LocalMapPayload map{}; center_origin(map, 0, 64, 0);
+    RecoveryState st{}; sh::RawCommand out{};
+    // (a) NO placeable block → None (fall through; never a dead flail).
+    sh::RawPerception noblk = mk_perc(/*pickaxe=*/true, /*stone=*/0, /*wood=*/0, 0.0f, 64.0f, 0.0f);
+    noblk.on_ground = 1u;
+    Maneuver m = access_build_up(70, 0.0f, 0.0f, noblk, map, st, out);
+    check(m == Maneuver::None, "TP abort: no placeable block → None (honest; caller falls through)");
+    check(out.use == 0u, "TP abort: never emits a place without a block");
+
+    // (b) SOLID ceiling caps the rise AND every horizontal foot cell is blocked → fully boxed → None.
+    sh::LocalMapPayload boxed{}; center_origin(boxed, 0, 64, 0);
+    set_cell(boxed, 0, 66, 0, sh::block::STONE);   // cap directly above the head (stand+2)
+    set_cell(boxed, 1, 64, 0, sh::block::STONE); set_cell(boxed, -1, 64, 0, sh::block::STONE);
+    set_cell(boxed, 0, 64, 1, sh::block::STONE); set_cell(boxed, 0, 64, -1, sh::block::STONE);
+    RecoveryState st2{}; sh::RawCommand out2{};
+    sh::RawPerception blk = mk_perc(false, 64, 0, 0.0f, 64.0f, 0.0f); blk.on_ground = 1u;
+    Maneuver m2 = access_build_up(70, 0.0f, 0.0f, blk, boxed, st2, out2);
+    check(m2 == Maneuver::None, "TP abort: capped ceiling + no horizontal room → None (fully boxed, honest)");
+
+    // (c) capped ceiling BUT horizontal room (+x open) → switch to BuildStair (still reaches).
+    sh::LocalMapPayload capped{}; center_origin(capped, 0, 64, 0);
+    set_cell(capped, 0, 66, 0, sh::block::STONE);   // cap straight up only
+    RecoveryState st3{}; sh::RawCommand out3{};
+    sh::RawPerception blk3 = mk_perc(false, 64, 0, 0.0f, 64.0f, 0.0f); blk3.on_ground = 1u;
+    Maneuver m3 = access_build_up(70, 0.0f, 0.0f, blk3, capped, st3, out3);
+    check(m3 == Maneuver::BuildStair, "TP capped pillar + horizontal room → BuildStair fallback (still reaches)");
+}
+
+void test_access_build_up_selects_branch() {
+    // The TRIGGER's primitive: a committed target ABOVE + blocks → access_build_up drives a BUILD
+    // maneuver (pillar straight up / stair up-and-aside) — the goal-directed branch that REPLACES
+    // abandoning an unreachable-above target. Never a dead stand.
+    sh::LocalMapPayload map{}; center_origin(map, 0, 64, 0);
+    RecoveryState st{}; sh::RawCommand out{};
+    sh::RawPerception p = mk_perc(/*pickaxe=*/false, /*stone=*/64, 0, 0.0f, 64.0f, 0.0f);
+    p.on_ground = 1u;
+
+    Maneuver m = access_build_up(/*target_y=*/68, /*gdx=*/0.0f, /*gdz=*/0.0f, p, map, st, out);
+    check(m == Maneuver::PillarUp, "TA target straight up + blocks → PillarUp (access branch, NOT abandon)");
+    check(out.hold_slot != 0u && out.jump == 1u, "TA pillar selects a block + jumps");
+
+    RecoveryState st2{}; sh::RawCommand out2{};
+    Maneuver m2 = access_build_up(/*target_y=*/68, /*gdx=*/1.0f, /*gdz=*/0.0f, p, map, st2, out2);
+    check(m2 == Maneuver::BuildStair, "TA target up-and-aside + room → BuildStair (access branch)");
+    check(out2.hold_slot != 0u && out2.use == 1u, "TA stair selects a block + places (phase 0)");
+
+    RecoveryState st3{}; sh::RawCommand out3{};
+    sh::RawPerception hi = mk_perc(false, 64, 0, 0.0f, 67.0f, 0.0f); hi.on_ground = 1u;  // target-1 reached
+    Maneuver m3 = access_build_up(68, 0.0f, 0.0f, hi, map, st3, out3);
+    check(m3 == Maneuver::None, "TA feet already reach target_y-1 → None (high enough; strike in place)");
+}
+
 void test_climb_ladder_remains_stub() {
     // ClimbLadder is DECLARED + NAMED but never SELECTED — the coarse localmap has no ladder/vine
     // category to perceive one. It stays an honest stub until a future mod change adds the category.
@@ -372,6 +467,9 @@ int main() {
     test_scaffold_over_wall();
     test_cobble_over_lava();
     test_dig_up_to_light();
+    test_pillar_closed_loop();
+    test_pillar_honest_abort();
+    test_access_build_up_selects_branch();
     test_climb_ladder_remains_stub();
     if (failures == 0) {
         std::puts("\nvoyager_recovery_test: all checks PASS.");

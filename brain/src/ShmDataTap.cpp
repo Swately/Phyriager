@@ -550,12 +550,20 @@ bool shm_emit_action(void* ctx, const GameAction* act) noexcept {
             std::snprintf(c->command.say, sizeof(c->command.say), "Mining a block");
             break;
         case kActionPlaceBlock:
+            // AUDIT (senseless placement, operator-observed): the LLM's free-floating place_block carries
+            // NO purpose and NO block selection (no hold_slot). Emitting use=1 here falls through to the
+            // client's BRANCH-C "hold use" (PhyriagerClient.java:320-330) which — unlike the de-duped
+            // BUILD PLACE branch — spam-places WHATEVER block is in hand for as long as the command lives
+            // (a stack of blocks dropped for no reason). Placement is BRAIN-owned and PURPOSE-gated:
+            // build plan (BuildPlanner → phyriager_brain.cpp:1031), shelter fixture (Shelter → :1361), or
+            // access maneuver (Recovery pillar/stair/bridge/scaffold — which now SELECT a block first).
+            // An unconditioned LLM place is none of those → neuter it: aim only, never emit use.
             aim_at(c, act->arg_f[0], act->arg_f[1], act->arg_f[2]);
-            c->command.use      = 1u;
+            c->command.use      = 0u;              // GATED: no purposeless placement
             c->command.has_move = 0u;
-            c->action_value     = arb::VAL_PLACE;
+            c->action_value     = arb::VAL_LOOK;
             c->want             = Expectation{};
-            std::snprintf(c->command.say, sizeof(c->command.say), "Placing a block");
+            std::snprintf(c->command.say, sizeof(c->command.say), "(placement is purpose-gated)");
             break;
         case kActionAttack:
             c->command.attack = 1u;

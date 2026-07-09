@@ -27,7 +27,7 @@ namespace phyriad::voyager {
 // coarse localmap carries no ladder/vine category to detect one (a future mod change unlocks it).
 enum class Maneuver : std::uint8_t {
     None = 0, StepUp, SprintJump, Swim, ClimbLadder,            // move    (ClimbLadder = honest stub)
-    StaircaseUp, PillarUp, Scaffold,                            // ascend
+    StaircaseUp, PillarUp, Scaffold, BuildStair,               // ascend  (BuildStair = place-stair to reach)
     StepDown, StaircaseDown, ControlledDrop, WaterBucketMLG,    // descend
     Bridge, CobbleOverLava,                                     // cross
     DigThrough,                                                 // barrier
@@ -52,6 +52,13 @@ struct RecoveryState {
     // = true and the dead goal cell, so the planner stops re-issuing it. Cleared each tick first.
     bool         abandon = false;
     std::int32_t abandon_x = 0, abandon_y = 0, abandon_z = 0;
+    // ── Closed-loop ASCEND state (pillar_up / BuildStair): NOT a timed replay. The base y of the
+    // block we last placed under the feet — so a placement fires exactly ONCE per rise level (the
+    // client de-dupes per seq, but the brain emits a fresh seq each tick, so the brain itself must
+    // gate: place only when the feet have cleared the base AND we have not yet placed at this base).
+    std::int32_t pillar_stand = INT32_MIN;        // feet-level captured while GROUNDED (the rise reference)
+    std::int32_t pillar_base  = INT32_MIN;         // standing level a pillar block was last placed at (one/level)
+    std::int8_t  build_dir_x = 0, build_dir_z = 0;// committed BuildStair cardinal (0,0 = not yet chosen)
 };
 
 // Pick + drive one maneuver from the diagnosis. Fills the locomotion command for THIS tick
@@ -61,6 +68,21 @@ struct RecoveryState {
 Maneuver recovery_tick(const NavResult& nr, const shm::RawPerception& perc,
                        const shm::LocalMapPayload& map, RecoveryState& st,
                        shm::RawCommand& out) noexcept;
+
+// ── ACCESS · goal-directed BUILD-TO-REACH (the vertical-access branch) ──────────────────────────
+// Fired ONLY by a COMMITTED target (an obtain gather/mine cell) that is 2..6 blocks ABOVE and that
+// LocalNav reports unreachable — NEVER by exploration wander. It is a sibling of `recovery_tick`'s
+// escape ladder (retreat/re-plan/abandon): instead of abandoning a target you simply cannot walk to,
+// the agent BUILDS up to it. Drives a closed-loop pillar_up (straight up, head-clear) or BuildStair
+// (place-ahead + step up, when a horizontal cell is open) toward `target_y`, selecting the cheapest
+// placeable block (cobble before planks) into the hand. Honest aborts (returns Maneuver::None so the
+// caller falls through — never a dead stand): no placeable block owned, a solid ceiling caps the rise,
+// or the feet already reach `target_y - 1` (high enough to mine the target in place). `goal_dir_x/z`
+// is the unit horizontal direction toward the target (≈0,0 = straight up → pillar; otherwise a
+// BuildStair heads toward it). Fills the per-tick command (look/jump/use/hold_slot). Zero-alloc, noexcept.
+Maneuver access_build_up(std::int32_t target_y, float goal_dir_x, float goal_dir_z,
+                         const shm::RawPerception& perc, const shm::LocalMapPayload& map,
+                         RecoveryState& st, shm::RawCommand& out) noexcept;
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3

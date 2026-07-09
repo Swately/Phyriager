@@ -997,6 +997,23 @@ int main() {
             ++ctx.command.seq; ctx.command_dirty = true;
             return true;
         };
+
+        // ACCESS · BUILD-TO-REACH: drive access_build_up (pillar_up / BuildStair) toward a committed
+        // target that is 2..6 blocks ABOVE and unreachable — the goal-directed vertical-access branch
+        // (sibling of the escape ladder). Returns false on an honest abort (no placeable block / already
+        // high enough) so the caller falls through to descend/explore instead of a dead stand.
+        auto run_build_to_reach = [&](std::int32_t target_y, float gdx, float gdz,
+                                      float action_val, const char* say) -> bool {
+            if (!ctx.have_perception) return false;
+            if (!(localmap_open && localmap_r.try_read_consistent(&lm_snapshot))) return false;
+            const Maneuver bm = access_build_up(target_y, gdx, gdz, ctx.perception, lm_snapshot,
+                                                rstate, ctx.command);
+            if (bm == Maneuver::None) return false;   // no blocks / capped / high enough → fall through
+            ctx.action_value = action_val;
+            std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", say);
+            ++ctx.command.seq; ctx.command_dirty = true;
+            return true;
+        };
         // ── BUILD-B: explicit-target construction (diff-driven build_step → command) ──────────────
         // When a structure is configured (PHYRIAGER_BUILD_STRUCTURE) and not yet complete, build it at the
         // captured anchor. build_step diffs the schema vs the PERCEIVED localmap and returns one micro-act:
@@ -1073,7 +1090,13 @@ int main() {
                 (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) ? &lm_snapshot : nullptr;
             const ObtainAct oa = obtain_execute(obtain_plan, ctx.perception, lm_ob, obtain_state,
                                                 pickaxe_ids, n_pick);
-            if (oa.has_decision && oa.want_dig_nav) {
+            if (oa.has_decision && oa.want_build_up) {
+                // ACCESS · the committed target is ABOVE + unreachable → BUILD up to it (pillar/stair).
+                // On an honest abort (no blocks / already high enough) obtain_drove stays false → the
+                // explore/recovery below backstops (never a dead stand).
+                obtain_drove = run_build_to_reach(oa.build_target_y, oa.build_dir_x, oa.build_dir_z,
+                                                  oa.action_value, oa.say);
+            } else if (oa.has_decision && oa.want_dig_nav) {
                 // descend/ascend → the dig-aware A* (walk + mine). If boxed (no path) it returns false →
                 // obtain didn't drive → the explore/recovery below backstops.
                 obtain_drove = run_dig_nav(oa.nav_target_y, oa.action_value, oa.say);
@@ -1107,7 +1130,17 @@ int main() {
                                  // NOT freeze the deterministic explorer, or the agent never moves).
         if (ctx.have_perception && !obtain_drove && !build_drove && !ctx.command.has_move && !ctx.command.attack
                 && plan_kind != PlanKind::Craft && !ctx.has_seen_resource) {
-            const ExploreGoal eg = explore_decide(ctx.perception, explore_state);
+            // Hazard-detour inputs (addendum: the "Routing around hazard" ↔ "Exploring for resources"
+            // flap = NO commitment on the detour). The perception cortex already routes AROUND peril;
+            // feed its bearing + a peril-ahead signal so this deterministic leg COMMITS to a detour and
+            // holds it (dwell) instead of overwriting it with a fresh fanning leg the very next tick.
+            const CortexHeading& ch = ctx.cortex_heading;
+            const int explCols = sh::RawPerception::kVisCols;
+            const int explMidR = sh::RawPerception::kVisRows / 2, explMidC = explCols / 2;
+            const float aheadDist = ctx.perception.vision[explMidR * explCols + explMidC].dist;
+            const bool peril_ahead = (aheadDist < 4.0f) || ch.boxed_in;
+            const ExploreGoal eg = explore_decide(ctx.perception, explore_state,
+                                                  ch.dir_x, ch.dir_z, peril_ahead);
             if (eg.has) {
                 // Surface-return from UNDERGROUND must ACTUALLY ascend — route it through the dig-aware
                 // A* (walk + mine a stairway up). Without it the agent just walks into the ceiling.
@@ -1133,7 +1166,8 @@ int main() {
                     ctx.action_value   = arb::VAL_EXPLORE;
                     std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s",
                                   (eg.surface_return && surface_enclosed) ? "Heading back to the surface"
-                                                    : "Exploring for resources");
+                                  : eg.detour                             ? "Routing around hazard"
+                                                                          : "Exploring for resources");
                     ++ctx.command.seq;
                     ctx.command_dirty = true;
                 }

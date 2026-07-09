@@ -285,12 +285,21 @@ public final class Voyager {
     public static void register() {
         loadBlockTable();   // FR-PHYRIAGER-10: cold path — load the canonical block table once.
         loadItemTable();    // FR-PHYRIAGER-11: cold path — load the canonical item table once.
+        DemoRecorder.init();// DEMO RECORDER: register the block break/place capture callbacks once.
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, env) ->
             dispatcher.register(
                 Commands.literal("phyriager")
                     .then(Commands.literal("start").executes(ctx -> start(ctx.getSource())))
-                    .then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())))));
+                    .then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())))
+                    // DEMO RECORDER: /phyriager record <name>  ·  /phyriager record stop
+                    // Records the OPERATOR's own per-tick play to demos/<name>.jsonl (spec/oracle, not
+                    // a replay). Runs while the agent is INACTIVE — his own inputs, no perception widen.
+                    .then(Commands.literal("record")
+                        .then(Commands.literal("stop").executes(ctx -> recordStop(ctx.getSource())))
+                        .then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word())
+                            .executes(ctx -> recordStart(ctx.getSource(),
+                                com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "name")))))));
 
         ServerTickEvents.END_SERVER_TICK.register(Voyager::onServerTick);
 
@@ -464,7 +473,31 @@ public final class Voyager {
         return 1;
     }
 
+    /** DEMO RECORDER: /phyriager record <name> — begin recording the operator's own play. */
+    static int recordStart(CommandSourceStack src, String name) {
+        try {
+            final ServerPlayer player = src.getPlayerOrException();
+            final String msg = DemoRecorder.start(name, player);
+            src.sendSuccess(() -> Component.literal("[Phyriager] " + msg), false);
+            return 1;
+        } catch (Throwable t) {
+            src.sendFailure(Component.literal("[Phyriager] record error: " + t));
+            return 0;
+        }
+    }
+
+    /** DEMO RECORDER: /phyriager record stop — flush + close the current demo. */
+    static int recordStop(CommandSourceStack src) {
+        final String msg = DemoRecorder.stop();
+        src.sendSuccess(() -> Component.literal("[Phyriager] " + msg), false);
+        return 1;
+    }
+
     static void onServerTick(MinecraftServer server) {
+        // DEMO RECORDER: capture the operator's OWN play — this runs REGARDLESS of `active` (the human
+        // is at the controls while recording), so it must precede the agent-active early-return below.
+        if (DemoRecorder.isRecording()) DemoRecorder.tickServer(server);
+
         if (!active || handle == 0L || playerId == null) return;
         final ServerPlayer p = server.getPlayerList().getPlayer(playerId);
         if (p == null) return;

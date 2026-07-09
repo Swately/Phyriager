@@ -17,6 +17,11 @@ constexpr float kPi          = 3.14159265358979323846f;
 constexpr float kProgressEps = 1.0f;   // net blocks of displacement that count as "making progress"
 constexpr int   kStallTicks  = 40;     // ~2 s at 20 Hz of no progress on a maneuver → escalate
 constexpr int   kJumpGapMax  = 4;      // a gap ≤ this is sprint-jumpable (else bridge)
+// ── Closed-loop ASCEND tunables (pillar_up / BuildStair — STATE-gated, poll py; not a timed replay) ─
+constexpr float kPillarPlaceClear = 0.5f;   // feet must have risen ≥ this above the GROUNDED base cell
+                                            //   before a block is placed under them (the "jump window")
+constexpr int   kAccessTargetGap  = 1;      // stop building when feet reach (target_y − this): high enough
+                                            //   to strike the target in place (a block is broken from ≤ reach)
 
 // MC convention: forward = (-sin(yaw), cos(yaw)) → yaw that faces a horizontal (dx,dz).
 inline float yaw_facing(float dx, float dz) noexcept {
@@ -63,6 +68,52 @@ inline int placeable_blocks(const shm::RawPerception& p) noexcept {
     return c;
 }
 
+// Hotbar slot (0..8) of the CHEAPEST placeable block to spend on scaffold/pillar/bridge: cobble-
+// family (item::STONE) before planks/logs (item::WOOD) — the marginal-utility intent of INV-A
+// ("dirt/cobble first"), computed honestly from the perceived slot-indexed hotbar without pulling
+// in WorldGraph/ItemTable. Returns -1 if no placeable block sits in the hotbar. (inv[0..8] is
+// slot-indexed, empties = item_id 0; count>0 is the has-a-block gate.)
+inline int place_slot(const shm::RawPerception& p) noexcept {
+    const int n = inv_n(p);
+    const int hb = n < 9 ? n : 9;
+    int stone_slot = -1, wood_slot = -1;
+    for (int i = 0; i < hb; ++i) {
+        if (p.inv[i].count == 0u) continue;
+        if (p.inv[i].item_cat == shm::item::STONE && stone_slot < 0) stone_slot = i;
+        else if (p.inv[i].item_cat == shm::item::WOOD && wood_slot < 0) wood_slot = i;
+    }
+    return stone_slot >= 0 ? stone_slot : wood_slot;
+}
+
+// item_id of the cheapest placeable block ANYWHERE in the perceived inventory (cobble before wood) —
+// the fallback when no placeable sits in the hotbar: the mod's hold_item (0x10) path swaps it into the
+// hand from the main pack. 0 if none owned.
+inline std::uint16_t place_item_id(const shm::RawPerception& p) noexcept {
+    const int n = inv_n(p);
+    std::uint16_t wood_id = 0u;
+    for (int i = 0; i < n; ++i) {
+        if (p.inv[i].count == 0u) continue;
+        if (p.inv[i].item_cat == shm::item::STONE && p.inv[i].item_id != 0u) return p.inv[i].item_id;
+        if (p.inv[i].item_cat == shm::item::WOOD && p.inv[i].item_id != 0u && wood_id == 0u)
+            wood_id = p.inv[i].item_id;
+    }
+    return wood_id;
+}
+
+// Hold a placeable block in hand for a Place: prefer the hotbar slot (0x80|slot); else swap the block
+// in from anywhere by id (0x10 + hold_item). Returns true iff a placeable block was actually armed —
+// the caller must NOT emit use=1 to place without this (an unheld/wrong item would drop nothing or
+// mis-fire). This is the SELECTION the old pillar/scaffold placers were missing (use=1, no hold_slot
+// ⇒ the client PLACE branch, gated on holdSlotReq>=0, never fired — the placement was structurally
+// inert). Now honest: a block is selected before every access placement.
+inline bool hold_place_block(shm::RawCommand& o, const shm::RawPerception& p) noexcept {
+    const int s = place_slot(p);
+    if (s >= 0) { o.hold_slot = static_cast<std::uint8_t>(0x80u | (s & 0x0F)); return true; }
+    const std::uint16_t id = place_item_id(p);
+    if (id != 0u) { o.hold_slot = 0x10u; o.hold_item = id; return true; }
+    return false;
+}
+
 // Set hold_slot = (0x80 | slot) for a mining maneuver, when a tool is in the hotbar.
 inline void hold_tool(shm::RawCommand& o, const shm::RawPerception& p) noexcept {
     const int s = tool_slot(p);
@@ -83,6 +134,17 @@ inline std::uint8_t lm_cat(std::uint8_t c) noexcept {
 inline bool lm_is_lava(const shm::LocalMapPayload& m,
                        std::int32_t x, std::int32_t y, std::int32_t z) noexcept {
     return lm_cat(lm_cell(m, x, y, z)) == shm::block::LAVA;
+}
+
+// A KNOWN solid cell (opaque support / wall) — the pillar ceiling gate + the stair foot-block gate.
+// UNKNOWN(0) is NOT solid (honest: reveal it as we rise); AIR/WATER/LAVA/PLANT are not a cap either.
+inline bool lm_is_solid(const shm::LocalMapPayload& m,
+                        std::int32_t x, std::int32_t y, std::int32_t z) noexcept {
+    if (lm_cell(m, x, y, z) == 0u) return false;   // UNKNOWN → not a known cap
+    const std::uint8_t c = lm_cat(lm_cell(m, x, y, z));
+    return c == shm::block::SOLID || c == shm::block::STONE || c == shm::block::ORE
+        || c == shm::block::LOG   || c == shm::block::SAND  || c == shm::block::LEAVES
+        || c == shm::block::OTHER;
 }
 
 // Pillar height needed to climb out of a pit: lip cell y − feet y (≥1). nr.block is the lip.
@@ -263,6 +325,89 @@ Maneuver select_maneuver(const NavResult& nr, const shm::RawPerception& p,
     return opts[idx];
 }
 
+// ── Closed-loop ASCEND step drivers (STATE-gated on py — NOT a timed replay) ───────────────────────
+// pillar_up: look straight down, jump, and place a block UNDER the feet ONLY when the feet have cleared
+// the grounded base cell (poll py) AND we have not already placed at this standing level (one block per
+// rise — the brain re-emits a fresh seq each tick, so it must de-dup, not rely on the client's per-seq
+// place-dedup). Honest ABORT (returns false → the caller sidesteps / falls through): no placeable block
+// owned, or a KNOWN solid ceiling caps the rise. Never a dead flail.
+bool drive_pillar_step(const shm::RawPerception& p, const shm::LocalMapPayload& map,
+                       RecoveryState& st, shm::RawCommand& out) noexcept {
+    const int fx = static_cast<int>(std::floor(p.px));
+    const int fz = static_cast<int>(std::floor(p.pz));
+    const int lvl = static_cast<int>(std::floor(p.py + 0.001f));
+    // Anchor the standing base while GROUNDED (or on first entry); the rise is measured against it.
+    if (p.on_ground != 0u || st.pillar_stand == INT32_MIN) st.pillar_stand = lvl;
+    // Ceiling honesty: a KNOWN solid directly above the head (stand+2) caps the tower → cannot rise.
+    if (lm_is_solid(map, fx, st.pillar_stand + 2, fz)) return false;
+    if (!hold_place_block(out, p)) return false;         // no placeable block → honest abort
+    out.has_move = 0u;
+    out.yaw   = p.yaw;                    // keep facing; the block drops straight under the feet
+    out.pitch = 90.0f;                    // look straight down at the feet
+    out.jump  = 1u;                       // rise
+    const float clr = p.py - static_cast<float>(st.pillar_stand);   // feet clearance above the base
+    if (clr >= kPillarPlaceClear && st.pillar_base != st.pillar_stand) {
+        out.use = 1u;                     // feet cleared the base cell → place ONE block under them
+        st.pillar_base = st.pillar_stand;
+    } else {
+        out.use = 0u;                     // still rising / already placed at this level → hold
+    }
+    return true;
+}
+
+// Choose (and COMMIT) a BuildStair cardinal: the cardinal nearest the goal direction whose foot-ahead
+// cell is not a KNOWN solid/lava (room to step). Committed in st.build_dir so the stair does not
+// flip-flop. Returns FALSE — HONEST "no horizontal room" — when every foot-level cardinal is a known
+// solid/lava (the caller then aborts rather than placing a block uselessly into a wall).
+bool choose_stair_dir(const shm::RawPerception& p, const shm::LocalMapPayload& map,
+                      float gx, float gz, RecoveryState& st) noexcept {
+    if (st.build_dir_x != 0 || st.build_dir_z != 0) return true;   // already committed
+    const int fx = static_cast<int>(std::floor(p.px));
+    const int fy = static_cast<int>(std::floor(p.py));
+    const int fz = static_cast<int>(std::floor(p.pz));
+    static constexpr int dx4[4] = { 1, -1, 0, 0 };
+    static constexpr int dz4[4] = { 0, 0, 1, -1 };
+    // rank cardinals by alignment with the goal direction (desc)
+    int order[4] = { 0, 1, 2, 3 };
+    float score[4];
+    for (int d = 0; d < 4; ++d) score[d] = static_cast<float>(dx4[d]) * gx + static_cast<float>(dz4[d]) * gz;
+    for (int a = 0; a < 4; ++a) for (int b = a + 1; b < 4; ++b)
+        if (score[order[b]] > score[order[a]]) { const int t = order[a]; order[a] = order[b]; order[b] = t; }
+    for (int oi = 0; oi < 4; ++oi) {
+        const int d = order[oi];
+        const int ax = fx + dx4[d], az = fz + dz4[d];
+        if (lm_is_lava(map, ax, fy, az) || lm_is_solid(map, ax, fy, az)) continue;  // blocked at foot level
+        st.build_dir_x = static_cast<std::int8_t>(dx4[d]);
+        st.build_dir_z = static_cast<std::int8_t>(dz4[d]);
+        return true;
+    }
+    return false;   // fully boxed at foot level → no room to stair (honest)
+}
+
+// BuildStair: place a block AHEAD at the feet level, then step up onto it (the client's collision-hop
+// climbs it — LIVE-executable on the current mod, unlike a straight pillar which needs a mid-air place).
+// 2-phase FSM (place ↔ step), mirroring Bridge/Scaffold. Honest ABORT (false): no placeable block, or
+// no open horizontal cell to build the step into.
+bool drive_stair_step(const shm::RawPerception& p, const shm::LocalMapPayload& map,
+                      float gx, float gz, RecoveryState& st, shm::RawCommand& out) noexcept {
+    if (!hold_place_block(out, p)) return false;         // no placeable block → honest abort
+    if (!choose_stair_dir(p, map, gx, gz, st)) return false;  // no horizontal room → honest abort
+    const float dxr = static_cast<float>(st.build_dir_x);
+    const float dzr = static_cast<float>(st.build_dir_z);
+    if (st.phase == 0u) {                                // PLACE the step block ahead at the feet level
+        out.has_move = 0u;
+        out.yaw   = yaw_facing(dxr, dzr);
+        out.pitch = 55.0f;                               // look down-forward at the step's support face
+        out.use   = 1u;
+        st.phase  = 1u;
+    } else {                                             // STEP forward + up onto the placed block
+        walk_dir(out, p, dxr, dzr, 1.2f);
+        out.jump = 1u;                                   // hint; the client also hops on horizontalCollision
+        st.phase = 0u;
+    }
+    return true;
+}
+
 // ── Per-maneuver drivers (fill the command for this tick) ──────────────────────────────
 void drive(Maneuver m, const NavResult& nr, const shm::RawPerception& p,
            const shm::LocalMapPayload& map, RecoveryState& st, shm::RawCommand& out) noexcept {
@@ -315,13 +460,15 @@ void drive(Maneuver m, const NavResult& nr, const shm::RawPerception& p,
             }
             break;
 
-        case Maneuver::PillarUp:              // tower up: look down, jump, place a block under the feet
-        case Maneuver::PillarOut:
-            out.has_move = 0u;                // explicit look (the mod uses yaw/pitch only when !has_move)
-            out.yaw      = yaw_facing(gx, gz);
-            out.pitch    = 85.0f;            // look down at the feet
-            out.jump     = 1u;
-            out.use      = 1u;               // place the block beneath while rising
+        case Maneuver::PillarUp:              // CLOSED-LOOP tower up: look down, jump, STATE-gated place
+        case Maneuver::PillarOut:            //   (poll py; place ONE block per rise; select a block first)
+            if (!drive_pillar_step(p, map, st, out))
+                walk_dir(out, p, gz, -gx, 2.0f);   // no placeable block / capped ceiling → sidestep (escalate)
+            break;
+
+        case Maneuver::BuildStair:            // place-stair to reach: place ahead at feet + step up (2-phase)
+            if (!drive_stair_step(p, map, gx, gz, st, out))
+                walk_dir(out, p, gz, -gx, 2.0f);   // no placeable block → sidestep (escalate)
             break;
 
         case Maneuver::Bridge:               // sneak-place a block forward over the gap, then step on
@@ -459,6 +606,7 @@ const char* maneuver_name(Maneuver m) noexcept {
         case Maneuver::StaircaseUp:    return "staircase_up";
         case Maneuver::PillarUp:       return "pillar_up";
         case Maneuver::Scaffold:       return "scaffold";
+        case Maneuver::BuildStair:     return "build_stair";
         case Maneuver::StepDown:       return "step_down";
         case Maneuver::StaircaseDown:  return "staircase_down";
         case Maneuver::ControlledDrop: return "controlled_drop";
@@ -533,6 +681,46 @@ Maneuver recovery_tick(const NavResult& nr, const shm::RawPerception& perc,
         st.cp_x = perc.px; st.cp_y = perc.py; st.cp_z = perc.pz; st.cp_age = 0;
     }
     return m;
+}
+
+// ── ACCESS · goal-directed BUILD-TO-REACH (the vertical-access branch; sibling of recovery_tick) ────
+Maneuver access_build_up(std::int32_t target_y, float goal_dir_x, float goal_dir_z,
+                         const shm::RawPerception& perc, const shm::LocalMapPayload& map,
+                         RecoveryState& st, shm::RawCommand& out) noexcept {
+    // Fresh per-tick locomotion intent (mirror recovery_tick; leave seq/say/craft to the caller).
+    out.walk = 0u; out.jump = 0u; out.attack = 0u; out.use = 0u;
+    out.has_move = 0u; out.hold_slot = 0u;
+    st.abandon = false;
+
+    // Already high enough to strike the target in place → done (the caller mines it, no more building).
+    if (static_cast<int>(std::floor(perc.py)) >= target_y - kAccessTargetGap)
+        return Maneuver::None;
+
+    // GEOMETRY: a target roughly STRAIGHT UP → pillar_up; up-and-ASIDE (a real horizontal bearing) →
+    // BuildStair toward it (also the LIVE-executable choice — a ground place + a collision-hop).
+    const float gmag   = std::sqrt(goal_dir_x * goal_dir_x + goal_dir_z * goal_dir_z);
+    Maneuver    chosen = (gmag < 0.35f) ? Maneuver::PillarUp : Maneuver::BuildStair;
+
+    // A maneuver change restarts its sub-FSM (phase + committed stair dir + pillar rise anchors).
+    if (st.active != chosen) {
+        st.phase = 0u; st.build_dir_x = 0; st.build_dir_z = 0;
+        st.pillar_stand = INT32_MIN; st.pillar_base = INT32_MIN;
+        st.active = chosen;
+    }
+    bool ok = (chosen == Maneuver::BuildStair)
+                  ? drive_stair_step(perc, map, goal_dir_x, goal_dir_z, st, out)
+                  : drive_pillar_step(perc, map, st, out);
+    if (ok) return chosen;
+
+    // The preferred maneuver cannot proceed (pillar capped by a ceiling / no placeable block). Try the
+    // OTHER once — a capped pillar can still stair sideways up. Both failing = no blocks → honest abort.
+    const Maneuver alt = (chosen == Maneuver::BuildStair) ? Maneuver::PillarUp : Maneuver::BuildStair;
+    st.active = alt; st.phase = 0u; st.build_dir_x = 0; st.build_dir_z = 0;
+    st.pillar_stand = INT32_MIN; st.pillar_base = INT32_MIN;
+    ok = (alt == Maneuver::BuildStair)
+             ? drive_stair_step(perc, map, goal_dir_x, goal_dir_z, st, out)
+             : drive_pillar_step(perc, map, st, out);
+    return ok ? alt : Maneuver::None;   // both failed (no placeable block) → caller falls through (no dead stand)
 }
 
 } // namespace phyriad::voyager
