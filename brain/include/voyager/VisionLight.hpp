@@ -42,6 +42,14 @@ inline constexpr std::int32_t kSafeFloor    = 8;    // light ≥ this → satisf
 inline constexpr int          kMinSpacing   = 6;    // blocks: don't place another torch within this
                                                     // XZ Chebyshev distance of the last one
 inline constexpr std::uint8_t kCommitTicks  = 4u;  // anti-thrash: hold the act for this many ticks
+// NO-TORCH SeekLight dwell/backoff (anti-starvation). SeekLight (wandering toward a brighter cell
+// with no torch held) is a WEAK, non-terminating action — it can never satisfy the light need on its
+// own, so left unchecked it STARVES the obtain goal, which is the actionable path to light (gather
+// wood → craft torches). Bound it with a duty-cycle: seek for at most kSeekDwellMax ticks, then yield
+// the wheel to obtain for kSeekBackoff ticks, then retry. Difficulty-agnostic (night is a state, not
+// an emergency). PlaceTorch is unaffected. At 20 Hz: ~3 s seeking / ~10 s yielding.
+inline constexpr std::uint16_t kSeekDwellMax = 60u;   // no-torch SeekLight ticks before a backoff
+inline constexpr std::uint16_t kSeekBackoff  = 200u;  // ticks yielded to obtain (gather → craft torches)
 } // namespace light_th
 
 enum class LightAct : std::uint8_t {
@@ -70,6 +78,8 @@ struct LightState {
     std::int32_t  last_torch_x = 0;    // world X of the last torch placed (spacing gate)
     std::int32_t  last_torch_z = 0;    // world Z of the last torch placed
     bool          has_last     = false; // whether last_torch_* is valid
+    std::uint16_t seek_dwell   = 0u;   // consecutive no-torch SeekLight ticks (dwell budget)
+    std::uint16_t seek_backoff = 0u;   // cooldown ticks: yield to obtain so it can craft torches
 };
 
 // Pure, noexcept, zero-alloc. Returns the light act this tick.

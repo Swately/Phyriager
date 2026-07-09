@@ -204,7 +204,7 @@ LightDecision vision_light_decide(const sh::RawPerception& p,
 
     // Short-circuit: above ground in daylight (full sunlight, open sky) → fully satisfied.
     if (p.vitals.can_see_sky != 0 && p.vitals.is_day != 0 && lv >= kSafeFloor) {
-        st.commit = 0u;
+        st.commit = 0u; st.seek_dwell = 0u; st.seek_backoff = 0u;
         return d;   // act=None, urgency=0
     }
 
@@ -214,7 +214,7 @@ LightDecision vision_light_decide(const sh::RawPerception& p,
     else if (lv <= kDimThresh)   urgency = light_urg::DARK;
     else                         urgency = 0.f;   // kSafeFloor..15 → satisfied
 
-    if (urgency == 0.f) { st.commit = 0u; return d; }   // satisfied
+    if (urgency == 0.f) { st.commit = 0u; st.seek_dwell = 0u; st.seek_backoff = 0u; return d; }   // satisfied
 
     d.urgency = urgency;
 
@@ -254,11 +254,24 @@ LightDecision vision_light_decide(const sh::RawPerception& p,
         }
     } else {
         // ── 3c. No torch in hotbar ────────────────────────────────────────────────────────
-        // Urgency stays (maintenance/obtain will acquire more torches). Try SeekLight if we
-        // have a localmap and a brighter cell is reachable.
-        if (lm != nullptr && seek_bright_cell(p, *lm, d)) {
+        // Urgency stays (maintenance/obtain will acquire more torches). SeekLight (walk toward a
+        // brighter cell) is a WEAK, NON-TERMINATING action here: with no torch the light need can't
+        // actually be satisfied by wandering, so left unchecked it STARVES the obtain goal — yet the
+        // obtain IS the actionable path to light (gather wood → craft torches). A DWELL/BACKOFF duty-
+        // cycle bounds it: seek for up to kSeekDwellMax ticks, then yield the wheel to obtain for
+        // kSeekBackoff ticks (act=None → the brain's which==3 branch defers to the obtain), then retry.
+        // Difficulty-agnostic; PlaceTorch is unaffected — once torches exist it terminates the need.
+        if (st.seek_backoff > 0u) {
+            --st.seek_backoff;
+            d.act = LightAct::None;   // yielding this window → obtain gathers / crafts torches
+            std::strncpy(d.say, "need torches (obtain) — yielding", sizeof(d.say) - 1u);
+        } else if (lm != nullptr && seek_bright_cell(p, *lm, d)) {
             d.act = LightAct::SeekLight;
             std::strncpy(d.say, "seek brighter area (no torch)", sizeof(d.say) - 1u);
+            if (++st.seek_dwell >= light_th::kSeekDwellMax) {   // dwelled long enough → back off
+                st.seek_dwell   = 0u;
+                st.seek_backoff = light_th::kSeekBackoff;
+            }
         } else {
             d.act = LightAct::None;   // defer — maintain urgency so obtain acts
             std::strncpy(d.say, "need torches (obtain)", sizeof(d.say) - 1u);

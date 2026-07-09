@@ -195,6 +195,47 @@ static void test_seek_light_with_localmap() {
     check(d.urgency > 0.f, "SeekLight: urgency > 0");
 }
 
+// ── no-torch SeekLight dwell/backoff: the light drive cannot dominate the arbiter forever ──────
+// At night with no torch, SeekLight is a WEAK non-terminating action (wandering can't reach light≥8
+// without a torch). Unbounded it starved the obtain goal — the very path that crafts torches — so the
+// agent cycled "Seeking light" forever instead of gathering (the live drive-hijack). A dwell/backoff
+// duty-cycle throttles it: seek for kSeekDwellMax ticks, then yield (act=None → the brain defers to
+// obtain) for kSeekBackoff ticks, then retry. This test proves the throttle without disabling the drive.
+static void test_seek_light_backoff() {
+    std::puts("--- no-torch SeekLight backs off after dwell (anti-starvation) ---");
+    sh::RawPerception p = make_perc(0.5f, 30.f, 0.5f);
+    set_light(p, 2);                  // blind, no torch held
+    p.vitals.can_see_sky = 0;
+    p.vitals.is_day      = 0;         // night → no daylight short-circuit
+    sh::LocalMapPayload lm = make_lm(0 - lmc::kRMax, 30 - lmc::kRMax, 0 - lmc::kRMax);
+    set_walkable(lm, 5, 30, 5, 12u);  // a brighter reachable cell → a standing SeekLight candidate
+
+    LightState st{};
+    int seek = 0, yield = 0;
+
+    // Phase 1 — the dwell window: SeekLight fires for the full kSeekDwellMax ticks.
+    for (std::uint16_t i = 0; i < light_th::kSeekDwellMax; ++i)
+        if (vision_light_decide(p, &lm, st).act == LightAct::SeekLight) ++seek;
+    check(seek == static_cast<int>(light_th::kSeekDwellMax),
+          "backoff: SeekLight fires through the full dwell window");
+    check(st.seek_backoff == light_th::kSeekBackoff, "backoff: armed after the dwell window");
+
+    // Phase 2 — the backoff window: act=None (yielding to obtain) for kSeekBackoff ticks, urgency held.
+    bool all_yield = true, urg_held = true;
+    for (std::uint16_t i = 0; i < light_th::kSeekBackoff; ++i) {
+        const LightDecision d = vision_light_decide(p, &lm, st);
+        if (d.act != LightAct::None) all_yield = false;
+        if (d.urgency <= 0.f)        urg_held  = false; else ++yield;
+    }
+    check(all_yield, "backoff: yields the wheel (act=None) for the whole backoff window");
+    check(urg_held,  "backoff: keeps urgency>0 while yielding (brain defers to obtain, not idle)");
+    check(yield == static_cast<int>(light_th::kSeekBackoff), "backoff: yield window == kSeekBackoff");
+
+    // Phase 3 — after the cooldown, SeekLight resumes (throttled, not disabled).
+    check(vision_light_decide(p, &lm, st).act == LightAct::SeekLight,
+          "backoff: SeekLight resumes after the cooldown");
+}
+
 // ── dim (lv=6) → URG_DARK, not URG_BLIND ─────────────────────────────────────────────────────
 static void test_dim_dark_urgency() {
     std::puts("--- dim (lv=6) → URG_DARK ---");
@@ -270,6 +311,7 @@ int main() {
     test_torch_spacing();
     test_daylight_satisfied();
     test_seek_light_with_localmap();
+    test_seek_light_backoff();
     test_dim_dark_urgency();
     test_place_torch_with_floor();
     test_zero_alloc();

@@ -742,6 +742,32 @@ WorldPlan WorldGraph::Impl::obtain(std::uint16_t want, std::uint32_t deficit, in
                             for (std::uint8_t k = 0u; k < sl.n_members; ++k)
                                 if (craft_satisfiable(craft_of(sl.members[k]))) { mem = sl.members[k]; break; }
                     }
+                    // VIA-LEVEL REACHABILITY (auditor addendum). A stone-tool-material Or-group resolves
+                    // (jar-tag order) to [blackstone, cobbled_deepslate, cobblestone] → canonical_species
+                    // (no oak) picked members[0]=BLACKSTONE, a Nether-only block whose resource_depth is a
+                    // DEEP ore-band (y5..31): the resolver committed the executor to an unreachable
+                    // 'mine blackstone' deep-descent that STARVED it in an Overworld forest (obtain drove
+                    // nothing → the recovery/light drives won arbitration by default). When none is held or
+                    // craftable, prefer the member the agent can actually reach IN CONTEXT: a BULK-SURFACE
+                    // raw (mine locate_y==0 — no deep ore-band, e.g. cobblestone/stone) over a DEEP /
+                    // dimension-gated one (a resource_depth ore-band, e.g. blackstone). Tie-break to the
+                    // canonical Overworld-shallowest stone tool material (cobblestone/stone). Honest: only
+                    // PUBLIC resource_depth data + names; wood/oak canonical above is untouched (planks are
+                    // craft members, never a mine → mine_of invalid → this gate no-ops for them).
+                    if (mem < kMaxItemId && counted[mem] == 0u && !craft_satisfiable(craft_of(mem))) {
+                        std::uint16_t surf = 0u; bool have_surf = false;
+                        for (std::uint8_t k = 0u; k < sl.n_members; ++k) {
+                            const std::uint16_t mk = sl.members[k];
+                            if (mk >= kMaxItemId || counted[mk] > 0u) continue;
+                            if (mine_of[mk].valid && mine_of[mk].locate_y == 0) {      // bulk-surface raw
+                                const char* mn = items->name_of(mk);
+                                const bool canon = mn && (std::strcmp(mn, "cobblestone") == 0
+                                                          || std::strcmp(mn, "stone") == 0);
+                                if (!have_surf || canon) { surf = mk; have_surf = true; if (canon) break; }
+                            }
+                        }
+                        if (have_surf) mem = surf;   // else: no shallow member — keep canonical/members[0]
+                    }
                     return obtain(mem, need - have, depth + 1);
                 }
             }

@@ -197,6 +197,66 @@ void test_zero_alloc(const BlockTable& bt, std::uint16_t iron, std::uint16_t tab
     EXPECT(!g_alloc_violation);
 }
 
+// ── enclosure gate (drive-hijack fix): the UNBLOCK "boxed-in / mine out toward the light" drive
+//    must fire on ACTUAL enclosure, not merely can_see_sky==0 — which is a FALSE positive under a
+//    forest canopy. lmwire::agent_enclosed is the honest localmap gate.
+//      (a) night + forest floor + can_see_sky=0 + OPEN walkable neighbours ⇒ NOT enclosed ⇒ the
+//          boxed-in escape must NOT fire (Gather keeps the wheel).
+//      (b) truly-sealed 1-wide pocket (all cardinals solid) ⇒ enclosed ⇒ the real dig-out still fires.
+void test_agent_enclosed() {
+    SECTION("agent_enclosed: open forest clearing (canopy) vs sealed shell");
+    const int RM = sh::localmap::kRMax, S = sh::localmap::kSide;
+    const int AX = 1043, AY = 114, AZ = -1162;   // the live forest-clearing coords (bus/telemetry)
+
+    auto make_map = [&](sh::LocalMapPayload& m) {
+        std::memset(&m, 0, sizeof(m));                                  // all UNKNOWN
+        m.origin_x = AX - RM; m.origin_y = AY - RM; m.origin_z = AZ - RM;  // agent at local centre
+        m.active_r = static_cast<std::uint8_t>(RM);
+    };
+    auto set = [&](sh::LocalMapPayload& m, int wx, int wy, int wz, std::uint8_t v) {
+        const int lx = wx - m.origin_x, ly = wy - m.origin_y, lz = wz - m.origin_z;
+        if (lx < 0 || lx >= S || ly < 0 || ly >= S || lz < 0 || lz >= S) return;
+        m.cell[(static_cast<std::size_t>(ly) * S + lz) * S + lx] = v;
+    };
+
+    sh::RawPerception p{};
+    p.px = AX + 0.5f; p.py = static_cast<float>(AY); p.pz = AZ + 0.5f;
+    p.vitals.can_see_sky = 0;   // under the forest canopy — the OLD (buggy) sky-only gate fired here
+    p.vitals.is_day      = 0;   // night
+
+    // (a) OPEN CLEARING — walkable forest floor on every cardinal at foot level.
+    sh::LocalMapPayload open_m; make_map(open_m);
+    set(open_m, AX,     AY, AZ,     sh::localmap::kWalkable);   // agent's stand cell
+    set(open_m, AX + 1, AY, AZ,     sh::localmap::kWalkable);
+    set(open_m, AX - 1, AY, AZ,     sh::localmap::kWalkable);
+    set(open_m, AX,     AY, AZ + 1, sh::localmap::kWalkable);
+    set(open_m, AX,     AY, AZ - 1, sh::localmap::kWalkable);
+    EXPECT(lmwire::agent_enclosed(open_m, p) == false);        // (a) NOT enclosed → UNBLOCK must NOT fire
+
+    // (b) SEALED SHELL — all four cardinals solid stone at foot / step-up / step-down.
+    sh::LocalMapPayload box_m; make_map(box_m);
+    set(box_m, AX, AY, AZ, sh::localmap::kWalkable);           // agent in a 1-wide pocket
+    for (int dy = -1; dy <= 1; ++dy) {
+        set(box_m, AX + 1, AY + dy, AZ,     sh::block::STONE);
+        set(box_m, AX - 1, AY + dy, AZ,     sh::block::STONE);
+        set(box_m, AX,     AY + dy, AZ + 1, sh::block::STONE);
+        set(box_m, AX,     AY + dy, AZ - 1, sh::block::STONE);
+    }
+    EXPECT(lmwire::agent_enclosed(box_m, p) == true);          // (b) enclosed → the real dig-out case
+
+    // (c) one cardinal opens as a STEP-UP only (canopy ledge) ⇒ still an exit ⇒ NOT enclosed.
+    sh::LocalMapPayload ledge_m; make_map(ledge_m);
+    set(ledge_m, AX, AY, AZ, sh::localmap::kWalkable);
+    for (int dy = -1; dy <= 1; ++dy) {                          // seal three sides fully
+        set(ledge_m, AX - 1, AY + dy, AZ,     sh::block::STONE);
+        set(ledge_m, AX,     AY + dy, AZ + 1, sh::block::STONE);
+        set(ledge_m, AX,     AY + dy, AZ - 1, sh::block::STONE);
+    }
+    set(ledge_m, AX + 1, AY,     AZ, sh::block::STONE);        // +X blocked at foot
+    set(ledge_m, AX + 1, AY + 1, AZ, sh::localmap::kWalkable); // …but walkable one step up
+    EXPECT(lmwire::agent_enclosed(ledge_m, p) == false);       // (c) step-up counts as an exit
+}
+
 } // namespace
 
 int main() {
@@ -225,6 +285,7 @@ int main() {
     test_bed(bt, bed);
     test_revisit_consumed(bt, iron);
     test_zero_alloc(bt, iron, table);
+    test_agent_enclosed();
 
     std::printf("----------------------------------------------------------------\n");
     const int total = g_pass + g_fail;

@@ -179,6 +179,36 @@ inline bool recall(const LandmarkMemory& mem, LmKind kind, const shm::RawPercept
     return true;
 }
 
+// ── enclosure: is the agent ACTUALLY boxed in? (honest localmap; NO walkable cardinal exit) ───────
+// True only when NONE of the four horizontal cardinals offers a walkable stand cell at foot level,
+// one step up, or one step down — i.e. the agent genuinely cannot walk out. False the instant ANY
+// cardinal is an open step (an OPEN clearing, even under a forest canopy where can_see_sky==0).
+// This is the honest enclosure gate for the UNBLOCK dig-out drive: can_see_sky==0 ALONE is a FALSE
+// enclosure signal under a canopy (the "Boxed in — mining out toward the light" drive-hijack). The
+// runtime localmap is agent-centred (origin = floor(agent) − kRMax), so floor(px)−origin = the agent
+// cell — computed here directly so the helper is honest regardless of that invariant. Honest (D-13):
+// reads ONLY perceived cells; UNKNOWN (raw 0) is not walkable, so an undisclosed shell reads as
+// enclosed (conservative — a reveal-sweep then discloses it and re-decides). Zero-alloc/noexcept.
+[[nodiscard]] inline bool agent_enclosed(const shm::LocalMapPayload& m,
+                                         const shm::RawPerception& p) noexcept {
+    const int S  = shm::localmap::kSide;
+    const int ax = static_cast<int>(std::floor(p.px)) - m.origin_x;
+    const int ay = static_cast<int>(std::floor(p.py)) - m.origin_y;
+    const int az = static_cast<int>(std::floor(p.pz)) - m.origin_z;
+    auto walkable = [&](int x, int y, int z) noexcept -> bool {
+        if (x < 0 || x >= S || y < 0 || y >= S || z < 0 || z >= S) return false;
+        return (m.cell[(static_cast<std::size_t>(y) * S + z) * S + x]
+                & shm::localmap::kWalkable) != 0u;
+    };
+    static constexpr int kCard[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+    for (int i = 0; i < 4; ++i) {
+        const int nx = ax + kCard[i][0], nz = az + kCard[i][1];
+        if (walkable(nx, ay, nz) || walkable(nx, ay + 1, nz) || walkable(nx, ay - 1, nz))
+            return false;   // a walkable step-out exists (flat / step-up / step-down) → NOT enclosed
+    }
+    return true;            // no cardinal exit anywhere → genuinely boxed in
+}
+
 } // namespace lmwire
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3

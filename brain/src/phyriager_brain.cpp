@@ -1105,7 +1105,16 @@ int main() {
             if (eg.has) {
                 // Surface-return from UNDERGROUND must ACTUALLY ascend — route it through the dig-aware
                 // A* (walk + mine a stairway up). Without it the agent just walks into the ceiling.
+                // BUT gate the dig-up on ACTUAL enclosure: can_see_sky==0 under a forest canopy is a FALSE
+                // "underground" signal — in an OPEN clearing the agent has walkable ground on every side and
+                // must NOT tunnel up (that froze it forever in a "Digging a stairway up" loop, atk=0, never
+                // working — the same can_see_sky canopy hijack the UNBLOCK drive had). Same honest localmap
+                // enclosure gate; when NOT enclosed, fall through to a normal surface explore leg (walk).
+                bool surface_enclosed = false;
                 if (eg.surface_return && ctx.perception.vitals.can_see_sky == 0
+                        && localmap_open && localmap_r.try_read_consistent(&lm_snapshot))
+                    surface_enclosed = lmwire::agent_enclosed(lm_snapshot, ctx.perception);
+                if (eg.surface_return && ctx.perception.vitals.can_see_sky == 0 && surface_enclosed
                         && run_dig_nav(static_cast<std::int32_t>(ctx.perception.py) + 64,
                                        arb::VAL_EXPLORE, "Digging a stairway up")) {
                     det_move = true; obtain_drove = true;   // the dig-nav drives + gates B1 nav below
@@ -1117,7 +1126,7 @@ int main() {
                     ctx.has_explore = true; ctx.explore_x = eg.x; ctx.explore_z = eg.z;
                     ctx.action_value   = arb::VAL_EXPLORE;
                     std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s",
-                                  eg.surface_return ? "Heading back to the surface"
+                                  (eg.surface_return && surface_enclosed) ? "Heading back to the surface"
                                                     : "Exploring for resources");
                     ++ctx.command.seq;
                     ctx.command_dirty = true;
@@ -1390,11 +1399,20 @@ int main() {
             // INSTRUMENTAL: the escalating unblock supersedes the goal + soft survival once the stall is
             // severe enough (L2=46 > EXIT=45 > SHELTER=40; L4=70). At L1 (34) EXIT/SHELTER still win — the
             // conservative ascend gets a chance before the committed mine-out takes over.
-            // UNBLOCK only makes sense when ENCLOSED/underground (can't see sky) — "mine out toward the
-            // light / dig a staircase" is a dig-out behaviour. On the surface (can_see_sky=1) a stalled
-            // gather/explore goal must NOT escalate the dig-unblock above SHELTER — that was blocking the
-            // agent from sheltering at night on HARD. Surface stalls are for explore/shelter/combat.
-            if (stuck.level > 0u && ctx.perception.vitals.can_see_sky == 0
+            // UNBLOCK only makes sense when ENCLOSED/underground — "mine out toward the light / dig a
+            // staircase" is a dig-out behaviour. On the surface (can_see_sky=1) a stalled gather/explore
+            // goal must NOT escalate the dig-unblock above SHELTER — that was blocking the agent from
+            // sheltering at night on HARD. Surface stalls are for explore/shelter/combat.
+            // BUT can_see_sky==0 ALONE is a FALSE enclosure signal under a forest canopy: in an OPEN
+            // clearing at night can_see_sky==0 while the agent has walkable ground on every side, and the
+            // sky-only gate made a stalled Gather believe it was buried and "mine out toward the light"
+            // forever (the drive-hijack fixed here). Require ACTUAL enclosure from the honest localmap —
+            // no walkable horizontal exit — AND-ed with the sky gate (strictly more restrictive: only
+            // removes false firing, never adds it; the surface-shelter protection above is preserved).
+            // No localmap → fall back to the sky gate (conservative; a reveal-sweep discloses the shell).
+            const bool actually_enclosed =
+                (lm_d == nullptr) ? true : lmwire::agent_enclosed(*lm_d, ctx.perception);
+            if (stuck.level > 0u && ctx.perception.vitals.can_see_sky == 0 && actually_enclosed
                     && stuck.escalated_urg > best) { best = stuck.escalated_urg; which = 7; }
             if (which != 0) {
                 survival_overriding = true;

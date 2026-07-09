@@ -115,6 +115,35 @@ int main() {
               "T2b: stone pickaxe in hand → MINE iron_ore (tier gate satisfied)");
     }
 
+    // ── T2c GOLDEN (auditor addendum): stone_pickaxe's stone-material Or-group must resolve to a
+    //    SURFACE-reachable cobblestone/stone, NEVER blackstone. The jar-tag resolved order is
+    //    [blackstone, cobbled_deepslate, cobblestone], so canonical_species (no oak) used to pick
+    //    members[0]=BLACKSTONE — a Nether block whose resource_depth is a DEEP ore-band (y5..31) — and
+    //    the executor, told to 'mine blackstone', tried an unreachable deep descent and STARVED in an
+    //    Overworld forest (→ the recovery/light drives won arbitration by default). The via-level
+    //    reachability gate must pick cobblestone. NOTE: T2a's block_cat==STONE check could NOT catch
+    //    this — blackstone is ALSO block_cat STONE; only want_item_id + locate_y distinguish them.
+    {
+        const std::uint16_t cobble  = items.id_of("cobblestone");
+        const std::uint16_t blackst = items.id_of("blackstone");
+        // forest fixture: ready to craft the stone tool (wooden pickaxe + table + planks + sticks); only
+        // the stone material is missing — exactly the live forest/BF state.
+        const InvEntry inv[] = { {wpick,1},{table,1},{planks,8},{stickid,4} };
+        const shm::RawPerception p = inv_of(inv, 4);
+        const WorldPlan d = wg.plan(p, spick);
+        std::printf("  T2c stone_pickaxe@forest: %s want=%s cat=%u locate_y=%d (%s)\n",
+                    kind_name(d.kind), items.name_of(d.want_item_id), d.gather_block_cat,
+                    static_cast<int>(d.locate_y), d.digest);
+        check(d.kind == Primitive::Mine && d.gather_block_cat == bk::STONE,
+              "T2c: stone_pickaxe → MINE a stone material (not NoPlan/blocked)");
+        check(cobble != ItemTable::kInvalidId && d.want_item_id == cobble,
+              "T2c: resolves to cobblestone (surface-reachable), NOT blackstone (auditor golden)");
+        check(blackst == ItemTable::kInvalidId || d.want_item_id != blackst,
+              "T2c: NEVER 'mine blackstone' (Nether/deep ore-band — non-executable in a forest)");
+        check(d.locate_y == 0,
+              "T2c: cobblestone is a surface raw (locate_y==0) — no deep-descent starvation");
+    }
+
     // ── T3: SMELT with the furnace + fuel + input counts (the bug-2 invariant, generalised). ─────
     {
         const InvEntry inv[] = { {raw_iron,8},{furnace,1},{coal,1} };
