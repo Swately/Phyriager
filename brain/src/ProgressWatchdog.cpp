@@ -2,7 +2,7 @@
 // WD-A — Progress Watchdog implementation. See ProgressWatchdog.hpp +
 // PHYRIAGER_INSTRUMENTAL_ESCALATION_IMPLEMENTATION_STRATEGIES.md §1.
 //
-// watchdog_update algorithm (steps 1–6):
+// goal_track (the original WD-A algorithm, unchanged, steps 1–6):
 //
 //   1. If !have_ref OR goal_item changed → re-anchor (store ref pos/depth/count), reset all
 //      counters and level, return {0,None,0}.
@@ -18,9 +18,22 @@
 //      reason = NoMove if level>0 (v1 simplification), else None.
 //      Return {level, reason, urg}.
 //
+// move_track (WD-B, new — see ProgressWatchdog.hpp header comment for the blind-spot it closes):
+//
+//   7. Independent of intent_active/goal_item. If !move_commanded → drop the move anchor and
+//      clear move_stall_ticks/move_level (inert; nothing to report while nothing is commanded).
+//      Else: anchor on first commanded tick; else compare 3D dist(now, move anchor) to
+//      kMoveIneffEps. ≥eps → real displacement: re-anchor to NOW, move_stall_ticks=0,
+//      move_level=0. <eps → ++move_stall_ticks; move_level = min(move_stall_ticks /
+//      kMoveIneffWindow, kMaxStuckLevel).
+//   8. Combine: if move_level>0 and move_level >= (goal) level → return
+//      {move_level, MoveIneffective, urg(move_level)} (the more-escalated tracker wins the
+//      reported reason). Otherwise return the goal tracker's own {level, NoMove/None, urg}.
+//
 // Honesty (D-13): reads ONLY perceived deltas from p (px/py/pz, goal_count passed by caller
-// from honest inventory scan). No oracle. stall_ticks only accumulates when intent_active=true.
-// Zero-alloc (D-2): WatchdogState lives in caller BSS — no heap on the hot path.
+// from honest inventory scan) plus the caller's own raw move_commanded bit (WD-B) — no oracle.
+// stall_ticks only accumulates when intent_active=true; move_stall_ticks only accumulates when
+// move_commanded=true. Zero-alloc (D-2): WatchdogState lives in caller BSS — no heap on the hot path.
 #include "voyager/ProgressWatchdog.hpp"
 
 #include <climits>    // INT32_MIN sentinel check
@@ -54,12 +67,12 @@ void do_anchor(const shm::RawPerception& p, std::int32_t target_y,
     st.have_ref       = true;
 }
 
-} // namespace
-
-// ── watchdog_update ───────────────────────────────────────────────────────────────────────────────
-StuckSignal watchdog_update(const shm::RawPerception& p, std::int32_t target_y,
-                            std::uint16_t goal_item, std::uint32_t goal_count,
-                            bool intent_active, WatchdogState& st) noexcept {
+// goal_track — the original WD-A goal-intent tracker (steps 1–6), byte-for-byte the pre-WD-B
+// algorithm. Updates st's goal fields (ref_*/window_ticks/stall_ticks/level) and returns the
+// goal-only StuckSignal (reason is always NoMove or None — never MoveIneffective).
+StuckSignal goal_track(const shm::RawPerception& p, std::int32_t target_y,
+                       std::uint16_t goal_item, std::uint32_t goal_count,
+                       bool intent_active, WatchdogState& st) noexcept {
     // ── Step 1: anchor if needed (first call, or goal changed) ──────────────────────────────────
     if (!st.have_ref || goal_item != st.ref_goal_item) {
         do_anchor(p, target_y, goal_item, goal_count, st);
@@ -119,6 +132,81 @@ StuckSignal watchdog_update(const shm::RawPerception& p, std::int32_t target_y,
     const StallReason reason = (st.level > 0u) ? StallReason::NoMove : StallReason::None;
 
     return StuckSignal{ st.level, reason, urg };
+}
+
+// move_track — WD-B: raw move-effectiveness tracker, independent of goal intent (step 7).
+// Updates st's move_* fields and returns just the escalation level (the caller combines it
+// with goal_track's level/reason at step 8; MoveIneffective urgency reuses the same formula).
+std::uint8_t move_track(const shm::RawPerception& p, bool move_commanded,
+                        WatchdogState& st) noexcept {
+    if (!move_commanded) {
+        // Nothing commanded this tick — no ineffective-move claim to make. Drop the anchor so a
+        // future commanded move starts a fresh window rather than comparing against a stale one.
+        st.have_move_ref    = false;
+        st.move_stall_ticks = 0u;
+        st.move_level       = 0u;
+        return 0u;
+    }
+
+    if (!st.have_move_ref) {
+        // First commanded-move tick (or the tick right after a gap/reset): anchor here.
+        st.move_ref_px      = p.px;
+        st.move_ref_py      = p.py;
+        st.move_ref_pz      = p.pz;
+        st.have_move_ref     = true;
+        st.move_stall_ticks = 0u;
+        st.move_level       = 0u;
+        return 0u;
+    }
+
+    // 3D distance from the move anchor (squared to avoid sqrtf — compare vs kMoveIneffEps²).
+    const float dx = p.px - st.move_ref_px;
+    const float dy = p.py - st.move_ref_py;
+    const float dz = p.pz - st.move_ref_pz;
+    constexpr float kMoveIneffEps2 = wd::kMoveIneffEps * wd::kMoveIneffEps;
+    const bool moved = (dx*dx + dy*dy + dz*dz) >= kMoveIneffEps2;
+
+    if (moved) {
+        // The commanded move IS producing displacement: re-anchor to NOW, clear the stall.
+        st.move_ref_px      = p.px;
+        st.move_ref_py      = p.py;
+        st.move_ref_pz      = p.pz;
+        st.move_stall_ticks = 0u;
+        st.move_level       = 0u;
+        return 0u;
+    }
+
+    // Commanded every tick, but net displacement since the anchor stays under eps: ineffective.
+    ++st.move_stall_ticks;
+    const std::uint32_t raw_lv = st.move_stall_ticks / wd::kMoveIneffWindow;
+    st.move_level = static_cast<std::uint8_t>(
+        raw_lv < static_cast<std::uint32_t>(wd::kMaxStuckLevel)
+            ? raw_lv : static_cast<std::uint32_t>(wd::kMaxStuckLevel));
+    return st.move_level;
+}
+
+} // namespace
+
+// ── watchdog_update ───────────────────────────────────────────────────────────────────────────────
+StuckSignal watchdog_update(const shm::RawPerception& p, std::int32_t target_y,
+                            std::uint16_t goal_item, std::uint32_t goal_count,
+                            bool intent_active, WatchdogState& st,
+                            bool move_commanded) noexcept {
+    // Step 1–6: the original goal-intent tracker, unchanged (always updates st's goal fields).
+    const StuckSignal goal_sig = goal_track(p, target_y, goal_item, goal_count, intent_active, st);
+
+    // Step 7: the new, independent move-effectiveness tracker (always updates st's move fields).
+    const std::uint8_t move_lv = move_track(p, move_commanded, st);
+
+    // Step 8: combine — whichever tracker is more escalated wins the reported reason. When both
+    // are equally stalled (move_lv == goal level, > 0) MoveIneffective wins the tie — it is the
+    // raw safety-net signal and should surface once it catches up to the goal-intent read. The
+    // common non-stalled tick (both 0) falls through to the goal tracker's {0, None, 0}.
+    if (move_lv > 0u && move_lv >= goal_sig.level) {
+        const float urg = wd::kUrgBase + static_cast<float>(move_lv) * wd::kUrgPerLevel;
+        return StuckSignal{ move_lv, StallReason::MoveIneffective, urg };
+    }
+    return goal_sig;
 }
 
 // ── watchdog_reset ────────────────────────────────────────────────────────────────────────────────

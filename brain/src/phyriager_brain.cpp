@@ -167,7 +167,7 @@ int main() {
     // Enum → wire-name tables for the telemetry `prim` / `reason` string fields (EventLog is
     // domain-agnostic; the brain owns the enum vocabulary). kPrimName/kMethName are defined below
     // for the mind dashboard and reused here; the stall-reason names mirror StallReason.
-    static const char* const kStallName[] = {"None","NoMove","NoDepth","NoYield","Oscillating"};
+    static const char* const kStallName[] = {"None","NoMove","NoDepth","NoYield","Oscillating","MoveIneffective"};
 
     // ── S2 ProgressReader + P6 RouteGraph + P7 Lessons: the ADVANCEMENT_GRAPH read-back + persistent
     //    route graph + context-keyed lessons, wired into the live loop. Each DEGRADES to today's
@@ -1440,14 +1440,18 @@ int main() {
             const std::uint16_t wd_goal  = have_obtain_plan ? obtain_plan.want_item_id : 0u;
             const std::uint32_t wd_count = wd_goal ? RecipePlanner::count_item(ctx.perception, wd_goal) : 0u;
             const bool          wd_intent = have_obtain_plan || obtain_drove || det_move || build_drove;
-            stuck = watchdog_update(ctx.perception, wd_target_y, wd_goal, wd_count, wd_intent, watchdog_state);
+            // WD-B (resolutor-8): the commanded-move signal — a move ordered while the position
+            // freezes is a stall the intent-proxy cannot see (the quarry-pit blind spot).
+            const bool wd_move_cmd = (ctx.command.has_move != 0u) || (ctx.command.walk != 0u);
+            stuck = watchdog_update(ctx.perception, wd_target_y, wd_goal, wd_count, wd_intent,
+                                    watchdog_state, wd_move_cmd);
             // ── P4 telemetry: the StuckSignal was COMPUTED-AND-DISCARDED before P4 (front-8 audit).
             // Emit only on a level/reason CHANGE (not every tick) — the escalation edges are what the
             // post-mortem / lessons care about, never the steady state.
             const std::uint8_t sreason = static_cast<std::uint8_t>(stuck.reason);
             if (stuck.level != tel_stuck_level || sreason != tel_stuck_reason) {
                 event_log.stuck(ctx.perception.game_tick, stuck.level,
-                                (sreason < 5u) ? kStallName[sreason] : "None", stuck.escalated_urg);
+                                (sreason < 6u) ? kStallName[sreason] : "None", stuck.escalated_urg);
                 tel_stuck_level  = stuck.level;
                 tel_stuck_reason = sreason;
             }
