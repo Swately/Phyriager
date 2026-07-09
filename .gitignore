@@ -49,3 +49,6 @@ __pycache__/
 # OS
 Thumbs.db
 .DS_Store
+
+# Runtime logs (diagnostic scripts under logs/ stay tracked as evidence)
+logs/*.log
