@@ -1512,6 +1512,13 @@ const char* WorldGraph::goal_adv_id(std::uint16_t goal_index) const noexcept {
 }
 std::uint16_t WorldGraph::goal_index_of(const char* adv_id) const noexcept {
     if (!impl_ || !impl_->built || !adv_id) return kInvalidGoal;
+    // The goal table stores advancement ids BARE ("story/upgrade_tools" — built with the ':'-free
+    // filter at construction, line ~1326). The save records them NAMESPACED ("minecraft:story/..."),
+    // and ProgressReader hands those raw prefixed ids straight in. Tolerate the "minecraft:" namespace
+    // so the done-ids actually map — otherwise adv_done never populates and next_goal re-selects an
+    // already-done advancement (whose held enabling item resolves Done) forever: the >1h goal-
+    // stagnation root (2026-07-09, probe-verified: bare->124, "minecraft:"->kInvalidGoal).
+    if (std::strncmp(adv_id, "minecraft:", 10) == 0) adv_id += 10;
     for (std::uint16_t i = 0u; i < impl_->n_goals; ++i)
         if (std::strcmp(impl_->goals[i].id, adv_id) == 0) return i;
     return kInvalidGoal;

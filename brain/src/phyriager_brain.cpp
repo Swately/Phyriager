@@ -592,23 +592,40 @@ int main() {
             // picks the highest-priority LAPSED need (iron tools / food / armour / ore-stock / light);
             // the planner chains Mine→Smelt→Craft for it. Loop-specific acts (hunt/farm/place/enchant)
             // are dispatched after the planner step (the supervisor loop-dispatch, landing next).
+            bool maintenance_content = true;   // no lapsed sustain need → the progression frontier may take over
             if (!bootstrap_pending && n_all_goals > 0) {
                 const MaintainResult mg = select_maintenance_goal(ctx.perception, all_goals, n_all_goals);
-                if (mg.has_goal) { goal_id = mg.goal_item; goal_want = mg.min_count; }
+                if (mg.has_goal) { goal_id = mg.goal_item; goal_want = mg.min_count; maintenance_content = false; }
             }
             // S2 ProgressReader (goal drive): once a real save read has yielded advancement data AND the
-            // WorldGraph goal table is ready, prefer the advancement frontier's actionable item as the
-            // standing goal (the ADVANCEMENT_GRAPH aim) — next_goal(p, adv_done) cost-picks the cheapest
-            // reachable unsatisfied advancement's enabling item. Guarded on have_adv_data (a versioned save
-            // was actually read) so it is BYTE-IDENTICAL to the legacy milestone/maintenance path in mock/
-            // no-save contexts (have_adv_data stays false). NOT over the bootstrap-tool phase — a pickaxe is
-            // the prerequisite for chasing anything. adv_done is (re)built one slow-cadence tick earlier
-            // (the ProgressReader poll below), consumed here with <=1-tick lag (harmless; it changes ~0.5 Hz).
-            if (have_adv_data && !bootstrap_pending && wg_ok && world_graph.goal_count() > 0u) {
+            // WorldGraph goal table is ready, the ADVANCEMENT frontier takes over — next_goal(p, adv_done)
+            // cost-picks the cheapest reachable unsatisfied advancement's enabling item. Two guards make it
+            // safe (goal-stagnation fix, 2026-07-09): (a) ONLY when maintenance is CONTENT — a live sustain
+            // need (torch/iron/food) is the sensible near-term objective and must NOT be pre-empted by a
+            // cheapest-advancement pick; (b) ONLY when the frontier item is still UNHELD — next_goal prices
+            // an already-held enabling item at ~0 cost, so a done-but-not-yet-persisted advancement (autosave
+            // lag) or a stale bitset would otherwise re-select a Done item and idle the agent. Guarded on
+            // have_adv_data so it is BYTE-IDENTICAL to the legacy path in mock/no-save contexts. NOT over the
+            // bootstrap-tool phase — a pickaxe is the prerequisite for chasing anything. adv_done is (re)built
+            // one slow-cadence tick earlier (the ProgressReader poll below), consumed here with <=1-tick lag.
+            if (have_adv_data && maintenance_content && !bootstrap_pending
+                && wg_ok && world_graph.goal_count() > 0u) {
                 const GoalChoice gc = world_graph.next_goal(ctx.perception, adv_done);
-                if (gc.goal_index != kInvalidGoal && gc.want_item_id != 0u) {
+                if (gc.goal_index != kInvalidGoal && gc.want_item_id != 0u
+                    && RecipePlanner::count_item(ctx.perception, gc.want_item_id) < 1u) {
                     goal_id = gc.want_item_id; goal_want = 1u;
                 }
+            }
+            // Never-Done backstop (goal-stagnation guard, 2026-07-09): if the standing goal is already
+            // satisfied (would resolve Done) yet the tech tree still holds an UNHELD frontier, adopt the
+            // cheapest still-unheld advancement criterion so the agent ALWAYS has a non-Done objective while
+            // anything remains. next_goal_item returns 0 only when nothing unheld is left (literally done) →
+            // goal_id unchanged (a genuine Done). Skipped during bootstrap and whenever the goal is still
+            // unmet (count < want), so it never disturbs an actionable maintenance/milestone plan.
+            if (!bootstrap_pending && wg_ok && goal_id != 0u
+                && RecipePlanner::count_item(ctx.perception, goal_id) >= goal_want) {
+                const std::uint16_t frontier = world_graph.next_goal_item(ctx.perception);
+                if (frontier != 0u) { goal_id = frontier; goal_want = 1u; }
             }
             // BUILD-B: while a build is active and the last build_step lacked a material, that material
             // becomes the obtain goal (overrides maintenance) so the agent gathers it, then resumes building.
