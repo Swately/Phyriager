@@ -10,15 +10,47 @@
 // (D-13 honesty — never omniscient). The supervisor wires the act dispatch into phyriager_brain
 // (PlaceTorch = use + hold_slot(torch) + aim; SeekLight = nav toward brighter cell).
 //
-// Urgency ladder (master-plan §5, placed in arb::):
-//   URG_BLIND ≈ 55  (light ≤ kBlindThresh = 4, underground/working) — ABOVE VAL_MINE(50) →
-//                   the agent LIGHTS before it mines; darkness vetoes work.
-//   URG_DARK  ≈ 30  (light 5..7, dim, anti-spawn) — below work value, above idle.
-//   0               (light ≥ 8 or above-ground daylight) — satisfied.
+// Urgency ladder (master-plan §5, placed in arb::) — EVIDENCE-GATED (fix 2026-07-09, resolutor-6):
+// darkness ALONE models a danger that, under peaceful or with no hostile in sight, cannot exist.
+// The brain does not know the world's difficulty (honestly, correctly — see D-13), so it must not
+// infer threat from the light LEVEL alone; it reads for ACTUAL threat EVIDENCE instead. The bug
+// this replaces: URG_BLIND(55) fired unconditionally on light ≤ 4, permanently outranking mining/
+// gather work (~VAL_MINE=50) in any dim cave/hole — including the very work (digging out, gathering
+// torch materials) that would fix the darkness. Live evidence: agent frozen face-into a dirt wall
+// in a dim self-dug pit, NoMove escalating, while zero hostiles were present (peaceful).
+//   URG_BLIND          ≈ 55  (light ≤ kBlindThresh = 4) AND recent hostile-class evidence (a
+//                       HOSTILE or CREEPER entity seen, sticky for kHostileEvidenceWindow ticks) —
+//                       ABOVE VAL_MINE(50) → darkness vetoes work ONLY while a real threat is
+//                       evidenced. This is the ONLY case that keeps the old veto behaviour.
+//   URG_BLIND_NUISANCE ≈ 12  (light ≤ kBlindThresh = 4) with NO recent hostile evidence — a mild
+//                       nuisance that prefers torch-placing when convenient but NEVER outranks
+//                       work (~50). This is the fix: it stops darkness from vetoing arm's-reach
+//                       work when nothing is actually threatening the agent.
+//   URG_DARK           ≈ 30  (light 5..7, dim, anti-spawn) — UNCHANGED, not evidence-gated: this
+//                       models Minecraft's own spawn mechanic (mobs CAN spawn on a low-light
+//                       block), a proactive concern independent of a CURRENTLY observed threat,
+//                       and it was already below work value so it never vetoed anything.
+//   0                   (light ≥ 8 or above-ground daylight) — satisfied.
 //
-// Dogmas: D-2 zero-alloc (pure over PODs); D-4 fixed-cap (hotbar scan); D-7 noexcept;
+// D-13 honesty on the evidence signal: this module has no sound-history / threat-tracker threaded
+// into its inputs — RawPerception.sounds[] carries only a subtitle TEXT string (no category), so
+// keying off it would mean matching on localized text, not an honest signal; that wiring is future
+// work, NOT invented here. The honest MINIMAL proxy used instead: entities[] in the CURRENT
+// perception tick (cat==ent::HOSTILE or ent::CREEPER), held sticky for kHostileEvidenceWindow
+// ticks (LightState::hostile_evidence, a plain decrementing counter) so a hostile that steps out
+// of line-of-sight for a moment doesn't instantly zero the threat.
+//
+// Adjacent-work veto (never veto arm's-reach work): this module cannot see whether the CURRENT
+// action targets an adjacent block — that context (the executor's active target) is not part of
+// RawPerception/LocalMapPayload and this module's inputs are deliberately not widened to fetch it.
+// Evidence-gating above is what keeps darkness from vetoing arm's-reach work when no threat exists;
+// it is a general fix (any action, not just adjacent ones), which is stronger than a narrow
+// adjacency carve-out would have been.
+//
+// Dogmas: D-2 zero-alloc (pure over PODs); D-4 fixed-cap (hotbar scan, entity scan); D-7 noexcept;
 //         D-8 LightDecision standard-layout POD; D-12 reuse (ShmChannels perception/localmap);
-//         D-13 honesty (perceived vitals.light_level + localmap light[]; never global scan).
+//         D-13 honesty (perceived vitals.light_level + localmap light[] + CURRENT entities[];
+//         never global scan, never an omniscient threat oracle).
 #pragma once
 #include "voyager/ShmChannels.hpp"    // shm::RawPerception + shm::LocalMapPayload
 #include <cstdint>
@@ -31,8 +63,9 @@ namespace phyriad::voyager {
 // them verbatim into AgentBlackboard.hpp::arb::  (following the same convention as the Shelter
 // module with its shelter_urg:: namespace).
 namespace light_urg {
-inline constexpr float BLIND       = 55.0f;  // light ≤ kBlindThresh: darkness vetoes mining
-inline constexpr float DARK        = 30.0f;  // light 5..7: anti-spawn / dim comfort
+inline constexpr float BLIND          = 55.0f;  // light ≤ kBlindThresh WITH hostile evidence: veto
+inline constexpr float BLIND_NUISANCE = 12.0f;  // light ≤ kBlindThresh, NO evidence: below VAL_MINE
+inline constexpr float DARK           = 30.0f;  // light 5..7: anti-spawn / dim comfort (unchanged)
 } // namespace light_urg
 
 namespace light_th {
@@ -50,6 +83,15 @@ inline constexpr std::uint8_t kCommitTicks  = 4u;  // anti-thrash: hold the act 
 // an emergency). PlaceTorch is unaffected. At 20 Hz: ~3 s seeking / ~10 s yielding.
 inline constexpr std::uint16_t kSeekDwellMax = 60u;   // no-torch SeekLight ticks before a backoff
 inline constexpr std::uint16_t kSeekBackoff  = 200u;  // ticks yielded to obtain (gather → craft torches)
+
+// Hostile-evidence sticky window (D-13 honesty proxy — see the header block above). A HOSTILE or
+// CREEPER entity seen in the CURRENT perception refreshes LightState::hostile_evidence to this
+// value; it decrements by 1 every vision_light_decide() call while no hostile is seen. Non-zero =
+// "recent evidence" = URG_BLIND(55) applies; zero = URG_BLIND_NUISANCE(12) applies. At 20 Hz,
+// 600 ticks ≈ 30 s — long enough that a hostile briefly stepping out of line-of-sight (a corner, a
+// door) doesn't instantly zero the threat, short enough that a threat that is truly gone stops
+// vetoing work well within a play session.
+inline constexpr std::uint16_t kHostileEvidenceWindow = 600u;
 } // namespace light_th
 
 enum class LightAct : std::uint8_t {
@@ -74,12 +116,15 @@ static_assert(std::is_standard_layout_v<LightDecision>,
 
 // Hysteresis + spacing state (caller owns, no globals).
 struct LightState {
-    std::uint8_t  commit       = 0u;   // ticks left committed to the current act (anti-thrash)
-    std::int32_t  last_torch_x = 0;    // world X of the last torch placed (spacing gate)
-    std::int32_t  last_torch_z = 0;    // world Z of the last torch placed
-    bool          has_last     = false; // whether last_torch_* is valid
-    std::uint16_t seek_dwell   = 0u;   // consecutive no-torch SeekLight ticks (dwell budget)
-    std::uint16_t seek_backoff = 0u;   // cooldown ticks: yield to obtain so it can craft torches
+    std::uint8_t  commit          = 0u;   // ticks left committed to the current act (anti-thrash)
+    std::int32_t  last_torch_x    = 0;    // world X of the last torch placed (spacing gate)
+    std::int32_t  last_torch_z    = 0;    // world Z of the last torch placed
+    bool          has_last        = false; // whether last_torch_* is valid
+    std::uint16_t seek_dwell      = 0u;   // consecutive no-torch SeekLight ticks (dwell budget)
+    std::uint16_t seek_backoff    = 0u;   // cooldown ticks: yield to obtain so it can craft torches
+    std::uint16_t hostile_evidence = 0u;  // sticky ticks-remaining since a HOSTILE/CREEPER was last
+                                          // seen (light_th::kHostileEvidenceWindow when refreshed;
+                                          // decrements by 1 per call; >0 == "recent evidence").
 };
 
 // Pure, noexcept, zero-alloc. Returns the light act this tick.

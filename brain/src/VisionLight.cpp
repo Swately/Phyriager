@@ -2,9 +2,17 @@
 // DRIVE-LIGHT (§1) — Vision/Light instinct. See VisionLight.hpp.
 //
 // vision_light_decide (priority / logic):
+//   0. Threat evidence (EVIDENCE-GATED fix, 2026-07-09 resolutor-6 — see VisionLight.hpp for the
+//      full rationale/bug writeup): scan p.entities[0..entity_count) for a HOSTILE or CREEPER
+//      category. Seen this tick → LightState::hostile_evidence resets to kHostileEvidenceWindow.
+//      Not seen → it decrements by 1 (sticky decay). hostile_evidence>0 == "recent evidence".
+//
 //   1. Compute urgency from vitals.light_level (perceived, never omniscient):
-//        light ≤ kBlindThresh (≤4) → URG_BLIND (55) — darkness vetoes work
-//        light 5..kDimThresh  (7)  → URG_DARK  (30) — dim, mobs can spawn
+//        light ≤ kBlindThresh (≤4) AND recent evidence → URG_BLIND (55) — darkness vetoes work
+//        light ≤ kBlindThresh (≤4), NO recent evidence → URG_BLIND_NUISANCE (12) — never vetoes
+//                                                          work (~VAL_MINE=50)
+//        light 5..kDimThresh  (7)  → URG_DARK  (30) — dim, mobs can spawn (NOT evidence-gated;
+//                                                       models the spawn mechanic, not a live threat)
 //        light ≥ kSafeFloor   (8)  → urgency 0, act None (satisfied)
 //      Above-ground daylight shortcut: vitals.can_see_sky && vitals.is_day → urgency 0.
 //      Anti-thrash: if commit counter is live, keep the stored act for this many ticks.
@@ -19,8 +27,11 @@
 //      reachable within the map. Otherwise act = None (urgency stays → obtain/maintenance).
 //
 // Honesty (D-13): reads ONLY p.vitals.light_level, p.vitals.can_see_sky, p.vitals.is_day,
-//                  p.px/py/pz, p.yaw, p.inv[]; and lm->cell[]/light[] for support/seek.
-//                  Never omniscient.
+//                  p.px/py/pz, p.yaw, p.inv[], p.entities[0..entity_count) (cat only); and
+//                  lm->cell[]/light[] for support/seek. Never omniscient — no sound-history/
+//                  threat-tracker is threaded in (see the header); the entity scan is CURRENT-
+//                  tick only, made non-instantaneous by the sticky decay counter, not by reading
+//                  anything beyond this tick's own perception.
 #include "voyager/VisionLight.hpp"
 
 #include <cmath>
@@ -46,6 +57,20 @@ std::uint8_t find_torch_slot(const sh::RawPerception& p) noexcept {
         if (p.inv[i].item_id == kTorchId && p.inv[i].count > 0u)
             return static_cast<std::uint8_t>(0x80u | static_cast<std::uint8_t>(i));
     return 0u;
+}
+
+// ── Threat evidence scan (D-13 honesty proxy; see VisionLight.hpp for the full rationale) ───────
+// A hostile-class entity (zombie/skeleton/spider/creeper) VISIBLE this tick — the same visual-
+// recognition honesty as every other entities[] read in this codebase (RawPerception::Ent doc:
+// "you recognise the model"). Fixed-cap scan over kMaxEnt (D-4), zero-alloc, noexcept.
+bool scan_hostile_now(const sh::RawPerception& p) noexcept {
+    const int n = (static_cast<int>(p.entity_count) < sh::RawPerception::kMaxEnt)
+                ? static_cast<int>(p.entity_count) : sh::RawPerception::kMaxEnt;
+    for (int i = 0; i < n; ++i) {
+        const std::uint8_t cat = p.entities[i].cat;
+        if (cat == sh::ent::HOSTILE || cat == sh::ent::CREEPER) return true;
+    }
+    return false;
 }
 
 // MC forward direction: (-sin(yaw), cos(yaw)) in world XZ.
@@ -199,6 +224,16 @@ LightDecision vision_light_decide(const sh::RawPerception& p,
     using namespace light_th;
     LightDecision d;
 
+    // ── 0. Threat evidence (sticky window; see header + module doc for the honesty rationale) ──
+    // Runs unconditionally, every call, BEFORE any early return, so the window decays on real
+    // wall-clock ticks regardless of which branch below fires this tick.
+    if (scan_hostile_now(p)) {
+        st.hostile_evidence = kHostileEvidenceWindow;
+    } else if (st.hostile_evidence > 0u) {
+        --st.hostile_evidence;
+    }
+    const bool hostile_evidence = st.hostile_evidence > 0u;
+
     // ── 1. Sensor: perceived light level ────────────────────────────────────────────────────
     const std::int32_t lv = p.vitals.light_level;
 
@@ -208,9 +243,11 @@ LightDecision vision_light_decide(const sh::RawPerception& p,
         return d;   // act=None, urgency=0
     }
 
-    // Compute urgency from light level.
+    // Compute urgency from light level. URG_BLIND is evidence-gated (the fix): darkness alone
+    // (no hostile evidence) is a nuisance, NEVER a veto over work (~VAL_MINE=50). URG_DARK is
+    // unchanged — it models the anti-spawn mechanic, not a currently-observed threat.
     float urgency = 0.f;
-    if (lv <= kBlindThresh)      urgency = light_urg::BLIND;
+    if (lv <= kBlindThresh)      urgency = hostile_evidence ? light_urg::BLIND : light_urg::BLIND_NUISANCE;
     else if (lv <= kDimThresh)   urgency = light_urg::DARK;
     else                         urgency = 0.f;   // kSafeFloor..15 → satisfied
 
@@ -243,9 +280,12 @@ LightDecision vision_light_decide(const sh::RawPerception& p,
             st.last_torch_z = d.cz;
             st.has_last      = true;
             st.commit        = kCommitTicks;
-            std::strncpy(d.say,
-                lv <= kBlindThresh ? "place torch — too dark to work" : "place torch — dim area",
-                sizeof(d.say) - 1u);
+            const char* place_msg =
+                (lv <= kBlindThresh)
+                    ? (hostile_evidence ? "place torch — hostile seen, too dark"
+                                        : "place torch — dark (not urgent)")
+                    : "place torch — dim area";
+            std::strncpy(d.say, place_msg, sizeof(d.say) - 1u);
         } else {
             // Too close to last torch: hold the urgency (maintenance will restock later)
             // but suppress the act so we don't stack torches.

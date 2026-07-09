@@ -2,12 +2,22 @@
 // DRIVE-LIGHT § 1 — VisionLight unit tests.
 //
 // Covers the four tests specified in PHYRIAGER_SURVIVAL_DRIVES_IMPLEMENTATION_STRATEGIES §1:
-//   (a) light_level 2 + torch held + underground → PlaceTorch, high urgency (URG_BLIND ≥ 55)
+//   (a) light_level 2 + torch held + underground + HOSTILE evidence → PlaceTorch, URG_BLIND (55)
 //   (b) light_level 12 (above kSafeFloor=8) → None, urgency 0
-//   (c) light_level 3 + NO torch held → act==None but urgency > 0 (deferred to obtain)
+//   (c) light_level 3 + NO torch held + NO hostile evidence → act==None, urgency == NUISANCE (12)
 //   (d) torch spacing: won't place a second torch within kMinSpacing blocks of the first
 //   (e) zero-alloc across all branches (D-2)
 // Plus: daylight shortcut; SeekLight when dark + no torch but localmap has brighter cells.
+//
+// EVIDENCE-GATED URG_BLIND fix (2026-07-09, resolutor-6 — see VisionLight.hpp for the full bug
+// writeup): darkness alone used to fire URG_BLIND(55), permanently outranking mining/gather work
+// (~VAL_MINE=50) even with zero threat (e.g. peaceful difficulty, no hostile anywhere) — a live
+// hijack (agent frozen face-into-dirt in a dim self-dug pit). Fixed by gating the veto-level
+// urgency on ACTUAL hostile-class evidence (a HOSTILE/CREEPER entity seen, sticky window). The
+// three gates below are the operator-specified acceptance tests for that fix:
+//   (i)   dark + NO hostile evidence  => urgency <= 15 (work wins arbitration at VAL_MINE=50)
+//   (ii)  dark + hostile seen         => urgency == 55 (veto preserved — the original behaviour)
+//   (iii) the sticky evidence window decays back to the no-evidence tier once it expires
 //
 // No Ollama, no SHM, no Minecraft — pure data-structure tests.
 #include "voyager/VisionLight.hpp"
@@ -56,6 +66,14 @@ void give_torch(sh::RawPerception& p, int slot = 0, std::uint16_t count = 16u) {
     p.inv[slot].item_id = kTorchId;
     p.inv[slot].count   = count;
 }
+// Place a single hostile-class entity (default HOSTILE; pass sh::ent::CREEPER for the other case)
+// in the CURRENT perception — the honest minimal threat-evidence proxy the fix reads.
+void see_hostile(sh::RawPerception& p, std::uint16_t cat = sh::ent::HOSTILE) {
+    p.entity_count = 1u;
+    p.entities[0].dx = 2.f; p.entities[0].dy = 0.f; p.entities[0].dz = 0.f;
+    p.entities[0].cat = static_cast<std::uint8_t>(cat);
+    p.entities[0].flags = 0u;
+}
 
 // ── Localmap helpers ────────────────────────────────────────────────────────────────────────
 inline int cell_idx(int lx, int ly, int lz) {
@@ -83,14 +101,17 @@ void set_walkable(sh::LocalMapPayload& m, int wx, int wy, int wz, std::uint8_t l
 
 }  // namespace
 
-// ── (a) dark underground + torch held → PlaceTorch, URG_BLIND ────────────────────────────────
+// ── (a) dark underground + torch held + HOSTILE evidence → PlaceTorch, URG_BLIND ─────────────
+// The WITH-EVIDENCE case: the original veto-level urgency is preserved when a hostile is
+// actually seen (mandate #3: keep the existing thresholds for the with-evidence case).
 static void test_dark_underground_place_torch() {
-    std::puts("--- (a) light=2 + torch + underground → PlaceTorch high urgency ---");
+    std::puts("--- (a) light=2 + torch + underground + hostile seen → PlaceTorch high urgency ---");
     sh::RawPerception p = make_perc(10.5f, 30.f, 10.5f);
-    set_light(p, 2);                  // lv=2 ≤ kBlindThresh(4) → URG_BLIND
+    set_light(p, 2);                  // lv=2 ≤ kBlindThresh(4) → URG_BLIND tier
     p.vitals.can_see_sky = 0;         // underground
     p.vitals.is_day      = 0;
     give_torch(p, 0);
+    see_hostile(p);                   // recent threat evidence → full veto-level urgency applies
 
     LightState st{};
     const LightDecision d = vision_light_decide(p, nullptr, st);
@@ -115,20 +136,23 @@ static void test_light_ok_none() {
     check(d.urgency == 0.f,        "(b) urgency == 0 (no deficit)");
 }
 
-// ── (c) light=3, no torch held → act=None, urgency>0 (defer to obtain) ───────────────────────
+// ── (c) light=3, no torch held, NO hostile evidence → act=None, urgency==NUISANCE (defer) ────
+// The NO-EVIDENCE case (the fix): darkness with zero threat evidence is a nuisance, well below
+// VAL_MINE(50), so it never vetoes work — this is what unfroze the agent in the dim self-dug pit.
 static void test_dark_no_torch_deferred() {
-    std::puts("--- (c) light=3, no torch → None but urgency>0 (defer) ---");
+    std::puts("--- (c) light=3, no torch, no hostile evidence → None, urgency==NUISANCE (defer) ---");
     sh::RawPerception p = make_perc(10.5f, 30.f, 10.5f);
-    set_light(p, 3);     // blind-dark
+    set_light(p, 3);     // blind-dark tier, but NO threat evidence
     p.vitals.can_see_sky = 0;
-    // No torches given → inv all empty
+    // No torches given → inv all empty; no entities → entity_count defaults to 0 (make_perc zero-inits)
 
     LightState st{};
     const LightDecision d = vision_light_decide(p, nullptr, st);
     std::printf("  (c) act=%d urgency=%.1f\n", static_cast<int>(d.act), static_cast<double>(d.urgency));
     check(d.act == LightAct::None,  "(c) act == None (no torch to place)");
     check(d.urgency > 0.f,          "(c) urgency > 0 — deferred to obtain/maintenance");
-    check(d.urgency >= light_urg::BLIND, "(c) urgency matches lv=3 → URG_BLIND tier");
+    check(d.urgency == light_urg::BLIND_NUISANCE, "(c) urgency == URG_BLIND_NUISANCE (12), NOT the veto tier");
+    check(d.urgency < 50.0f,        "(c) urgency < VAL_MINE(50) — darkness never vetoes work without evidence");
 }
 
 // ── (d) spacing gate: second call too close to last torch → act suppressed ───────────────────
@@ -251,6 +275,77 @@ static void test_dim_dark_urgency() {
     check(d.urgency == light_urg::DARK,   "dim (lv=6) → urgency == URG_DARK (30)");
 }
 
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// EVIDENCE-GATED URG_BLIND fix — the three operator-specified acceptance gates (i)/(ii)/(iii).
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+// ── gate (i): dark + NO hostile evidence → urgency <= 15 (work wins arbitration at VAL_MINE=50) ─
+static void test_gate_i_no_evidence_low_urgency() {
+    std::puts("--- gate (i): dark + no hostile evidence → urgency <= 15 ---");
+    sh::RawPerception p = make_perc(0.5f, 20.f, 0.5f);
+    set_light(p, 1);                  // as dark as it gets
+    p.vitals.can_see_sky = 0;
+    p.vitals.is_day      = 0;
+    // entity_count defaults to 0 (make_perc zero-inits the whole struct) — no threat evidence.
+
+    LightState st{};
+    const LightDecision d = vision_light_decide(p, nullptr, st);
+    std::printf("  gate(i) urgency=%.1f\n", static_cast<double>(d.urgency));
+    check(d.urgency <= 15.0f, "gate(i): no-evidence darkness urgency <= 15");
+    check(d.urgency <  50.0f, "gate(i): urgency well below VAL_MINE(50) — work wins arbitration");
+}
+
+// ── gate (ii): dark + hostile seen → urgency == 55 (veto preserved) ──────────────────────────
+static void test_gate_ii_hostile_evidence_veto() {
+    std::puts("--- gate (ii): dark + hostile seen → urgency == 55 (veto preserved) ---");
+    sh::RawPerception p = make_perc(0.5f, 20.f, 0.5f);
+    set_light(p, 1);
+    p.vitals.can_see_sky = 0;
+    p.vitals.is_day      = 0;
+    see_hostile(p, sh::ent::CREEPER);  // hostile-class evidence (CREEPER counts too)
+
+    LightState st{};
+    const LightDecision d = vision_light_decide(p, nullptr, st);
+    std::printf("  gate(ii) urgency=%.1f\n", static_cast<double>(d.urgency));
+    check(d.urgency == light_urg::BLIND, "gate(ii): hostile-evidence darkness urgency == URG_BLIND (55)");
+    check(d.urgency > 50.0f, "gate(ii): urgency above VAL_MINE(50) — the veto is preserved with evidence");
+}
+
+// ── gate (iii): the sticky evidence window decays ─────────────────────────────────────────────
+static void test_gate_iii_sticky_window_decays() {
+    std::puts("--- gate (iii): sticky evidence window decays back to no-evidence tier ---");
+    sh::RawPerception p = make_perc(0.5f, 20.f, 0.5f);
+    set_light(p, 1);
+    p.vitals.can_see_sky = 0;
+    p.vitals.is_day      = 0;
+    see_hostile(p);   // one sighting, refreshes the sticky window
+
+    LightState st{};
+    const LightDecision d0 = vision_light_decide(p, nullptr, st);
+    check(d0.urgency == light_urg::BLIND, "gate(iii): first tick (hostile seen) → URG_BLIND");
+    check(st.hostile_evidence == light_th::kHostileEvidenceWindow,
+          "gate(iii): sighting refreshes the sticky window to its full value");
+
+    // The hostile leaves the perception entirely — no further sightings.
+    p.entity_count = 0u;
+
+    bool stayed_veto = true;
+    for (std::uint16_t i = 0; i + 1 < light_th::kHostileEvidenceWindow; ++i) {
+        const LightDecision di = vision_light_decide(p, nullptr, st);
+        if (di.urgency != light_urg::BLIND) stayed_veto = false;
+    }
+    check(stayed_veto, "gate(iii): urgency stays at the veto tier while the sticky window has not expired");
+    check(st.hostile_evidence == 1u, "gate(iii): exactly one decrement left before the window empties");
+
+    // One more tick empties the window — urgency drops to the no-evidence (nuisance) tier.
+    const LightDecision dExpired = vision_light_decide(p, nullptr, st);
+    std::printf("  gate(iii) post-expiry urgency=%.1f hostile_evidence=%u\n",
+                static_cast<double>(dExpired.urgency), st.hostile_evidence);
+    check(st.hostile_evidence == 0u, "gate(iii): window fully decayed to 0");
+    check(dExpired.urgency == light_urg::BLIND_NUISANCE,
+          "gate(iii): urgency decays to URG_BLIND_NUISANCE (12) once the window expires");
+}
+
 // ── torch placement with localmap (finds floor support face) ─────────────────────────────────
 static void test_place_torch_with_floor() {
     std::puts("--- PlaceTorch finds floor support face via localmap ---");
@@ -287,7 +382,9 @@ static void test_zero_alloc() {
     sh::RawPerception day   = make_perc(0.5f, 64.f, 0.5f);  set_light(day, 15);
     day.vitals.can_see_sky = 1; day.vitals.is_day = 1;
     sh::RawPerception dim   = make_perc(0.5f, 64.f, 0.5f);  set_light(dim, 6); give_torch(dim, 0);
-    LightState sa, sb, sc, sd, se;
+    sh::RawPerception threat = make_perc(0.5f, 30.f, 0.5f); set_light(threat, 2); give_torch(threat, 0);
+    see_hostile(threat);   // exercises the new entity-scan branch (scan_hostile_now)
+    LightState sa, sb, sc, sd, se, sf;
 
     g_count = true; g_allocs = 0;
     volatile int sink = 0;
@@ -296,9 +393,10 @@ static void test_zero_alloc() {
     sink += static_cast<int>(vision_light_decide(notorch,nullptr, sc).act);
     sink += static_cast<int>(vision_light_decide(day,    nullptr, sd).act);
     sink += static_cast<int>(vision_light_decide(dim,    nullptr, se).act);
+    sink += static_cast<int>(vision_light_decide(threat, nullptr, sf).act);
     g_count = false;
     (void)sink;
-    std::printf("  (e) allocations across 5 calls = %zu\n", g_allocs);
+    std::printf("  (e) allocations across 6 calls = %zu\n", g_allocs);
     check(g_allocs == 0, "(e) vision_light_decide is zero-alloc (D-2)");
 }
 
@@ -313,6 +411,9 @@ int main() {
     test_seek_light_with_localmap();
     test_seek_light_backoff();
     test_dim_dark_urgency();
+    test_gate_i_no_evidence_low_urgency();
+    test_gate_ii_hostile_evidence_veto();
+    test_gate_iii_sticky_window_decays();
     test_place_torch_with_floor();
     test_zero_alloc();
 
