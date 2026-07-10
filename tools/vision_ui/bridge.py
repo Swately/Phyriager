@@ -552,6 +552,20 @@ def encode_png(width, height, rgb, flip_v=0):
             + chunk(b'IEND', b''))
 
 
+def find_newest_events_file(telemetry_dir):
+    """The newest events_*.jsonl under `telemetry_dir` by mtime, or None. Shared by
+    TelemetryTailer (SSE per-connection tail) and status_tail_scan (the /status.json bounded
+    backward read) so "what is the current run's log" is decided exactly one way."""
+    try:
+        cands = [os.path.join(telemetry_dir, f) for f in os.listdir(telemetry_dir)
+                 if f.startswith('events_') and f.endswith('.jsonl')]
+    except OSError:
+        return None
+    if not cands:
+        return None
+    return max(cands, key=lambda p: os.path.getmtime(p))
+
+
 # ── telemetry tail (newest events_*.jsonl, torn-line tolerant, per-connection) ──
 class TelemetryTailer:
     def __init__(self, telemetry_dir):
@@ -570,14 +584,7 @@ class TelemetryTailer:
                 self.pos = 0
 
     def _newest(self):
-        try:
-            cands = [os.path.join(self.dir, f) for f in os.listdir(self.dir)
-                     if f.startswith('events_') and f.endswith('.jsonl')]
-        except OSError:
-            return None
-        if not cands:
-            return None
-        return max(cands, key=lambda p: os.path.getmtime(p))
+        return find_newest_events_file(self.dir)
 
     def has_source(self):
         return self._newest() is not None
@@ -621,6 +628,127 @@ def read_json_file(path):
         return None
 
 
+# ── /status.json tail scan (bounded backward read, torn-line/unknown-kind tolerant) ────────────
+STATUS_TAIL_MAX_BYTES = 4 * 1024 * 1024   # cap the backward read regardless of run length
+STATUS_TAIL_WINDOW_S = 300.0              # "last ~5 min" for counts_5min
+
+
+def scan_telemetry_tail(path, window_s=STATUS_TAIL_WINDOW_S, max_bytes=STATUS_TAIL_MAX_BYTES):
+    """Best-effort, BOUNDED backward scan of the newest events_*.jsonl for /status.json. Reads at
+    most `max_bytes` from the file's tail (never the whole file, however large the run has grown)
+    so a status request stays cheap. Independent of supervisor_daemon.py — works even when the
+    daemon is not running, which is exactly the degrade case /status.json exists to survive.
+
+    Tolerant of: a torn first line after a mid-file seek (dropped), a torn/corrupt trailing line
+    (dropped), and ANY event kind old or new (only kinds this function specifically understands
+    are extracted; everything else still counts toward counts_5min).
+
+    Returns a dict; every field is None/empty when there is no source, no matching event, or the
+    file could not be read — never raises.
+    """
+    result = {
+        'file': None, 'last_tick': None, 'last_wall_ms': None,
+        'last_plan': None, 'last_goal': None, 'last_env': None, 'last_sense': None,
+        'last_cmd': None, 'last_pos': None, 'inv_snapshot': None, 'inv_partial': False,
+        'counts_5min': {}, 'window_s': window_s, 'truncated': False,
+    }
+    if not path or not os.path.isfile(path):
+        return result
+    result['file'] = os.path.basename(path)
+    try:
+        size = os.path.getsize(path)
+        with open(path, 'rb') as f:
+            if size > max_bytes:
+                f.seek(size - max_bytes)
+                result['truncated'] = True
+            raw = f.read()
+    except OSError:
+        return result
+
+    lines = raw.split(b'\n')
+    if result['truncated'] and lines:
+        lines = lines[1:]  # the first line after a mid-file seek may be torn — drop it
+
+    events = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            events.append(json.loads(line.decode('utf-8', 'replace')))
+        except ValueError:
+            continue
+    if not events:
+        return result
+
+    last = events[-1]
+    if isinstance(last, dict):
+        result['last_tick'] = last.get('t')
+        result['last_wall_ms'] = last.get('w')
+    # Anchor the "recent" window to the newest event's OWN wall clock (not the server's), so the
+    # 5-min window stays meaningful even if the machine clock and the log's wall_ms disagree.
+    anchor_ms = result['last_wall_ms'] if isinstance(result['last_wall_ms'], (int, float)) else None
+    cutoff_ms = (anchor_ms - window_s * 1000.0) if anchor_ms is not None else None
+
+    counts = {}
+    inv_acc = None
+    inv_saw_snap = False
+    for e in events:
+        if not isinstance(e, dict):
+            continue
+        k = e.get('k')
+        d = e.get('d')
+        if not isinstance(d, dict):
+            d = {}
+        w = e.get('w')
+        in_window = True
+        if cutoff_ms is not None and isinstance(w, (int, float)):
+            in_window = w >= cutoff_ms
+        if in_window:
+            key = str(k)
+            counts[key] = counts.get(key, 0) + 1
+
+        if k == 'plan':
+            result['last_plan'] = d
+        elif k == 'goal':
+            result['last_goal'] = d
+        elif k == 'env':
+            result['last_env'] = d
+        elif k == 'sense':
+            result['last_sense'] = d
+        elif k == 'cmd':
+            result['last_cmd'] = d
+        elif k == 'pos':
+            result['last_pos'] = d
+        elif k == 'inv':
+            if inv_acc is None:
+                inv_acc = {}
+            if d.get('snap') == 1:
+                inv_acc = {}
+                for pair in (d.get('items') or []):
+                    try:
+                        inv_acc[str(pair[0])] = pair[1]
+                    except (IndexError, TypeError):
+                        continue
+                inv_saw_snap = True
+            else:
+                item = d.get('item')
+                if item is not None:
+                    key2 = str(item)
+                    if d.get('n') is not None:
+                        inv_acc[key2] = d.get('n')
+                    else:
+                        inv_acc[key2] = inv_acc.get(key2, 0) + (d.get('d') or 0)
+        # every other kind (old or new, known or not-yet-invented): counted above, nothing more.
+
+    result['counts_5min'] = counts
+    result['inv_snapshot'] = inv_acc
+    # inv_partial=True means we only ever saw deltas in this bounded window (no snap) — the
+    # accumulated total may be missing whatever quantity existed before the window started.
+    result['inv_partial'] = inv_acc is not None and not inv_saw_snap
+    return result
+
+
 # ── shared source state (one SHM attach shared by all SSE connections) ─────────
 class Sources:
     def __init__(self, args):
@@ -631,6 +759,13 @@ class Sources:
         self.mind_path = args.mind
         self.digest_path = args.digest
         self.lock = threading.Lock()
+        # bridge-side frame-freshness tracker for /status.json (see frame_freshness() docstring:
+        # frame.v1's stamp_ns is written 0 by the current mod producer, so it is NOT a usable
+        # wall-clock source — verified first-hand against mod/native/src/phyriager_grifo.cpp
+        # endFrame(), which never assigns header().stamp_ns).
+        self._frame_track_lock = threading.Lock()
+        self._frame_last_seq = None
+        self._frame_last_change_wall = None
 
     def perception(self):
         with self.lock:
@@ -674,6 +809,75 @@ class Sources:
         return {'shm': shm, 'telemetry': tel, 'mind': mind, 'digest': digest,
                 'localmap': lm, 'abi': OFFSETS_V3['version']}
 
+    def frame_freshness(self):
+        """Best-effort (seq, age_s) for the live frame.v1 channel, for /status.json. age_s is the
+        bridge's OWN wall-clock time since it last observed the seqlock counter change — NOT the
+        header's stamp_ns (see the __init__ comment: that field is never populated by the current
+        mod producer, so trusting it would silently misreport age as "since epoch"). Returns
+        (None, None) when the frame channel has never been seen live."""
+        seq = self.frame_seq()
+        now = time.time()
+        with self._frame_track_lock:
+            if seq is None:
+                return (None, None)
+            if self._frame_last_seq != seq:
+                self._frame_last_seq = seq
+                self._frame_last_change_wall = now
+            age = None
+            if self._frame_last_change_wall is not None:
+                age = round(now - self._frame_last_change_wall, 3)
+            return (seq, age)
+
+    def status_json(self):
+        """Compact merged snapshot for a cheap LLM-supervisor wake-up (/status.json). Merges the
+        daemon's supervisor/DIGEST.json (when present) with a fresh, bounded scan of the newest
+        telemetry file (works even when supervisor_daemon.py is not running — the two sources are
+        genuinely independent, not one gated behind the other), plus live frame freshness. Every
+        field degrades to null/empty on ANY absence (no digest, no telemetry dir, brand-new run,
+        unknown future kinds) — never raises."""
+        digest = read_json_file(self.digest_path)
+        digest_ok = isinstance(digest, dict)
+        newest = find_newest_events_file(self.telemetry_dir)
+        tail = scan_telemetry_tail(newest)
+
+        def pick(key, tail_key=None):
+            """Prefer the daemon's digest field; fall back to the freshly-tailed value (covers a
+            daemon that is absent, stale, or older than the rollout that added this digest key)."""
+            if digest_ok and digest.get(key) is not None:
+                return digest.get(key)
+            return tail.get(tail_key or key)
+
+        seq, frame_age_s = self.frame_freshness()
+        now_ms = int(time.time() * 1000)
+        digest_age_s = None
+        if digest_ok and isinstance(digest.get('updated_wall_ms'), (int, float)):
+            digest_age_s = round((now_ms - digest['updated_wall_ms']) / 1000.0, 1)
+
+        return {
+            'ok': True,
+            'wall_ms': now_ms,
+            'run': (digest.get('run') if digest_ok else None) or tail.get('file'),
+            'last_tick': (digest.get('last_tick') if digest_ok else None) or tail.get('last_tick'),
+            'digest_present': digest_ok,
+            'digest_age_s': digest_age_s,
+            'pos': (digest.get('pos') if digest_ok else None) or tail.get('last_pos'),
+            'last_plan': tail.get('last_plan'),   # daemon digest carries no last_plan -> tail-only
+            'last_goal': pick('last_goal'),
+            'last_env': pick('last_env'),
+            'last_sense': pick('last_sense'),
+            'last_cmd': tail.get('last_cmd'),     # daemon digest carries no last_cmd -> tail-only
+            'inv': pick('inv', 'inv_snapshot'),
+            'stuck': digest.get('stuck') if digest_ok else None,
+            'deaths': digest.get('deaths') if digest_ok else None,
+            'advancements_count': len(digest.get('advancements') or []) if digest_ok else None,
+            'act_failures_recent': len(digest.get('act_failures') or []) if digest_ok else None,
+            'combat_recent': len(digest.get('combat') or []) if digest_ok else None,
+            'counts_5min': tail.get('counts_5min') or {},
+            'counts_5min_window_s': tail.get('window_s'),
+            'frame': {'seq': seq, 'age_s': frame_age_s},
+            'telemetry_file': tail.get('file'),
+        }
+
 
 PLACEHOLDER_HTML = """<!doctype html><html><head><meta charset="utf-8">
 <title>Phyriager Vision UI — frontend pending</title>
@@ -714,9 +918,31 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_frame()
         if path == '/localmap.bin':
             return self._serve_localmap()
+        if path == '/status.json':
+            return self._serve_status_json()
         if path == '/' or path == '/index.html':
             return self._serve_index()
         return self._serve_static(path)
+
+    def _serve_status_json(self):
+        # A cheap merged snapshot (DIGEST.json + a bounded fresh telemetry-tail scan) for LLM
+        # supervisor wake-ups. Never 500s: status_json() itself degrades every field to null/empty
+        # on absence, but guard the serialization step too so a genuinely unexpected exception
+        # still yields a well-formed (if minimal) JSON error body instead of a bare 500.
+        try:
+            payload = self.sources.status_json()
+            body = json.dumps(payload, separators=(',', ':'), default=str).encode('utf-8')
+            status = 200
+        except Exception as e:                      # pragma: no cover — defensive last resort
+            sys.stderr.write("[bridge] /status.json error: %s\n" % e)
+            body = json.dumps({'ok': False, 'error': str(e)}).encode('utf-8')
+            status = 200   # the endpoint's whole point is to never fail an LLM's cheap wake-up
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
 
     def _serve_index(self):
         idx = os.path.join(self.state_dir, 'index.html')
@@ -873,6 +1099,7 @@ def main(argv=None):
                      "[bridge]   /events      SSE: perception 10Hz | telemetry live | mind/digest/status 1Hz\n"
                      "[bridge]   /frame.png   latest frame.v1 (404 if absent; X-Frame-Seq guarded, 304 on match)\n"
                      "[bridge]   /localmap.bin latest localmap.v1 raw dump (404 if absent)\n"
+                     "[bridge]   /status.json  compact merged snapshot (DIGEST.json + fresh telemetry tail) for cheap LLM wake-ups\n"
                      "[bridge]   telemetry=%s  mind=%s  digest=%s\n"
                      % (args.port, OFFSETS_V3['version'],
                         'present' if os.path.isfile(os.path.join(args.state_dir, 'index.html')) else 'placeholder',

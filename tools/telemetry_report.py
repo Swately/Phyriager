@@ -59,6 +59,44 @@ def summarize(kind, d):
         return f"id={d.get('id')}"
     if kind == "pos":
         return f"({d.get('x')},{d.get('y')},{d.get('z')}) dim={d.get('dim')}"
+    # -- new kinds from the parallel C++ resolver (EventLog.hpp schema growing under a separate
+    #    claim; not yet PINNED there at time of writing) -- one legible line each, purely additive.
+    #    Absent fields render as "None" via dict.get(); an unrecognised kind still falls through
+    #    to the generic json.dumps(d) below, so a log mixing old+new+future kinds never crashes.
+    if kind == "run":
+        return (f"commit={d.get('commit')} ep={d.get('ep')} vlm={d.get('vlm')} "
+                f"world={d.get('world')} note={clip(d.get('note', ''), 60)}")
+    if kind == "inv":
+        if d.get("snap") == 1:
+            items = d.get("items") or []
+            return f"snapshot {len(items)} stacks: {clip(str(items), 90)}"
+        return f"item={d.get('item')} delta={d.get('d')} n={d.get('n')}"
+    if kind == "act":
+        return (f"{d.get('act')} item={d.get('item')} ok={d.get('ok')} "
+                f"tries={d.get('tries')} ({d.get('why')})")
+    if kind == "env":
+        return (f"tod={d.get('tod')} sky={d.get('sky')} bl={d.get('bl')} wx={d.get('wx')} "
+                f"sees={d.get('sees')} dim={d.get('dim')} hp={d.get('hp')} food={d.get('food')} "
+                f"biome={d.get('biome')}")
+    if kind == "sense":
+        return (f"fan={d.get('fan')} walk={d.get('walk')} seen={d.get('seen')} "
+                f"fage={d.get('fage')} lage={d.get('lage')}")
+    if kind == "cmd":
+        return (f"aps={d.get('aps')} ups={d.get('ups')} mv={d.get('mv')} yvar={d.get('yvar')} "
+                f"cps={d.get('cps')} pd={d.get('pd')} say={clip(d.get('say', ''), 40)}")
+    if kind == "goal":
+        return (f"goal={d.get('goal')} why={clip(d.get('why', ''), 50)} "
+                f"stag={d.get('stag')} alt={d.get('alt')}")
+    if kind == "combat":
+        return f"{d.get('ev')} src={d.get('src')} tgt={d.get('tgt')} amt={d.get('amt')}"
+    if kind == "recov":
+        return f"man={d.get('man')} esc={d.get('esc')} ok={d.get('ok')}"
+    if kind == "nav":
+        return f"pl={d.get('pl')} obs={d.get('obs')} dig={d.get('dig')} ok={d.get('ok')}"
+    if kind == "ent":
+        return f"cat={d.get('cat')} id={d.get('id')} pos=({d.get('x')},{d.get('y')},{d.get('z')})"
+    if kind == "sfx":
+        return f"sub={d.get('sub')} x={d.get('x')} z={d.get('z')}"
     return json.dumps(d)
 
 
@@ -143,6 +181,21 @@ def main():
                       f"{min(msl)}/{sum(msl)//len(msl)}/{max(msl)}")
         print()
 
+    # ── cmd summary (new kind): yvar max + mean attack duty ────────────────────
+    # NOTE: the cmd schema {aps,ups,mv,yvar,cps,pd,say} has no field literally named "atk"; `pd`
+    # is the closest candidate (a duty-shaped field) and is reported here AS "pd" so the number is
+    # never silently mislabeled if that mapping turns out wrong once the C++ side lands for real.
+    cmds = [e.get("d", {}) for e in events if e.get("k") == "cmd"]
+    if cmds:
+        yvars = [d.get("yvar") for d in cmds if isinstance(d.get("yvar"), (int, float))]
+        pds = [d.get("pd") for d in cmds if isinstance(d.get("pd"), (int, float))]
+        print(f"-- cmd -- {len(cmds)} events")
+        if yvars:
+            print(f"  yvar max = {max(yvars):.3f}")
+        if pds:
+            print(f"  pd (attack duty, mean) = {sum(pds) / len(pds):.3f}  (n={len(pds)})")
+        print()
+
     # ── Stall escalations + advancements ──────────────────────────────────────
     stucks = [e.get("d", {}) for e in events if e.get("k") == "stuck"]
     if stucks:
@@ -153,6 +206,36 @@ def main():
     advs = [e.get("d", {}).get("id") for e in events if e.get("k") == "adv"]
     if advs:
         print(f"-- advancements -- {len(advs)} fired: {advs}")
+
+    # ── Time-per-goal (aggregated from plan/goal events' shared "goal" field) ──
+    # Backward-compatible with TODAY's logs: "plan" already carries a `goal` id, so this works
+    # even before the new "goal" kind ever appears. Walks the stream chronologically; each
+    # transition to a new goal id closes out the ticks attributed to the previous one. The final
+    # observed goal is right-censored at the log's last tick (an honest open interval, not a
+    # true "goal finished" duration).
+    goal_track = [
+        (e.get("t"), e.get("d", {}).get("goal"))
+        for e in events
+        if e.get("k") in ("plan", "goal") and isinstance(e.get("d"), dict)
+        and e.get("d", {}).get("goal") is not None
+    ]
+    goal_ticks = defaultdict(int)
+    prev_t, prev_goal = None, None
+    for t, g in goal_track:
+        if not isinstance(t, (int, float)):
+            continue
+        if prev_t is not None and prev_goal is not None and t >= prev_t:
+            goal_ticks[prev_goal] += t - prev_t
+        prev_t, prev_goal = t, g
+    if prev_goal is not None and events:
+        last_t = events[-1].get("t")
+        if isinstance(last_t, (int, float)) and isinstance(prev_t, (int, float)) and last_t > prev_t:
+            goal_ticks[prev_goal] += last_t - prev_t
+    if goal_ticks:
+        print("-- time per goal (ticks, from plan/goal events; last goal is open/right-censored) --")
+        for g, ticks in sorted(goal_ticks.items(), key=lambda kv: -kv[1]):
+            print(f"  goal={str(g):<10} ticks={ticks:>9}  (~{ticks / 20.0:.1f}s @ 20 tps)")
+        print()
 
     # ── Death summary ─────────────────────────────────────────────────────────
     deaths = Counter(e.get("d", {}).get("cause") for e in events if e.get("k") == "death")
