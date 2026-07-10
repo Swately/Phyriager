@@ -7,7 +7,8 @@
 //   1. If !have_ref OR goal_item changed → re-anchor (store ref pos/depth/count), reset all
 //      counters and level, return {0,None,0}.
 //   2. ++window_ticks. Compute vs anchor:
-//        moved      = 3D dist(now, ref) ≥ kMoveEps
+//        moved      = HORIZONTAL dist(now, ref) ≥ kMoveEps (dx,dz only — a vertical bounce in
+//                     place is not relocation; genuine vertical progress is depth_prog below)
 //        depth_prog = target_y valid AND |cur_depth_err| + kDepthEps < ref_depth_err
 //        yield      = goal_count > ref_goal_count
 //   3. If !intent_active → not trying; decay stall_ticks toward 0 (−2 per tick).
@@ -22,8 +23,9 @@
 //
 //   7. Independent of intent_active/goal_item. If !move_commanded → drop the move anchor and
 //      clear move_stall_ticks/move_level (inert; nothing to report while nothing is commanded).
-//      Else: anchor on first commanded tick; else compare 3D dist(now, move anchor) to
-//      kMoveIneffEps. ≥eps → real displacement: re-anchor to NOW, move_stall_ticks=0,
+//      Else: anchor on first commanded tick; else compare HORIZONTAL dist(now, move anchor)
+//      to kMoveIneffEps (dx,dz only — a vertical bounce is not the move landing).
+//      ≥eps → real displacement: re-anchor to NOW, move_stall_ticks=0,
 //      move_level=0. <eps → ++move_stall_ticks; move_level = min(move_stall_ticks /
 //      kMoveIneffWindow, kMaxStuckLevel).
 //   8. Combine: if move_level>0 and move_level >= (goal) level → return
@@ -82,12 +84,16 @@ StuckSignal goal_track(const shm::RawPerception& p, std::int32_t target_y,
     // ── Step 2: compute perceived progress vs the anchor ────────────────────────────────────────
     ++st.window_ticks;
 
-    // 3D distance from anchor position (squared to avoid sqrtf — compare vs kMoveEps²).
+    // HORIZONTAL distance from the anchor (squared to avoid sqrtf — compare vs kMoveEps²).
+    // Escape-trap fix: a vertical auto-jump/physics-settle bounce in place (e.g. y 81<->82.25
+    // against a low ceiling, dy² alone > kMoveEps²) is NOT goal progress — counting it re-anchored
+    // the window every tick so the watchdog never escalated a genuinely boxed agent (the "stucks
+    // total = 7" blind spot). Real relocation always carries a horizontal component; legitimate
+    // vertical progress (a descend/ascend toward target_y) is captured by depth_prog below.
     const float dx = p.px - st.ref_px;
-    const float dy = p.py - st.ref_py;
     const float dz = p.pz - st.ref_pz;
     constexpr float kMoveEps2 = wd::kMoveEps * wd::kMoveEps;   // 0.36f
-    const bool moved = (dx*dx + dy*dy + dz*dz) >= kMoveEps2;
+    const bool moved = (dx*dx + dz*dz) >= kMoveEps2;
 
     // Depth progress: got closer to target_y by more than kDepthEps blocks.
     // cur_err + kDepthEps < ref_depth_err  ↔  we reduced |py − target_y| by >kDepthEps.
@@ -159,12 +165,16 @@ std::uint8_t move_track(const shm::RawPerception& p, bool move_commanded,
         return 0u;
     }
 
-    // 3D distance from the move anchor (squared to avoid sqrtf — compare vs kMoveIneffEps²).
+    // HORIZONTAL distance from the move anchor (squared to avoid sqrtf — vs kMoveIneffEps²).
+    // Escape-trap fix: commanded-move effectiveness is LATERAL travel — a vertical bounce in place
+    // (client jump / physics settle against a 2-high ceiling, dy² > kMoveIneffEps² on its own) is
+    // not the move landing. Measuring 3D let the y 81<->82.25 oscillation re-anchor every tick so
+    // MoveIneffective never fired while the agent walked-in-place into a wall (detour-into-wall /
+    // boxed-tunnel freeze).
     const float dx = p.px - st.move_ref_px;
-    const float dy = p.py - st.move_ref_py;
     const float dz = p.pz - st.move_ref_pz;
     constexpr float kMoveIneffEps2 = wd::kMoveIneffEps * wd::kMoveIneffEps;
-    const bool moved = (dx*dx + dy*dy + dz*dz) >= kMoveIneffEps2;
+    const bool moved = (dx*dx + dz*dz) >= kMoveIneffEps2;
 
     if (moved) {
         // The commanded move IS producing displacement: re-anchor to NOW, clear the stall.

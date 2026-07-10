@@ -1496,9 +1496,17 @@ int main() {
             // no walkable horizontal exit — AND-ed with the sky gate (strictly more restrictive: only
             // removes false firing, never adds it; the surface-shelter protection above is preserved).
             // No localmap → fall back to the sky gate (conservative; a reveal-sweep discloses the shell).
-            const bool actually_enclosed =
-                (lm_d == nullptr) ? true : lmwire::agent_enclosed(*lm_d, ctx.perception);
-            if (stuck.level > 0u && ctx.perception.vitals.can_see_sky == 0 && actually_enclosed
+            // ESCAPE-TRAP fix (R3): gate the dig-out on the honest localmap GEOMETRY, NOT the sky.
+            // agent_enclosed already returns false the instant ANY cardinal is a walkable step-out
+            // (so it never false-fires in an open clearing — the canopy hijack the sky-AND was added
+            // for), while ALSO firing for a destapado-but-laterally-boxed shaft (can_see_sky==1, no
+            // walkable exit, goal above) that the old `can_see_sky==0 &&` made unreachable — the
+            // agent walked-in-place forever. So geometry alone is strictly the correct, honest gate;
+            // the sky proxy remains ONLY as the conservative fallback when the localmap is unavailable.
+            const bool escape_boxed = (lm_d != nullptr)
+                ? lmwire::agent_enclosed(*lm_d, ctx.perception)
+                : (ctx.perception.vitals.can_see_sky == 0);
+            if (stuck.level > 0u && escape_boxed
                     && stuck.escalated_urg > best) { best = stuck.escalated_urg; which = 7; }
             if (which != 0) {
                 survival_overriding = true;
@@ -1543,7 +1551,9 @@ int main() {
                     // openness (MC is manipulable). L1: sweep the gaze to disclose the way out. L≥2: dig it.
                     if (stuck.level <= 1u || lm_d == nullptr) {
                         ctx.command.yaw   = ctx.perception.yaw + 45.0f;   // reveal-sweep (fill the localmap)
-                        ctx.command.pitch = 0.0f;
+                        // ESCAPE-TRAP (R3b): open above → tilt UP so the L1 sweep discloses the
+                        // vertical shaft before L≥2 digs it (a flat sweep only reveals horizontally).
+                        ctx.command.pitch = (ctx.perception.vitals.can_see_sky != 0) ? -40.0f : 0.0f;
                         std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Stuck — looking for a way out");
                     } else {
                         local_nav_set_pick_tier(lmwire::best_pickaxe_tier(ctx.perception, pickaxe_ids,
@@ -1560,6 +1570,17 @@ int main() {
                             const float  fdx = static_cast<float>(-std::sin(yr)), fdz = static_cast<float>(std::cos(yr));
                             nr = local_nav_micro(*lm_d, ctx.perception.px, ctx.perception.py, ctx.perception.pz,
                                                  ctx.perception.px + fdx * 6.0f, static_cast<float>(obtain_plan.locate_y),
+                                                 ctx.perception.pz + fdz * 6.0f, nav_arena);
+                        } else if (ctx.perception.vitals.can_see_sky != 0) {
+                            // ESCAPE-TRAP (R3b): boxed with no downward goal but OPEN ABOVE → the way
+                            // out is UP. Route the dig-aware micro-nav toward a far target overhead so
+                            // it carves a staircase to the surface (the destapado-shaft escape that
+                            // local_nav_escape — biased to the brightest HORIZONTAL opening — missed).
+                            const double yr  = static_cast<double>(ctx.perception.yaw) * 3.14159265358979323846 / 180.0;
+                            const float  fdx = static_cast<float>(-std::sin(yr)), fdz = static_cast<float>(std::cos(yr));
+                            nr = local_nav_micro(*lm_d, ctx.perception.px, ctx.perception.py, ctx.perception.pz,
+                                                 ctx.perception.px + fdx * 6.0f,
+                                                 static_cast<float>(ctx.perception.py) + 64.0f,
                                                  ctx.perception.pz + fdz * 6.0f, nav_arena);
                         } else {
                             nr = local_nav_escape(*lm_d, ctx.perception.px, ctx.perception.py,
@@ -1578,7 +1599,10 @@ int main() {
                                           ? "Boxed in — pushing down toward the goal" : "Boxed in — mining out toward the light");
                         } else {
                             ctx.command.yaw   = ctx.perception.yaw + 45.0f;   // no perceived escape → keep revealing
-                            ctx.command.pitch = 0.0f;
+                            // ESCAPE-TRAP (R3b): open above (destapado box) → tilt the gaze UP to
+                            // disclose the vertical shaft; a flat horizontal sweep never reveals the
+                            // way out of a shaft, which kept the agent "looking for an opening" forever.
+                            ctx.command.pitch = (ctx.perception.vitals.can_see_sky != 0) ? -40.0f : 0.0f;
                             std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Boxed in — looking for an opening");
                             // DIAG (escape no-path): dump the localmap state around the agent to learn WHY —
                             // is the immediate shell disclosed at all? (FOV sees stone but the dig-nav can't.)

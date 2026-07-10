@@ -23,6 +23,11 @@
 //         and existing idle-decay (w5-shape) behaviour is unchanged bit-for-bit
 //   (w12) combine: when both trackers are stalled, the more-escalated one wins the reported
 //         reason (a tie at equal level favours MoveIneffective, the raw safety-net signal)
+//   -- ESCAPE-TRAP fix (boxed-tunnel freeze, 2026-07-10): displacement is HORIZONTAL-only so a
+//      vertical bounce in place cannot mask a stall --
+//   (w13) move/goal stalled with the position oscillating ONLY in Y (the live y 81<->82.25 bounce,
+//         |dy|>eps) still escalates MoveIneffective (a) and NoMove (b); a real horizontal step with
+//         a simultaneous y-bounce still reads as progress (c, no over-correction)
 //
 // No Ollama, no SHM, no Minecraft — pure logic over POD state.
 #include "voyager/ProgressWatchdog.hpp"
@@ -158,7 +163,9 @@ static void test_w3_depth_progress_resets() {
     check(st.level == 1u, "w3 precondition: level 1 before depth progress");
 
     // Move py toward target_y: cur_err = |15-0|=15; 15+1=16 < 20=ref_depth_err → depth_prog.
-    // (3D distance from anchor also triggers moved=true; both signals confirm progress.)
+    // (This is a PURE-VERTICAL move, so `moved` — now horizontal-only, escape-trap fix — does NOT
+    // fire; depth_prog alone carries the reset, which is exactly the point: legitimate vertical
+    // progress is scored by depth_prog, not by a vertical bounce masquerading as displacement.)
     p.py = 15.f;
     const StuckSignal sig = watchdog_update(p, tgt, 0u, 0u, true, st);
     std::printf("  after descent to py=15: level=%u urg=%.1f\n",
@@ -455,6 +462,67 @@ static void test_w12_combine_move_dominates_when_more_escalated() {
     check(sig.reason == StallReason::MoveIneffective, "w12d: MoveIneffective wins the tie at equal level");
 }
 
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+// ESCAPE-TRAP fix (2026-07-10): the boxed-tunnel freeze. The agent wedged ~(1008,81,-1186) with y
+// oscillating 81<->82.25 while a move was commanded EVERY tick. The pre-fix trackers measured 3D
+// displacement, so the ~1.25-block VERTICAL bounce (dy² alone > kMoveEps²/kMoveIneffEps²) re-anchored
+// the window every tick and NEITHER NoMove (WD-A) nor MoveIneffective (WD-B) ever escalated ("stucks
+// total = 7"). Horizontal-only displacement (dx,dz) closes it; vertical progress stays scored by
+// depth_prog. w13 exercises the exact live oscillation.
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+// ── (w13) a vertical-only bounce in place must NOT mask a stall (horizontal displacement) ────────
+static void test_w13_vertical_bounce_does_not_mask_stall() {
+    std::puts("--- w13: vertical-only bounce (y 81<->82.25) still escalates -- horizontal displacement ---");
+
+    // (a) WD-B: move commanded every tick, position bounces ONLY in Y, no horizontal travel.
+    {
+        sh::RawPerception p = make_perception(1008.3f, 81.0f, -1185.7f);
+        WatchdogState st;
+        (void)watchdog_update(p, INT32_MIN, 0u, 0u, /*intent=*/false, st, /*move=*/true);  // arm anchor
+        StuckSignal sig{};
+        for (std::uint32_t i = 0; i < 2u * wd::kMoveIneffWindow; ++i) {
+            p.py = (i & 1u) ? 82.25f : 81.0f;   // the exact live oscillation, |dy|=1.25 > kMoveIneffEps
+            sig = watchdog_update(p, INT32_MIN, 0u, 0u, /*intent=*/false, st, /*move=*/true);
+        }
+        std::printf("  WD-B after 2*window of pure-Y bounce: level=%u reason=%d urg=%.1f\n",
+                    sig.level, static_cast<int>(sig.reason), static_cast<double>(sig.escalated_urg));
+        check(sig.level >= 1u,                            "w13a: MoveIneffective escalates despite the y-bounce (was masked)");
+        check(sig.reason == StallReason::MoveIneffective, "w13b: reason is MoveIneffective (WD-B)");
+    }
+
+    // (b) WD-A: the same bounce under goal intent (no move_commanded) — NoMove must escalate too.
+    {
+        sh::RawPerception p = make_perception(1008.3f, 81.0f, -1185.7f);
+        WatchdogState st;
+        (void)watchdog_update(p, INT32_MIN, 1u, 0u, /*intent=*/true, st);   // anchor on a goal
+        StuckSignal sig{};
+        for (std::uint32_t i = 0; i < wd::kStallStep; ++i) {
+            p.py = (i & 1u) ? 82.25f : 81.0f;
+            sig = watchdog_update(p, INT32_MIN, 1u, 0u, /*intent=*/true, st);
+        }
+        std::printf("  WD-A after kStallStep of pure-Y bounce: level=%u reason=%d\n",
+                    sig.level, static_cast<int>(sig.reason));
+        check(sig.level >= 1u,                   "w13c: goal-tracker NoMove escalates despite the y-bounce");
+        check(sig.reason == StallReason::NoMove, "w13d: reason is NoMove (WD-A)");
+    }
+
+    // (c) Guard against over-correction: a real HORIZONTAL step (even with a simultaneous vertical
+    // bounce, i.e. walking up a slope) still reads as progress — reset, never escalate.
+    {
+        sh::RawPerception p = make_perception(1008.3f, 81.0f, -1185.7f);
+        WatchdogState st;
+        (void)watchdog_update(p, INT32_MIN, 0u, 0u, /*intent=*/false, st, /*move=*/true);
+        StuckSignal sig{};
+        for (std::uint32_t i = 0; i < 2u * wd::kMoveIneffWindow; ++i) {
+            p.px += (wd::kMoveIneffEps + 0.1f);          // genuine horizontal travel each tick
+            p.py = (i & 1u) ? 82.0f : 81.0f;             // plus a vertical bounce
+            sig = watchdog_update(p, INT32_MIN, 0u, 0u, /*intent=*/false, st, /*move=*/true);
+        }
+        check(sig.level == 0u, "w13e: real horizontal travel (with a y-bounce) still reads as progress");
+    }
+}
+
 int main() {
     std::puts("=== voyager_watchdog_test (WD-A/WD-B — ProgressWatchdog: goal-agnostic + move-effectiveness stall detector) ===");
 
@@ -470,6 +538,7 @@ int main() {
     test_w10_move_ineffective_never_fires_on_real_movement();
     test_w11_no_move_commanded_leaves_existing_behaviour_unchanged();
     test_w12_combine_move_dominates_when_more_escalated();
+    test_w13_vertical_bounce_does_not_mask_stall();
 
     if (failures == 0) { std::puts("\nvoyager_watchdog_test: all checks PASS."); return 0; }
     std::fprintf(stderr, "\nvoyager_watchdog_test: %d check(s) FAILED.\n", failures);

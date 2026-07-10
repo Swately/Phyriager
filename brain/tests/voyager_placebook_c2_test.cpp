@@ -255,6 +255,23 @@ void test_agent_enclosed() {
     set(ledge_m, AX + 1, AY,     AZ, sh::block::STONE);        // +X blocked at foot
     set(ledge_m, AX + 1, AY + 1, AZ, sh::localmap::kWalkable); // …but walkable one step up
     EXPECT(lmwire::agent_enclosed(ledge_m, p) == false);       // (c) step-up counts as an exit
+
+    // (d) ESCAPE-TRAP live geometry (destapado shaft, can_see_sky==1): the EXACT decoded localmap of
+    //     the wedged agent ~(1008,81,-1186) — STONE walls on E(+X) and S(+Z) at foot level, W(-X) and
+    //     N(-Z) UNSEEN (LoS-culled → UNKNOWN), ONLY the agent's own cell walkable, and the SKY visible
+    //     above. The honest gate must still read ENCLOSED (UNKNOWN is not a walkable exit — conservative),
+    //     so the R3 GEOMETRY gate fires the dig-out here where the old can_see_sky==0 gate never could.
+    //     This is the exact case that kept the agent walking-in-place forever (input also GUI-swallowed).
+    sh::RawPerception psky = p;
+    psky.vitals.can_see_sky = 1;   // destapado — the sky-only gate is USELESS here; geometry decides
+    sh::LocalMapPayload trap_m; make_map(trap_m);
+    set(trap_m, AX, AY, AZ, sh::localmap::kWalkable);          // only the agent's own cell is walkable
+    for (int dy = -1; dy <= 1; ++dy) {
+        set(trap_m, AX + 1, AY + dy, AZ,     sh::block::STONE);   // +X (east)  wall known
+        set(trap_m, AX,     AY + dy, AZ + 1, sh::block::STONE);   // +Z (south) wall known
+    }
+    // -X (west) and -Z (north) left UNKNOWN — the LoS-culled live map never disclosed them.
+    EXPECT(lmwire::agent_enclosed(trap_m, psky) == true);     // (d) enclosed by GEOMETRY despite the sky
 }
 
 } // namespace
