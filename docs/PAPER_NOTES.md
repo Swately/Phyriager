@@ -122,6 +122,44 @@ the human's remaining roles (observation → escalation → ratification) were
 transferred incrementally over one session, with the last transfer explicit —
 exactly the trajectory the north star predicted, now with a timestamp.
 
+## Session log 2026-07-10 (final) — the v4 organism and the honest-touch class
+
+8. **The buried-agent arc, resolved by capability, not intervention [V1]:** the
+   agent spent hours physically wedged in dripstone_caves. The root was a single
+   perception lie (a foot cell marked walkable that physics refuses) causing BOTH
+   the nav walking into a wall forever AND the enclosure predicate gating escape
+   OFF. The honest cure mirrors human senses: **touch** — a commanded move with
+   zero net displacement is first-hand evidence stronger than corrupted
+   perception → learned-blocked transitions (TTL'd, decaying physics hypotheses,
+   deliberately NOT persisted) + a watchdog that bypasses perception-derived
+   gates under honest_frozen. Live outcome: can_see_sky 0→1 — the agent MINED
+   ITS WAY OUT of its own burial, torch placed, no teleport. Three brain
+   generations in one fix cycle (23 frozen → 24 escaped-cell-then-second-layer
+   → 25 clean), the second-layer bug caught by the resolutor's own mandatory
+   live gate.
+9. **SeenMap P1 validated live [V1]:** persistent voxel memory (cross-restart
+   load verified), union nav pulling remembered cells when the live walkable set
+   degenerates, frontier-directed exploration, and scan-before-commit (deliberate
+   gaze sweeps before committing routes — from the operator's last design
+   insight before exiting). sense.seen 0→47 in minutes.
+10. **Deploy engineering under autonomy [V1]:** the coordinated ABI-v4 restart
+   (jar+dll+brain, JNI signature growth) was executed end-to-end by the
+   supervising LLM via desktop control: 3 cycles to defeat launcher quirks
+   (Prism overwrites instance.cfg from cache on exit; the real key is
+   OverrideJavaArgs; menu navigation by vision+clicks as the reliable path).
+   Plus a self-inflicted hazard class discovered and neutralized: running the
+   v4-compiled test suite with the game live stamped headers on PRODUCTION
+   shared-memory regions (Windows returns the existing named object) —
+   test-state graffiti; rule adopted, probe published.
+11. **Day totals:** 19 audited commits; 5 live bug classes killed (yaw limit
+   cycle, sterile craft loop, sky-gated escape, GUI-orphan paralysis,
+   perception-vs-physics); 3 T1 design pairs; SeenMap P0+P1 and MotionScript P0
+   shipped; the full sensor/telemetry stack (12 kinds) wired and flowing; ABI v4
+   live. The remaining honest gaps are enumerated, not hidden: crit-chain not
+   auto-wired (combat drive P1), MLG event-gated untested live, surface-walk
+   resume pending weather, v5 sensor package design-gated on v4 behavior
+   verification.
+
 ## Central thesis (operator, 2026-07-08)
 
 The paper's frame: verify and document a Phyriad SIBLING PROJECT functioning as an
