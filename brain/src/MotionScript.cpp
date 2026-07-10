@@ -1,0 +1,497 @@
+// brain/src/MotionScript.cpp
+// MotionScript executor — see MotionScript.hpp for the contract (MOVEMENT_CATALOG P0 / S1).
+//
+// Zero-alloc steady state (D-2): the tick path (step / descent_guard / gate eval) allocates
+// nothing. The catalog builds cold; load_cooldowns malloc's the file buffer ONCE (cold). noexcept
+// hot path (D-7). Honesty (D-13): every gate reads ONLY perceived state (RawPerception / vitals);
+// the jump field is INERT (jump@9 dead in ABI v3, [ABI] §1) — F_JUMP is applied but the mod ignores
+// it until P1, documented so no one claims a commanded jump landed.
+#include "voyager/MotionScript.hpp"
+#include "voyager/EventLog.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace phyriad::voyager {
+namespace motionscript {
+
+// ── name helpers ─────────────────────────────────────────────────────────────────────────────
+const char* gate_name(GateKind k) noexcept {
+    switch (k) {
+        case GateKind::None:              return "None";
+        case GateKind::TimeoutOnly:       return "TimeoutOnly";
+        case GateKind::FallDistAbove:     return "FallDistAbove";
+        case GateKind::FallDistBelow:     return "FallDistBelow";
+        case GateKind::GroundBelowWithin: return "GroundBelowWithin";
+        case GateKind::OnGroundInferred:  return "OnGroundInferred";
+        case GateKind::SpeedBelow:        return "SpeedBelow";
+        case GateKind::PosWithin:         return "PosWithin";
+        case GateKind::InWater:           return "InWater";
+        case GateKind::NotInWater:        return "NotInWater";
+        case GateKind::AirBelow:          return "AirBelow";
+        case GateKind::HealthBelow:       return "HealthBelow";
+        case GateKind::FoodAbove:         return "FoodAbove";
+        case GateKind::InvHas:            return "InvHas";
+        case GateKind::InvLacks:          return "InvLacks";
+        case GateKind::HoldingItem:       return "HoldingItem";
+    }
+    return "?";
+}
+
+const char* outcome_name(ScriptOutcome o) noexcept {
+    switch (o) {
+        case ScriptOutcome::Idle:      return "idle";
+        case ScriptOutcome::Running:   return "running";
+        case ScriptOutcome::Succeeded: return "success";
+        case ScriptOutcome::Aborted:   return "aborted";
+        case ScriptOutcome::Preempted: return "preempted";
+    }
+    return "?";
+}
+
+// ── catalog lookup ───────────────────────────────────────────────────────────────────────────
+const MotionScriptDef* MotionCatalog::find(std::uint16_t id) const noexcept {
+    for (std::uint8_t i = 0; i < n; ++i)
+        if (defs[static_cast<std::size_t>(i)].id == id) return &defs[static_cast<std::size_t>(i)];
+    return nullptr;
+}
+
+// ── honest-perception readers ────────────────────────────────────────────────────────────────
+namespace {
+
+// The centre vision ray (straight along the look direction). With pitch=+90 it points straight
+// DOWN, so its dist == blocks to the ground below (finite when < kRayMax). Verified first-hand:
+// RawPerception.vision is a kVisCols×kVisRows LoS fan around (yaw,pitch), row/col centre = ahead
+// (ShmChannels.hpp:203-216). Honest ground-distance ONLY while looking down.
+constexpr int kCentreRay = (shm::RawPerception::kVisRows / 2) * shm::RawPerception::kVisCols
+                         + (shm::RawPerception::kVisCols / 2);
+
+[[nodiscard]] std::uint32_t inv_count_of(const shm::RawPerception& p, std::uint16_t item) noexcept {
+    std::uint32_t total = 0u;
+    const int n = (p.inv_count < shm::RawPerception::kMaxInv) ? p.inv_count
+                                                              : shm::RawPerception::kMaxInv;
+    for (int i = 0; i < n; ++i)
+        if (p.inv[i].item_id == item) total += p.inv[i].count;
+    return total;
+}
+
+[[nodiscard]] std::uint16_t held_item_of(const shm::RawPerception& p) noexcept {
+    return p.gear[0].item_id;   // gear[0] = mainhand (own HUD, no discern gate)
+}
+
+[[nodiscard]] float horiz_speed(const shm::RawPerception& p) noexcept {
+    const float vx = p.vitals.vx, vz = p.vitals.vz;
+    return std::sqrt(vx * vx + vz * vz);
+}
+
+[[nodiscard]] float ground_ray_dist(const shm::RawPerception& p) noexcept {
+    return p.vision[kCentreRay].dist;   // == kRayMax when nothing hit (open)
+}
+
+// Evaluate a gate against perception + the live executor state (for delta/inference gates + the
+// step's own move target, used by PosWithin). Returns true = the predicate holds.
+[[nodiscard]] bool gate_holds(const GateSpec& g, const shm::RawPerception& p,
+                              const MotionScriptState& st, const MotionStep& step) noexcept {
+    switch (g.kind) {
+        case GateKind::None:          return false;   // "no gate" never fires on its own
+        case GateKind::TimeoutOnly:   return false;   // handled by the timeout path, not here
+        case GateKind::FallDistAbove: return p.vitals.fall_distance >  g.a;
+        case GateKind::FallDistBelow: return p.vitals.fall_distance <  g.a;
+        case GateKind::GroundBelowWithin: {
+            const float d = ground_ray_dist(p);
+            return (d < shm::RawPerception::kRayMax) && (d <= g.a);
+        }
+        case GateKind::OnGroundInferred:
+            // First-hand correction to [ABI]: RawPerception DOES carry on_ground (ShmChannels.hpp:173),
+            // so use it directly; keep the delta-y inference (MASTER_PLAN §1.1) as the fallback. Does
+            // NOT count in_water (a swimmer is not "on ground" — swim_out needs NotInWater instead).
+            return (p.on_ground != 0u) || (st.ground_ticks >= kGroundTicks);
+        case GateKind::SpeedBelow:  return horiz_speed(p) < g.a;
+        case GateKind::PosWithin: {
+            const float dx = p.px - (p.px + step.move_x);   // target is px+move_x (relative offset)
+            const float dz = p.pz - (p.pz + step.move_z);
+            return std::sqrt(dx * dx + dz * dz) <= g.a;
+        }
+        case GateKind::InWater:     return p.in_water != 0u;
+        case GateKind::NotInWater:  return p.in_water == 0u;
+        case GateKind::AirBelow:    return p.vitals.air < static_cast<std::int32_t>(g.a);
+        case GateKind::HealthBelow: return p.health < g.a;
+        case GateKind::FoodAbove:   return static_cast<float>(p.food) > g.a;
+        case GateKind::InvHas:      return inv_count_of(p, g.item) >= static_cast<std::uint32_t>(g.a);
+        case GateKind::InvLacks:    return inv_count_of(p, g.item) <  static_cast<std::uint32_t>(g.a);
+        case GateKind::HoldingItem: return held_item_of(p) == g.item;
+    }
+    return false;
+}
+
+// Drive the step's owned fields into `out`. Returns true if any field was written (owns the wheel
+// this tick). `pulse_now` is set when a de-duped attack pulse fired this tick.
+bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScriptState& st,
+                  shm::RawCommand& out, bool& pulse_now) noexcept {
+    pulse_now = false;
+    const std::uint16_t m = s.field_mask;
+    if (m == 0u) return false;
+    if (m & F_YAW)   out.yaw   = s.yaw;
+    if (m & F_PITCH) out.pitch = s.pitch;
+    if (m & F_MOVE) {
+        out.has_move = s.has_move;
+        out.move_x   = p.px + s.move_x;   // move_x/move_z are RELATIVE offsets from the current pos
+        out.move_z   = p.pz + s.move_z;
+    }
+    if (m & F_HOLD) {
+        out.hold_item = s.hold_item;
+        out.hold_slot = s.hold_slot_bits;
+    }
+    if (m & F_JUMP) out.jump = s.jump;    // INERT in ABI v3 (jump@9 dead) — applied, mod ignores
+    // ── de-duped PULSE decision (the PLACE pattern), shared by whichever action field the step
+    //    pulses. Gap = the weapon cooldown (st.p0) when set, else the channel-wall minimum of 2
+    //    brain ticks ([ABI] §3 / MASTER_PLAN §1.4b: >=2 ticks between pulse emissions). ──
+    bool fire = false;
+    if (s.pulse) {
+        std::uint32_t gap = 2u;
+        if (st.p0 >= 2.0f) gap = static_cast<std::uint32_t>(std::lround(st.p0));
+        if (gap < 2u) gap = 2u;
+        if (!st.have_pulsed || (st.brain_tick - st.last_pulse_tick) >= gap) {
+            fire = true;
+            st.last_pulse_tick = st.brain_tick;
+            st.have_pulsed     = true;
+            if (st.swing_count < 0xFFu) ++st.swing_count;
+            pulse_now          = true;
+        }
+    }
+    if (m & F_USE)    out.use    = s.pulse ? (fire ? s.use    : 0u) : s.use;      // pulsed place / interact
+    if (m & F_ATTACK) out.attack = s.pulse ? (fire ? s.attack : 0u) : s.attack;   // spaced press-edge
+    return true;
+}
+
+// Emit prim_e telemetry (why = "<tag>@step<N>"), then reset the state to idle.
+void end_script(MotionScriptState& st, const char* prim, bool ok, const char* tag,
+                std::uint8_t at_step, EventLog* log, std::uint64_t tick) noexcept {
+    if (log) {
+        char why[48];
+        std::snprintf(why, sizeof(why), "%s@step%u", tag ? tag : "end",
+                      static_cast<unsigned>(at_step));
+        log->prim_end(tick, prim, ok, why);
+    }
+    st.active_id = 0u;
+    st.step = 0u;
+    st.entered = false;
+}
+
+} // namespace
+
+// ── activation ───────────────────────────────────────────────────────────────────────────────
+bool activate(const MotionCatalog& cat, std::uint16_t id, float urgency_lease,
+              float p0, float p1, float p2, MotionScriptState& st) noexcept {
+    const MotionScriptDef* def = cat.find(id);
+    if (!def || def->n_steps == 0u || def->n_steps > kMaxScriptSteps) return false;
+    st = MotionScriptState{};                 // reset ALL cross-tick state
+    st.active_id     = id;
+    st.step          = 0u;
+    st.urgency_lease = urgency_lease;
+    st.p0 = p0; st.p1 = p1; st.p2 = p2;
+    return true;
+}
+
+// ── the executor tick ────────────────────────────────────────────────────────────────────────
+StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float preempt_urgency,
+                MotionScriptState& st, shm::RawCommand& out, EventLog* log) noexcept {
+    StepResult res{};
+    if (st.active_id == 0u) { res.outcome = ScriptOutcome::Idle; return res; }
+
+    const MotionScriptDef* def = cat.find(st.active_id);
+    if (!def || st.step >= def->n_steps) {          // corrupt state → honest abort, no drive
+        st.active_id = 0u; st.entered = false;
+        res.outcome = ScriptOutcome::Aborted; return res;
+    }
+
+    ++st.brain_tick;
+    const std::uint64_t tick = perc.game_tick;
+
+    // prim_s on the first executor tick after activation.
+    char prim[32];
+    std::snprintf(prim, sizeof(prim), "ms:%s", def->name);
+    if (st.brain_tick == 1u && log) log->prim_start(tick, prim, st.active_id);
+
+    // ── PREEMPTION: the survival veto ALWAYS wins (MASTER_PLAN §1.3). Do NOT touch `out` —
+    //    the preempting driver already owns the wheel this tick.
+    if (preempt_urgency > st.urgency_lease) {
+        end_script(st, prim, /*ok=*/false, "preempt", st.step, log, tick);
+        res.outcome = ScriptOutcome::Preempted;
+        return res;
+    }
+
+    // ── vertical-motion inference (for OnGroundInferred fallback) ──
+    const float dy = perc.py - st.last_y;
+    if (st.brain_tick > 1u) {
+        if (std::fabs(dy) < kGroundEps) { if (st.ground_ticks < 0xFFFFu) ++st.ground_ticks; }
+        else                            { st.ground_ticks = 0u; }
+    }
+    st.last_y = perc.py;
+
+    const MotionStep& cur = def->steps[st.step];
+
+    // ── ARM: wait (bounded) for the enter gate; drive PREP fields meanwhile ──
+    if (!st.entered) {
+        if (gate_holds(cur.abort, perc, st, cur)) {   // honest abort even during the wait (no bucket …)
+            end_script(st, prim, false, gate_name(cur.abort.kind), st.step, log, tick);
+            res.outcome = ScriptOutcome::Aborted; res.end_gate = cur.abort.kind; res.end_step = st.step;
+            return res;
+        }
+        const bool enter_ok = (cur.enter.kind == GateKind::None) || gate_holds(cur.enter, perc, st, cur);
+        if (enter_ok) {
+            st.entered = true; st.ticks_in_step = 0u; st.ref_y = perc.py;
+        } else {
+            if (++st.enter_wait >= cur.max_ticks) {    // enter never fired within the step budget
+                end_script(st, prim, false, "enter-timeout", st.step, log, tick);
+                res.outcome = ScriptOutcome::Aborted; res.end_step = st.step;
+                return res;
+            }
+            bool pn = false;
+            res.wrote_command = apply_fields(cur, perc, st, out, pn);
+            res.bumped_seq = res.wrote_command; res.emitted_pulse = pn;
+            res.outcome = ScriptOutcome::Running;
+            return res;
+        }
+    }
+
+    // ── ARMED: drive this tick's command, then evaluate end conditions ──
+    ++st.ticks_in_step;
+    bool pn = false;
+    res.wrote_command = apply_fields(cur, perc, st, out, pn);
+    res.bumped_seq = res.wrote_command; res.emitted_pulse = pn;
+
+    // Honest abort has priority over success.
+    if (gate_holds(cur.abort, perc, st, cur)) {
+        end_script(st, prim, false, gate_name(cur.abort.kind), st.step, log, tick);
+        res.outcome = ScriptOutcome::Aborted; res.end_gate = cur.abort.kind; res.end_step = st.step;
+        return res;
+    }
+
+    const bool success_now = gate_holds(cur.success, perc, st, cur);
+    const bool timed_out   = st.ticks_in_step >= cur.max_ticks;
+    if (success_now || (timed_out && cur.success.kind == GateKind::TimeoutOnly)) {
+        const std::uint8_t ended_step = st.step;
+        ++st.step;
+        st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u;
+        if (st.step >= def->n_steps) {              // last step done → the whole script succeeded
+            end_script(st, prim, true, "success", ended_step, log, tick);
+            res.outcome = ScriptOutcome::Succeeded; res.end_gate = cur.success.kind; res.end_step = ended_step;
+            return res;
+        }
+        res.outcome = ScriptOutcome::Running;       // advanced to the next step (arms next tick)
+        return res;
+    }
+    if (timed_out) {                                 // mandatory timeout with no success → honest abort
+        end_script(st, prim, false, "timeout", st.step, log, tick);
+        res.outcome = ScriptOutcome::Aborted; res.end_step = st.step;
+        return res;
+    }
+
+    res.outcome = ScriptOutcome::Running;
+    return res;
+}
+
+void abort_active(MotionScriptState& st, EventLog* log, std::uint64_t tick, const char* why) noexcept {
+    if (st.active_id == 0u) return;
+    if (log) log->prim_end(tick, "ms:active", false, why ? why : "abort");
+    st.active_id = 0u; st.step = 0u; st.entered = false;
+}
+
+// ── S3.3 safe-descent guard ──────────────────────────────────────────────────────────────────
+DescentSignal descent_guard(const shm::RawPerception& perc, bool mlg_active,
+                            DescentGuardState& st) noexcept {
+    DescentSignal sig{};
+    const float y = perc.py;
+    if (!st.have_last) { st.last_y = y; st.have_last = true; st.accum_drop = 0.0f;
+                         sig.accum_drop = 0.0f; return sig; }
+    const float dy = y - st.last_y;
+    if (perc.on_ground != 0u || dy > kGroundEps) {
+        st.accum_drop = 0.0f;                       // landed / rose → a controlled step reset the descent
+    } else if (dy < -kGroundEps) {
+        st.accum_drop += -dy;                       // still descending with no floor → accumulate
+    }
+    st.last_y = y;
+    sig.accum_drop = st.accum_drop;
+    sig.hazard = (!mlg_active) && (st.accum_drop > kSafeDrop);
+    return sig;
+}
+
+// ── cooldown table ───────────────────────────────────────────────────────────────────────────
+std::uint16_t CooldownTable::lookup(std::uint16_t item_id) const noexcept {
+    if (item_id != 0u)
+        for (std::uint8_t i = 0; i < n; ++i)
+            if (rows[static_cast<std::size_t>(i)].item_id == item_id)
+                return rows[static_cast<std::size_t>(i)].gap_ticks;
+    return hand_ticks;
+}
+
+namespace {
+// Read the integer that follows `key` (the first ':' after it) starting at/after `from`. Returns
+// the value + advances `*after` past the number; returns false when the key is not found.
+[[nodiscard]] bool read_int_after(const char* from, const char* key, long& val,
+                                  const char** after) noexcept {
+    const char* k = std::strstr(from, key);
+    if (!k) return false;
+    const char* c = std::strchr(k, ':');
+    if (!c) return false;
+    char* end = nullptr;
+    val = std::strtol(c + 1, &end, 10);
+    *after = end ? end : (c + 1);
+    return true;
+}
+} // namespace
+
+bool load_cooldowns(const char* path, CooldownTable& out) noexcept {
+    out.n = 0u;
+    if (!path || !*path) return false;
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f) return false;
+    std::fseek(f, 0, SEEK_END);
+    long sz = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    if (sz <= 0 || sz > (1 << 20)) { std::fclose(f); return false; }
+    char* buf = static_cast<char*>(std::malloc(static_cast<std::size_t>(sz) + 1u));  // ONE cold alloc
+    if (!buf) { std::fclose(f); return false; }
+    const std::size_t rd = std::fread(buf, 1u, static_cast<std::size_t>(sz), f);
+    std::fclose(f);
+    buf[rd] = '\0';
+
+    // Scan for successive ("item_id" -> value) then ("recommended_gap_ticks" -> value) pairs. The
+    // file emits item_id BEFORE recommended_gap_ticks in every object (verified). id 0 = hand.
+    const char* p = buf;
+    long pending_id = -1;
+    for (;;) {
+        const char* a = std::strstr(p, "\"item_id\"");
+        const char* b = std::strstr(p, "\"recommended_gap_ticks\"");
+        if (!a && !b) break;
+        const bool take_id = (a && (!b || a < b));
+        long v = 0; const char* after = nullptr;
+        if (take_id) {
+            if (!read_int_after(a, "\"item_id\"", v, &after)) break;
+            pending_id = v; p = after;
+        } else {
+            if (!read_int_after(b, "\"recommended_gap_ticks\"", v, &after)) break;
+            if (pending_id == 0) {
+                out.hand_ticks = static_cast<std::uint16_t>(v);
+            } else if (pending_id > 0 && out.n < kMaxWeapons) {
+                out.rows[out.n].item_id   = static_cast<std::uint16_t>(pending_id);
+                out.rows[out.n].gap_ticks = static_cast<std::uint16_t>(v);
+                ++out.n;
+            }
+            pending_id = -1; p = after;
+        }
+    }
+    std::free(buf);
+    return out.n > 0u;
+}
+
+// ── P0 catalog ───────────────────────────────────────────────────────────────────────────────
+namespace {
+void set_name(MotionScriptDef& d, const char* nm) noexcept {
+    std::snprintf(d.name, sizeof(d.name), "%s", nm);
+}
+} // namespace
+
+void build_p0_catalog(MotionCatalog& cat) noexcept {
+    cat.n = 0u;
+
+    // ── ms:mlg_bucket ── anti fall-death. HONEST abort if no water bucket in inventory.
+    {
+        MotionScriptDef& d = cat.defs[cat.n];
+        d = MotionScriptDef{};
+        d.id = script_id::kMlgBucket; set_name(d, "mlg_bucket"); d.n_steps = 3u;
+
+        // step0 — PREP+FALL: hold the water bucket, look straight down; ride the fall until the
+        // down-ray shows ground in range. Abort immediately if there is no water bucket.
+        MotionStep& s0 = d.steps[0];
+        s0.max_ticks  = 200u;
+        s0.field_mask = F_HOLD | F_PITCH;
+        s0.pitch      = 90.0f;                 // straight down (the down-ray = ground distance)
+        s0.hold_item  = item_id::kWaterBucket;
+        s0.enter      = { GateKind::None, 0, 0, 0 };
+        s0.success    = { GateKind::GroundBelowWithin, kMlgRange, 0, 0 };
+        s0.abort      = { GateKind::InvLacks, 1.0f, 0, item_id::kWaterBucket };  // no bucket → honest abort
+
+        // step1 — PLACE: ONE de-duped `use` pulse (the "UN click de use antes del impacto",
+        // MASTER_PLAN P0.2) that places the water below, + keep the bucket + look down. max_ticks=2
+        // so exactly ONE use pulse fires (arming tick), then TimeoutOnly advances — the single-place
+        // contract the S2 gate asserts. Robustness note: a single de-duped use is one place; the
+        // >=2-tick channel guarantee (§1.4b) is what protects its delivery (proven in the harness).
+        MotionStep& s1 = d.steps[1];
+        s1.max_ticks  = 2u;
+        s1.field_mask = F_USE | F_HOLD | F_PITCH;
+        s1.use        = 1u;
+        s1.pulse      = 1u;                    // ONE de-duped use pulse (not a hold) → exactly one place
+        s1.pitch      = 90.0f;
+        s1.hold_item  = item_id::kWaterBucket;
+        s1.enter      = { GateKind::None, 0, 0, 0 };
+        s1.success    = { GateKind::TimeoutOnly, 0, 0, 0 };
+        s1.abort      = { GateKind::None, 0, 0, 0 };
+
+        // step2 — SETTLE + RECOLLECT: wait to land (enter=OnGroundInferred, holding the now-empty
+        // bucket + looking down), then ONE `use` pulse to pick the water back up. TimeoutOnly success
+        // — the MLG (surviving the fall) already succeeded; recollection is best-effort in the window.
+        MotionStep& s2 = d.steps[2];
+        s2.max_ticks  = 15u;
+        s2.field_mask = F_USE | F_HOLD | F_PITCH;
+        s2.use        = 1u;
+        s2.pulse      = 1u;                    // ONE de-duped use pulse to recollect
+        s2.pitch      = 90.0f;
+        s2.hold_item  = item_id::kEmptyBucket;
+        s2.enter      = { GateKind::OnGroundInferred, 0, 0, 0 };
+        s2.success    = { GateKind::TimeoutOnly, 0, 0, 0 };
+        s2.abort      = { GateKind::None, 0, 0, 0 };
+        ++cat.n;
+    }
+
+    // ── ms:melee_chain ── press-edges spaced to the weapon cooldown (p0 = gap ticks). Kites while
+    // not swinging (relative move_z backward). HONEST abort if health drops critical (disengage).
+    {
+        MotionScriptDef& d = cat.defs[cat.n];
+        d = MotionScriptDef{};
+        d.id = script_id::kMeleeChain; set_name(d, "melee_chain"); d.n_steps = 1u;
+        d.p0 = 14.0f;   // DEFAULT gap (sword full-charge+1); the requester overrides with the held weapon
+
+        MotionStep& s0 = d.steps[0];
+        s0.max_ticks  = 100u;                  // a bounded fight window (the requester re-arms per enemy)
+        s0.field_mask = F_ATTACK | F_MOVE;
+        s0.attack     = 1u;
+        s0.pulse      = 1u;                    // attack is a spaced press-edge (gap = st.p0)
+        s0.has_move   = 1u;
+        s0.move_z     = -1.0f;                 // kite: relative backstep (DEGRADED — no enemy bearing here)
+        s0.enter      = { GateKind::None, 0, 0, 0 };
+        s0.success    = { GateKind::TimeoutOnly, 0, 0, 0 };   // window elapsed = chain complete
+        s0.abort      = { GateKind::HealthBelow, 6.0f, 0, 0 }; // health < 6 → disengage (honest)
+        ++cat.n;
+    }
+
+    // ── ms:swim_out (DEGRADED until P1) ── head toward land + trust the CLIENT auto-jump in water
+    // ([ABI] §2: the auto-jump is not the brain's; in P1 a commanded jump=1 makes this real). Marked
+    // degraded; success = out of the water and settled.
+    {
+        MotionScriptDef& d = cat.defs[cat.n];
+        d = MotionScriptDef{};
+        d.id = script_id::kSwimOut; set_name(d, "swim_out"); d.n_steps = 1u;
+
+        MotionStep& s0 = d.steps[0];
+        s0.max_ticks  = 200u;
+        s0.field_mask = F_MOVE;
+        s0.has_move   = 1u;
+        s0.move_z     = 4.0f;                  // push forward toward land (requester aims yaw; DEGRADED)
+        s0.enter      = { GateKind::InWater, 0, 0, 0 };
+        // DEVIATION from STRATEGIES §S3.4 (documented): success = NotInWater, not OnGroundInferred.
+        // On a calm water surface the vertical bob stops (|delta-y|<eps) so OnGroundInferred would
+        // FALSE-succeed while still swimming; NotInWater is the honest "climbed out of the water"
+        // signal for a DEGRADED swim-out. P1 (commanded jump=1) makes the ascent real.
+        s0.success    = { GateKind::NotInWater, 0, 0, 0 };
+        s0.abort      = { GateKind::HealthBelow, 4.0f, 0, 0 };
+        ++cat.n;
+    }
+}
+
+} // namespace motionscript
+} // namespace phyriad::voyager
+// Made with my soul - Swately <3

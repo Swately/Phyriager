@@ -158,6 +158,10 @@ add_library(phyriad_voyager_agent_lib STATIC
     src/ProgressReader.cpp
     # S10 — MotionSense: FG-adapted motion/contour perception (CPU, rotation-compensated)
     src/MotionSense.cpp
+    # MOVEMENT_CATALOG P0 (S1) — MotionScript: tick-precise movement-technique executor + P0 scripts
+    src/MotionScript.cpp
+    # SEENMAP P0 (S1) — SeenMap: persistent seen-voxel memory store (honest merge + per-slot persist)
+    src/SeenMap.cpp
 )
 
 target_include_directories(phyriad_voyager_agent_lib PUBLIC
@@ -300,7 +304,9 @@ if(BUILD_TESTING OR PHYRIAD_BUILD_TESTS)
             voyager_lessons_test
             voyager_progress_test
             voyager_motion_test
-            voyager_eventlog_test)
+            voyager_eventlog_test
+            voyager_motionscript_test
+            voyager_seenmap_test)
         set(_src ${CMAKE_CURRENT_SOURCE_DIR}/tests/${_test_name}.cpp)
         if(EXISTS ${_src})
             add_executable(${_test_name} tests/${_test_name}.cpp)

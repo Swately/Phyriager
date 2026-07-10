@@ -130,6 +130,19 @@ inline constexpr float URG_UNBLOCK_MIN = 34.0f;   // stall level 1
 inline constexpr float URG_UNBLOCK_MAX = 70.0f;   // stall level 4 (≈ FALL — just below acute threats)
 } // namespace arb
 
+// ── MOVEMENT_CATALOG P0: the MotionScript drive request slot (D-12 — one drive more, not a
+// parallel framework). A requester (perception-gated auto-trigger or, later, the LLM tier) posts
+// a script by id + formal params + an urgency lease; the brain arbiter runs it as a preemptible
+// drive (the survival veto aborts it, never the reverse). POD (D-8): plain fields, no dependency
+// on MotionScript.hpp (script_id values live in motionscript::script_id). ──
+struct ScriptRequest {
+    std::uint16_t script_id = 0u;   // 0 = none (motionscript::script_id::kMlgBucket / kMeleeChain / …)
+    std::uint16_t _pad      = 0u;
+    float         p0 = 0.0f, p1 = 0.0f, p2 = 0.0f;   // formal params (melee: p0 = weapon cooldown ticks)
+    float         urgency   = 0.0f;  // the requester's urgency → the running script's lease
+    bool          active    = false; // a request is pending/live
+};
+
 // The shared channel. Written by holons, read by holons + the command arbiter.
 struct AgentBlackboard {
     char   goal[64] = "find a wooded biome, gather wood, craft tools";  // Planner holon writes
@@ -143,6 +156,12 @@ struct AgentBlackboard {
     Expectation expectation{};            // Planner writes (what the current action expects)
     Verdict     verdict = Verdict::Pending; // Verifier writes
     char        last_outcome[48] = "";    // LLM/operator-facing, e.g. "ok:+1" / "FAIL:no-change"
+    // MOVEMENT_CATALOG P0: MotionScript drive request + the safe-descent hazard signal (S3.3 —
+    // written by motionscript::descent_guard, consumed by Recovery/task#7 later; this plan only
+    // SURFACES it, it does not change Recovery's maneuver preference — D-16, one owner).
+    ScriptRequest script_request{};       // a requester posts a MotionScript here
+    bool          descent_hazard = false; // accumulated perceived descent > kSafeDrop without a staircase
+    float         descent_drop   = 0.0f;  // the accumulated drop, blocks (0 when reset/grounded)
 };
 
 } // namespace phyriad::voyager

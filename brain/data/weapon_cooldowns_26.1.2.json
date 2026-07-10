@@ -1,0 +1,56 @@
+{
+  "_soul": "Made with my soul - Swately <3",
+  "schema": "weapon_cooldowns.v1",
+  "mc_version": "26.1.2",
+  "source": "wiki",
+  "source_detail": "Minecraft Wiki — 'Attack speed' + the per-item weapon pages (documented vanilla melee mechanic, stable since the 1.9 combat update).",
+  "verification_level": "V2",
+  "verification_note": "Attack speed is CODE-defined in the client item classes (attribute modifiers on the item), NOT shipped as data JSON. First-hand scan of the 26.1.2 client jar (minecraft-26.1.2-client.jar, 13616 JSON entries via tools/harvest/harvest_jar.locate_jar) found 'attack_speed' ONLY in assets/minecraft/lang/en_us.json + lang/deprecated.json (the UI attribute display name), zero per-item values. These rows are therefore V2 (documented mechanic, NOT harvested from the jar). The MOVEMENT_CATALOG P0-live gate (>=80% of swings at charge>=0.9, measured by telemetry) upgrades the load-bearing rows to V1.",
+  "mechanic": "A weapon's melee attack fully recharges in ceil(20 / attack_speed) game ticks (20 game ticks = 1 s). full_charge_ticks = ceil(20/attack_speed); recommended_gap_ticks = full_charge_ticks + 1 (the STRATEGIES ms:melee_chain spacing ceil(20/attack_speed)+1 — one tick of margin so a +-1-tick jittered press-edge never lands under-charged).",
+  "item_ids_source": "item_table_26.1.2.json (index array; verified first-hand)",
+  "hand": {
+    "item_id": 0, "name": "bare_hand", "class": "hand", "tier": "none",
+    "attack_speed": 4.0, "full_charge_ticks": 5, "recommended_gap_ticks": 6, "confidence": "high"
+  },
+  "weapons": [
+    { "item_id": 1481, "name": "wooden_sword",    "class": "sword",   "tier": "wood",      "attack_speed": 1.6, "full_charge_ticks": 13, "recommended_gap_ticks": 14, "confidence": "high" },
+    { "item_id": 1261, "name": "stone_sword",     "class": "sword",   "tier": "stone",     "attack_speed": 1.6, "full_charge_ticks": 13, "recommended_gap_ticks": 14, "confidence": "high" },
+    { "item_id": 663,  "name": "iron_sword",      "class": "sword",   "tier": "iron",      "attack_speed": 1.6, "full_charge_ticks": 13, "recommended_gap_ticks": 14, "confidence": "high" },
+    { "item_id": 571,  "name": "golden_sword",    "class": "sword",   "tier": "gold",      "attack_speed": 1.6, "full_charge_ticks": 13, "recommended_gap_ticks": 14, "confidence": "high" },
+    { "item_id": 442,  "name": "diamond_sword",   "class": "sword",   "tier": "diamond",   "attack_speed": 1.6, "full_charge_ticks": 13, "recommended_gap_ticks": 14, "confidence": "high" },
+    { "item_id": 882,  "name": "netherite_sword", "class": "sword",   "tier": "netherite", "attack_speed": 1.6, "full_charge_ticks": 13, "recommended_gap_ticks": 14, "confidence": "high" },
+
+    { "item_id": 1476, "name": "wooden_axe",      "class": "axe",     "tier": "wood",      "attack_speed": 0.8, "full_charge_ticks": 25, "recommended_gap_ticks": 26, "confidence": "high" },
+    { "item_id": 1248, "name": "stone_axe",       "class": "axe",     "tier": "stone",     "attack_speed": 0.8, "full_charge_ticks": 25, "recommended_gap_ticks": 26, "confidence": "high" },
+    { "item_id": 644,  "name": "iron_axe",        "class": "axe",     "tier": "iron",      "attack_speed": 0.9, "full_charge_ticks": 23, "recommended_gap_ticks": 24, "confidence": "high" },
+    { "item_id": 558,  "name": "golden_axe",      "class": "axe",     "tier": "gold",      "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+    { "item_id": 429,  "name": "diamond_axe",     "class": "axe",     "tier": "diamond",   "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+    { "item_id": 868,  "name": "netherite_axe",   "class": "axe",     "tier": "netherite", "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+
+    { "item_id": 1478, "name": "wooden_pickaxe",    "class": "pickaxe", "tier": "wood",      "attack_speed": 1.2, "full_charge_ticks": 17, "recommended_gap_ticks": 18, "confidence": "high" },
+    { "item_id": 1255, "name": "stone_pickaxe",     "class": "pickaxe", "tier": "stone",     "attack_speed": 1.2, "full_charge_ticks": 17, "recommended_gap_ticks": 18, "confidence": "high" },
+    { "item_id": 660,  "name": "iron_pickaxe",      "class": "pickaxe", "tier": "iron",      "attack_speed": 1.2, "full_charge_ticks": 17, "recommended_gap_ticks": 18, "confidence": "high" },
+    { "item_id": 568,  "name": "golden_pickaxe",    "class": "pickaxe", "tier": "gold",      "attack_speed": 1.2, "full_charge_ticks": 17, "recommended_gap_ticks": 18, "confidence": "high" },
+    { "item_id": 439,  "name": "diamond_pickaxe",   "class": "pickaxe", "tier": "diamond",   "attack_speed": 1.2, "full_charge_ticks": 17, "recommended_gap_ticks": 18, "confidence": "high" },
+    { "item_id": 878,  "name": "netherite_pickaxe", "class": "pickaxe", "tier": "netherite", "attack_speed": 1.2, "full_charge_ticks": 17, "recommended_gap_ticks": 18, "confidence": "high" },
+
+    { "item_id": 1479, "name": "wooden_shovel",    "class": "shovel", "tier": "wood",      "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+    { "item_id": 1257, "name": "stone_shovel",     "class": "shovel", "tier": "stone",     "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+    { "item_id": 661,  "name": "iron_shovel",      "class": "shovel", "tier": "iron",      "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+    { "item_id": 569,  "name": "golden_shovel",    "class": "shovel", "tier": "gold",      "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+    { "item_id": 440,  "name": "diamond_shovel",   "class": "shovel", "tier": "diamond",   "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+    { "item_id": 880,  "name": "netherite_shovel", "class": "shovel", "tier": "netherite", "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+
+    { "item_id": 1477, "name": "wooden_hoe",    "class": "hoe", "tier": "wood",      "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+    { "item_id": 1254, "name": "stone_hoe",     "class": "hoe", "tier": "stone",     "attack_speed": 2.0, "full_charge_ticks": 10, "recommended_gap_ticks": 11, "confidence": "high" },
+    { "item_id": 653,  "name": "iron_hoe",      "class": "hoe", "tier": "iron",      "attack_speed": 3.0, "full_charge_ticks": 7,  "recommended_gap_ticks": 8,  "confidence": "high" },
+    { "item_id": 564,  "name": "golden_hoe",    "class": "hoe", "tier": "gold",      "attack_speed": 1.0, "full_charge_ticks": 20, "recommended_gap_ticks": 21, "confidence": "high" },
+    { "item_id": 434,  "name": "diamond_hoe",   "class": "hoe", "tier": "diamond",   "attack_speed": 4.0, "full_charge_ticks": 5,  "recommended_gap_ticks": 6,  "confidence": "high" },
+    { "item_id": 873,  "name": "netherite_hoe", "class": "hoe", "tier": "netherite", "attack_speed": 4.0, "full_charge_ticks": 5,  "recommended_gap_ticks": 6,  "confidence": "high" },
+
+    { "item_id": 1319, "name": "trident", "class": "trident", "tier": "none", "attack_speed": 1.1, "full_charge_ticks": 19, "recommended_gap_ticks": 20, "confidence": "high" },
+
+    { "item_id": 762,  "name": "mace", "class": "mace", "tier": "none", "attack_speed": 0.6, "full_charge_ticks": 34, "recommended_gap_ticks": 35, "confidence": "low",
+      "confidence_note": "attack_speed 0.6 is my best-recall value for the 1.21 mace; NOT independently verified this session (newer item, not in the jar JSON). Treat as V2-low until the P0-live oracle confirms. A wrong value only mis-spaces mace edges (suboptimal, not incorrect) and mace is not a P0 live path." }
+  ]
+}

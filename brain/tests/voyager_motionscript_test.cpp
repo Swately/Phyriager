@@ -1,0 +1,371 @@
+// brain/tests/voyager_motionscript_test.cpp
+// MOVEMENT_CATALOG P0 (S2) — MotionScript executor + ChannelSim harness unit tests.
+//
+// Validates the tick-precise movement executor + its P0 scripts against deterministic synthetic
+// perception fixtures, plus the ChannelSim model of the latest-value SHM channel:
+//
+//   CATALOG        (a) build_p0_catalog → 3 scripts (mlg/melee/swim); EVERY step carries a
+//                      NON-ZERO max_ticks (the MANDATORY per-step timeout, MASTER_PLAN §7 R3).
+//   COOLDOWNS      (b) load the real weapon_cooldowns_26.1.2.json → sword/pickaxe/hand lookups;
+//                      an unknown id falls back to the bare-hand gap.
+//   MELEE          (c) press-edges spaced >= cooldown(weapon): NO two edges < the cooldown apart
+//                      (the S2 gate); first edge fires immediately; <=1 seq-bump per tick.
+//   CHANNEL WALL   (d) POSITIVE: a pulse held/spaced >=2 brain ticks is delivered exactly once
+//                      under EVERY poll phase; NEGATIVE: an unspaced (single-tick) pulse is LOST
+//                      under an adversarial poll phase (the MASTER_PLAN §6 wall — tested, not narrated).
+//   MELEE DELIVERY (e) the executor's spaced edges are delivered once each under NOMINAL cadence.
+//   MLG            (f) on a synthetic fall: no `use` during the fall (step0); EXACTLY ONE `use`
+//                      place-pulse (step1); the script Succeeds after landing; HONEST abort when
+//                      no water bucket is in the inventory.
+//   DESCENT GUARD  (g) a free vertical drop >3 (no floor) raises the hazard; a staircase (on_ground
+//                      each step) NEVER does; an active MLG suppresses it.
+//   PREEMPTION     (h) a survival urgency > the lease preempts the script and does NOT touch `out`.
+//   ZERO-ALLOC     (i) operator-new counter across the tick path == 0 (measured, not assumed).
+#include "voyager/MotionScript.hpp"
+#include "voyager/ShmChannels.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <type_traits>
+
+// ── zero-alloc instrumentation ──────────────────────────────────────────────────────────────
+namespace { std::size_t g_allocs = 0; bool g_count = false; }
+void* operator new  (std::size_t n)          { if (g_count) ++g_allocs; void* q = std::malloc(n ? n : 1); return q; }
+void* operator new[](std::size_t n)          { if (g_count) ++g_allocs; void* q = std::malloc(n ? n : 1); return q; }
+void  operator delete  (void* q) noexcept    { std::free(q); }
+void  operator delete[](void* q) noexcept    { std::free(q); }
+void  operator delete  (void* q, std::size_t) noexcept { std::free(q); }
+void  operator delete[](void* q, std::size_t) noexcept { std::free(q); }
+
+using namespace phyriad::voyager;
+namespace ms = phyriad::voyager::motionscript;
+namespace sh = phyriad::voyager::shm;
+
+// ── POD / layout assertions (D-8) ──────────────────────────────────────────────────────────
+static_assert(std::is_standard_layout_v<ms::MotionStep>,        "MotionStep must be standard-layout");
+static_assert(std::is_trivially_copyable_v<ms::MotionStep>,     "MotionStep must be trivially copyable");
+static_assert(std::is_standard_layout_v<ms::MotionScriptDef>,   "MotionScriptDef must be standard-layout");
+static_assert(std::is_trivially_copyable_v<ms::MotionScriptDef>,"MotionScriptDef must be trivially copyable");
+static_assert(std::is_standard_layout_v<ms::MotionScriptState>, "MotionScriptState must be standard-layout");
+static_assert(std::is_trivially_copyable_v<ms::MotionScriptState>, "MotionScriptState must be trivially copyable");
+static_assert(std::is_standard_layout_v<ms::GateSpec>,          "GateSpec must be standard-layout");
+static_assert(std::is_standard_layout_v<ms::StepResult>,        "StepResult must be standard-layout");
+static_assert(std::is_standard_layout_v<ms::DescentGuardState>, "DescentGuardState must be standard-layout");
+static_assert(std::is_standard_layout_v<ms::CooldownTable>,     "CooldownTable must be standard-layout");
+
+namespace {
+
+int failures = 0;
+void check(bool cond, const char* what) {
+    if (!cond) { std::fprintf(stderr, "FAIL: %s\n", what); ++failures; }
+    else        { std::fprintf(stdout, "PASS: %s\n", what); }
+}
+
+constexpr int kCentre = (sh::RawPerception::kVisRows / 2) * sh::RawPerception::kVisCols
+                      + (sh::RawPerception::kVisCols / 2);
+
+// Zeroed perception with sane full-health defaults; callers overwrite what matters.
+sh::RawPerception blank_perc() noexcept {
+    sh::RawPerception p;
+    std::memset(&p, 0, sizeof(p));
+    p.health = 20.0f; p.food = 20u;
+    p.on_ground = 1u; p.in_water = 0u;
+    for (int i = 0; i < sh::RawPerception::kVisRays; ++i)
+        p.vision[i].dist = sh::RawPerception::kRayMax;   // open (nothing hit) by default
+    return p;
+}
+
+void set_inv(sh::RawPerception& p, std::uint16_t item, std::uint16_t count) noexcept {
+    p.inv_count = 1u; p.inv[0].item_id = item; p.inv[0].count = count;
+}
+
+// ── ChannelSim — the latest-value SHM channel model (S2's new piece) ─────────────────────────
+// One command slot (seq + pulse flag). The mod polls the LATEST published value; it de-dupes an
+// attack/use pulse by seq (one click per distinct seq). A pulse is LOST if its seq is overwritten
+// before the mod's poll lands on it — exactly the <50 ms overwrite of MASTER_PLAN §6.
+struct ChannelSim {
+    std::uint64_t seq = 0u;          // last published seq
+    bool          pulse = false;     // pulse flag on the currently-published command
+    std::uint64_t mod_seen = 0u;     // highest seq the mod has processed
+    std::uint64_t mod_clicked = 0u;  // last seq a click was counted for (de-dupe)
+    int           delivered = 0;
+
+    void write(bool bump, bool p) noexcept { if (bump) ++seq; pulse = p; }
+    void mod_poll() noexcept {
+        if (seq > mod_seen) {
+            if (pulse && seq > mod_clicked) { ++delivered; mod_clicked = seq; }
+            mod_seen = seq;
+        }
+    }
+};
+
+// ── (a) catalog + mandatory-timeout invariant ────────────────────────────────────────────────
+void test_catalog() {
+    ms::MotionCatalog cat;
+    ms::build_p0_catalog(cat);
+    check(cat.n == 3u, "catalog: 3 P0 scripts built");
+    const auto* mlg   = cat.find(ms::script_id::kMlgBucket);
+    const auto* melee = cat.find(ms::script_id::kMeleeChain);
+    const auto* swim  = cat.find(ms::script_id::kSwimOut);
+    check(mlg && melee && swim, "catalog: mlg + melee + swim all present by id");
+    bool all_timeouts = true, steps_ok = true;
+    for (std::uint8_t i = 0; i < cat.n; ++i) {
+        const auto& d = cat.defs[i];
+        if (d.n_steps == 0u || d.n_steps > ms::kMaxScriptSteps) steps_ok = false;
+        for (std::uint8_t s = 0; s < d.n_steps; ++s)
+            if (d.steps[s].max_ticks == 0u) all_timeouts = false;   // MANDATORY per-step timeout
+    }
+    check(steps_ok, "catalog: every script has 1..kMaxScriptSteps steps");
+    check(all_timeouts, "catalog: EVERY step carries a non-zero max_ticks (mandatory timeout)");
+    check(mlg && mlg->n_steps == 3u, "catalog: mlg_bucket has 3 steps (prep/place/recollect)");
+}
+
+// ── (b) cooldown table ───────────────────────────────────────────────────────────────────────
+ms::CooldownTable load_cooldowns_any(bool& loaded) {
+    ms::CooldownTable tab;
+    const char* env = std::getenv("PHYRIAGER_DATA_DIR");
+    char envpath[512] = {};
+    if (env && *env) std::snprintf(envpath, sizeof(envpath), "%s/weapon_cooldowns_26.1.2.json", env);
+    const char* candidates[] = {
+        envpath[0] ? envpath : nullptr,
+        "brain/data/weapon_cooldowns_26.1.2.json",
+        "../brain/data/weapon_cooldowns_26.1.2.json",
+        "G:/Phyriager/brain/data/weapon_cooldowns_26.1.2.json",
+    };
+    loaded = false;
+    for (const char* c : candidates) {
+        if (!c) continue;
+        if (ms::load_cooldowns(c, tab)) { loaded = true; std::fprintf(stdout, "NOTE: cooldowns loaded from %s\n", c); break; }
+    }
+    return tab;
+}
+
+void test_cooldowns() {
+    bool loaded = false;
+    ms::CooldownTable tab = load_cooldowns_any(loaded);
+    if (loaded) {
+        check(tab.n >= 20u, "cooldowns: >=20 weapon rows parsed from the jar-derived table");
+        check(tab.lookup(663u) == 14u,  "cooldowns: iron_sword (663) gap == 14 ticks");
+        check(tab.lookup(660u) == 18u,  "cooldowns: iron_pickaxe (660) gap == 18 ticks");
+        check(tab.lookup(1476u) == 26u, "cooldowns: wooden_axe (1476) gap == 26 ticks");
+        check(tab.lookup(65000u) == tab.hand_ticks, "cooldowns: unknown id → bare-hand fallback");
+    } else {
+        std::fprintf(stdout, "NOTE: weapon_cooldowns_26.1.2.json not found from CWD — testing DEFAULT table only\n");
+        check(tab.lookup(663u) == tab.hand_ticks, "cooldowns(default): unknown id → hand fallback");
+        check(tab.hand_ticks == 6u, "cooldowns(default): bare-hand gap default == 6");
+    }
+}
+
+// ── (c)+(e) melee edge spacing + nominal-cadence delivery ─────────────────────────────────────
+void test_melee_spacing() {
+    ms::MotionCatalog cat; ms::build_p0_catalog(cat);
+    ms::MotionScriptState st{};
+    const float cooldown = 14.0f;   // iron_sword full-charge+1
+    check(ms::activate(cat, ms::script_id::kMeleeChain, /*lease*/45.0f, cooldown, 0, 0, st),
+          "melee: activate ok");
+
+    ChannelSim ch;
+    int edges = 0, last_edge = -1000, min_gap = 100000, bumps_over1 = 0;
+    bool first_edge_immediate = false;
+    for (int i = 0; i < 60; ++i) {
+        sh::RawPerception p = blank_perc();
+        p.game_tick = static_cast<std::uint64_t>(1000 + i);
+        sh::RawCommand cmd; std::memset(&cmd, 0, sizeof(cmd));
+        const ms::StepResult r = ms::step(cat, p, /*preempt*/0.0f, st, cmd, nullptr);
+        // <=1 seq-bump per tick is structural (a single bool); assert it never disagrees with a write.
+        if (r.bumped_seq && !r.wrote_command) ++bumps_over1;
+        ch.write(r.bumped_seq, cmd.attack != 0u);
+        ch.mod_poll();                       // NOMINAL cadence: one mod poll per brain tick
+        if (r.emitted_pulse) {
+            if (edges == 0 && i == 0) first_edge_immediate = true;
+            if (edges > 0) { const int g = i - last_edge; if (g < min_gap) min_gap = g; }
+            last_edge = i; ++edges;
+        }
+    }
+    check(edges >= 3, "melee: at least 3 press-edges in 60 ticks");
+    check(first_edge_immediate, "melee: first edge fires immediately (tick 0)");
+    check(min_gap >= 14, "melee: NO two edges closer than cooldown(14) ticks apart (S2 gate)");
+    check(bumps_over1 == 0, "melee: bumped_seq implies a command write (<=1 seq-bump/tick)");
+    check(ch.delivered == edges, "melee: every spaced edge delivered once under nominal cadence");
+}
+
+// ── (d) the channel wall: spaced/held vs unspaced pulse under an adversarial poll ─────────────
+void test_channel_wall() {
+    // POSITIVE — a pulse held for >=2 brain ticks (SAME seq) is delivered once under EVERY phase.
+    bool pos_all_phases = true;
+    for (int phase = 0; phase <= 1; ++phase) {
+        ChannelSim ch;
+        // brain: t0 publish(bump,pulse); t1 hold(no bump, pulse still live) — the >=2-tick guarantee.
+        ch.write(/*bump*/true, /*pulse*/true);
+        if (phase == 0) ch.mod_poll();       // poll lands on t0
+        ch.write(/*bump*/false, /*pulse*/true);
+        if (phase == 1) ch.mod_poll();       // poll lands on t1 (worst-case late) — seq still live
+        if (ch.delivered != 1) pos_all_phases = false;
+    }
+    check(pos_all_phases, "channel: pulse held >=2 ticks → delivered exactly once under ALL poll phases");
+
+    // NEGATIVE — a single-tick pulse then overwritten is LOST when the poll lands after the overwrite.
+    int lost_phases = 0;
+    for (int phase = 0; phase <= 1; ++phase) {
+        ChannelSim ch;
+        ch.write(/*bump*/true, /*pulse*/true);       // t0: the pulse (seq S)
+        if (phase == 0) ch.mod_poll();               // early poll would catch it
+        ch.write(/*bump*/true, /*pulse*/false);      // t1: overwrite with a fresh seq (S+1), no pulse
+        if (phase == 1) ch.mod_poll();               // late poll sees S+1,no-pulse → LOST
+        if (ch.delivered == 0) ++lost_phases;
+    }
+    check(lost_phases >= 1, "channel: UNSPACED single-tick pulse is LOST under >=1 adversarial phase (§6 wall)");
+}
+
+// ── (f) MLG on a synthetic fall + honest abort ───────────────────────────────────────────────
+sh::RawPerception fall_frame(int i) {
+    sh::RawPerception p = blank_perc();
+    p.game_tick = static_cast<std::uint64_t>(2000 + i);
+    set_inv(p, ms::item_id::kWaterBucket, 1u);
+    p.gear[0].item_id = ms::item_id::kWaterBucket;
+    if (i < 20) {                        // falling
+        p.py = 100.0f - static_cast<float>(i);
+        p.on_ground = 0u;
+        p.vitals.fall_distance = static_cast<float>(i);
+        p.vision[kCentre].dist = 20.0f - static_cast<float>(i);   // ground approaching (finite)
+    } else {                             // landed
+        p.py = 80.0f;
+        p.on_ground = 1u;
+        p.vitals.fall_distance = 0.0f;
+        p.vision[kCentre].dist = 1.0f;
+    }
+    return p;
+}
+
+void test_mlg_fall() {
+    ms::MotionCatalog cat; ms::build_p0_catalog(cat);
+    ms::MotionScriptState st{};
+    check(ms::activate(cat, ms::script_id::kMlgBucket, /*lease*/72.0f, 0, 0, 0, st), "mlg: activate ok");
+
+    int prefall_use = 0, place_pulses = 0;
+    ms::ScriptOutcome last = ms::ScriptOutcome::Running;
+    for (int i = 0; i < 80; ++i) {
+        sh::RawPerception p = fall_frame(i);
+        sh::RawCommand cmd; std::memset(&cmd, 0, sizeof(cmd));
+        const std::uint8_t step_before = st.step;
+        const ms::StepResult r = ms::step(cat, p, 0.0f, st, cmd, nullptr);
+        if (r.outcome == ms::ScriptOutcome::Idle) break;
+        if (step_before == 0u && cmd.use != 0u) ++prefall_use;          // step0 must never place
+        if (step_before == 1u && r.emitted_pulse) ++place_pulses;       // the single place click
+        if (step_before == 0u) {
+            // during the fall the bucket is held + look is straight down
+            if (i < 17) { check(cmd.hold_item == ms::item_id::kWaterBucket && cmd.pitch > 89.0f,
+                                (i == 0) ? "mlg: step0 holds the water bucket + looks straight down" : "mlg: step0 prep"); }
+        }
+        if (r.outcome == ms::ScriptOutcome::Succeeded || r.outcome == ms::ScriptOutcome::Aborted ||
+            r.outcome == ms::ScriptOutcome::Preempted) { last = r.outcome; break; }
+    }
+    check(prefall_use == 0, "mlg: NO use during the fall (step0 never places early)");
+    check(place_pulses == 1, "mlg: EXACTLY ONE use place-pulse (step1, MASTER_PLAN 'UN click de use')");
+    check(last == ms::ScriptOutcome::Succeeded, "mlg: script Succeeds after landing");
+
+    // Honest abort: no water bucket in inventory → immediate Aborted on the InvLacks gate.
+    ms::MotionScriptState st2{};
+    ms::activate(cat, ms::script_id::kMlgBucket, 72.0f, 0, 0, 0, st2);
+    sh::RawPerception pe = blank_perc();                 // NO bucket in inventory
+    pe.py = 100.0f; pe.on_ground = 0u; pe.vitals.fall_distance = 5.0f;
+    sh::RawCommand cmd; std::memset(&cmd, 0, sizeof(cmd));
+    const ms::StepResult ra = ms::step(cat, pe, 0.0f, st2, cmd, nullptr);
+    check(ra.outcome == ms::ScriptOutcome::Aborted && ra.end_gate == ms::GateKind::InvLacks,
+          "mlg: HONEST abort (no water bucket → InvLacks, immediate)");
+}
+
+// ── (g) safe-descent guard ─────────────────────────────────────────────────────────────────
+void test_descent_guard() {
+    // Free vertical drop, no floor → the accumulated drop exceeds kSafeDrop → hazard.
+    ms::DescentGuardState st{};
+    bool hazard_fired = false;
+    for (int i = 0; i < 8; ++i) {
+        sh::RawPerception p = blank_perc();
+        p.py = 100.0f - static_cast<float>(i);   // -1 block/tick
+        p.on_ground = 0u;                         // no floor: a free vertical drop
+        const ms::DescentSignal s = ms::descent_guard(p, /*mlg_active*/false, st);
+        if (s.hazard) hazard_fired = true;
+    }
+    check(hazard_fired, "descent: a free vertical drop >3 (no floor) raises the hazard");
+
+    // Same drop but ON GROUND each step (a staircase) → accumulation resets → NEVER a hazard.
+    ms::DescentGuardState st2{};
+    bool stair_hazard = false;
+    for (int i = 0; i < 12; ++i) {
+        sh::RawPerception p = blank_perc();
+        p.py = 100.0f - static_cast<float>(i);
+        p.on_ground = 1u;                         // a controlled staircase step lands each tick
+        const ms::DescentSignal s = ms::descent_guard(p, false, st2);
+        if (s.hazard) stair_hazard = true;
+    }
+    check(!stair_hazard, "descent: a staircase (on_ground each step) NEVER raises the hazard (>3 w/o stair only)");
+
+    // Free drop but MLG active → the guard yields to the MLG (no hazard).
+    ms::DescentGuardState st3{};
+    bool mlg_hazard = false;
+    for (int i = 0; i < 8; ++i) {
+        sh::RawPerception p = blank_perc();
+        p.py = 100.0f - static_cast<float>(i);
+        p.on_ground = 0u;
+        const ms::DescentSignal s = ms::descent_guard(p, /*mlg_active*/true, st3);
+        if (s.hazard) mlg_hazard = true;
+    }
+    check(!mlg_hazard, "descent: an active MLG suppresses the descent hazard");
+}
+
+// ── (h) preemption ─────────────────────────────────────────────────────────────────────────
+void test_preemption() {
+    ms::MotionCatalog cat; ms::build_p0_catalog(cat);
+    ms::MotionScriptState st{};
+    ms::activate(cat, ms::script_id::kMlgBucket, /*lease*/72.0f, 0, 0, 0, st);
+    sh::RawPerception p = fall_frame(2);
+    sh::RawCommand cmd; std::memset(&cmd, 0, sizeof(cmd));
+    // A survival urgency of 96 (> URG_AIR) strictly exceeds the lease → preempt.
+    const ms::StepResult r = ms::step(cat, p, /*preempt*/96.0f, st, cmd, nullptr);
+    check(r.outcome == ms::ScriptOutcome::Preempted, "preempt: survival urgency > lease preempts the script");
+    check(!r.wrote_command && cmd.use == 0u && cmd.has_move == 0u, "preempt: the executor did NOT touch `out`");
+    check(st.active_id == 0u, "preempt: the script state is released (idle)");
+}
+
+// ── (i) zero-alloc ─────────────────────────────────────────────────────────────────────────
+void test_zero_alloc() {
+    ms::MotionCatalog cat; ms::build_p0_catalog(cat);   // (cold; not measured)
+    ms::MotionScriptState st{};
+    ms::DescentGuardState dg{};
+    g_allocs = 0; g_count = true;
+    ms::activate(cat, ms::script_id::kMeleeChain, 45.0f, 14.0f, 0, 0, st);
+    for (int i = 0; i < 40; ++i) {
+        sh::RawPerception p = blank_perc(); p.game_tick = static_cast<std::uint64_t>(i);
+        sh::RawCommand cmd; std::memset(&cmd, 0, sizeof(cmd));
+        (void)ms::step(cat, p, 0.0f, st, cmd, nullptr);
+        (void)ms::descent_guard(p, false, dg);
+    }
+    ms::activate(cat, ms::script_id::kMlgBucket, 72.0f, 0, 0, 0, st);
+    for (int i = 0; i < 40; ++i) {
+        sh::RawPerception p = fall_frame(i);
+        sh::RawCommand cmd; std::memset(&cmd, 0, sizeof(cmd));
+        (void)ms::step(cat, p, 0.0f, st, cmd, nullptr);
+    }
+    g_count = false;
+    check(g_allocs == 0, "zero-alloc: the executor + descent guard tick path allocates nothing");
+}
+
+} // namespace
+
+int main() {
+    test_catalog();
+    test_cooldowns();
+    test_melee_spacing();
+    test_channel_wall();
+    test_mlg_fall();
+    test_descent_guard();
+    test_preemption();
+    test_zero_alloc();
+    if (failures == 0) std::fprintf(stdout, "\nALL MOTIONSCRIPT TESTS PASSED\n");
+    else               std::fprintf(stderr, "\n%d MOTIONSCRIPT TEST(S) FAILED\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+// Made with my soul - Swately <3

@@ -1,0 +1,234 @@
+// brain/include/voyager/MotionScript.hpp
+// MotionScript — the tick-precise movement-technique executor (MOVEMENT_CATALOG P0 / S1).
+//
+// ONE sequencer, N scripts-as-data. A brain-side module that runs parameterised input
+// scripts: each script = a bounded sequence of POD steps; each step = { a MANDATORY
+// per-step timeout + the RawCommand fields the step OWNS (a field_mask) + an enter gate +
+// a success gate + an honest-abort gate }. Gates are predicates over HONEST perception
+// (delta-y / fall_distance, on_ground, velocity, vitals air/health/food, inventory, the
+// down-looking vision ray). A failed gate => HONEST ABORT: the script ends outcome=Aborted,
+// stops driving the fields it owned (the brain zeroes the per-tick action flags each tick,
+// so release is automatic — phyriager_brain.cpp:615-619), and the outcome goes to telemetry
+// (prim_s / prim_e — the PINNED EventLog kinds, EventLog.hpp:18-19). NEVER a blind timed
+// replay where a perceptual predicate is possible (MASTER_PLAN §1.1).
+//
+// It is a DRIVE, not a parallel framework (D-12): a script runs with the requesting drive's
+// urgency (the lease) and is PREEMPTIBLE — the survival veto (arb::URG_AIR=95 …) aborts the
+// script, NEVER the other way. The brain arbitration hosts it exactly like the other drives.
+//
+// Channel discipline (the central wall — MASTER_PLAN §1.4, [ABI] §3): the SHM is latest-value
+// with no queue, brain+mod at ~20 Hz with no phase sync. The executor's HARD rules:
+//   (a) at most ONE seq-bump per brain tick (step() writes `out` once — StepResult::bumped_seq
+//       is a single bool the caller turns into ONE ++seq);
+//   (b) a de-duped PULSE (pulse==1 — the proven PLACE pattern) is spaced >= 2 brain ticks from
+//       the last pulse, so the mod polls the SHM at least once between writes and never loses
+//       the pulse to a <50 ms overwrite. For ms:melee_chain the spacing is the weapon's
+//       full-charge cooldown (passed in as p0), so no press-edge is wasted under-charged.
+// "tick-precise" here means precise w.r.t. BRAIN ticks with feedback gates — never game-tick
+// exactness the channel cannot give (MASTER_PLAN §1.4 / §6).
+//
+// Dogmas: D-2 zero-alloc steady state (the tick allocates nothing; the catalog + cooldown
+// table load cold); D-4 fixed caps (kMaxScripts / kMaxScriptSteps / kMaxWeapons, std::array);
+// D-7 noexcept hot path; D-8 POD scripts/steps/state. Honesty (D-13): gates read ONLY
+// perceived state; the jump field is INERT until P1 (jump@9 is dead in ABI v3 — [ABI] §1).
+#pragma once
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+#include "voyager/ShmChannels.hpp"   // shm::RawPerception, shm::RawCommand
+
+namespace phyriad::voyager {
+
+class EventLog;   // consumed (prim_s/prim_e); the executor never edits EventLog
+
+namespace shm = phyriad::voyager::shm;
+
+namespace motionscript {
+
+// ── field_mask bits — which RawCommand fields a step OWNS (applies) this tick ─────────────────
+// Fields not in the mask are left untouched (the brain's per-tick clear releases them).
+enum FieldBit : std::uint16_t {
+    F_ATTACK = 1u << 0,   // out.attack
+    F_USE    = 1u << 1,   // out.use
+    F_MOVE   = 1u << 2,   // out.has_move + out.move_x + out.move_z
+    F_JUMP   = 1u << 3,   // out.jump — INERT until P1 (jump@9 dead in ABI v3, [ABI] §1)
+    F_YAW    = 1u << 4,   // out.yaw
+    F_PITCH  = 1u << 5,   // out.pitch
+    F_HOLD   = 1u << 6,   // out.hold_item + out.hold_slot
+};
+
+// ── Gate predicates over HONEST perception (MASTER_PLAN §1.1). `a`/`b` are raw thresholds;
+// `item` an item-table id for inventory/holding gates. None = no gate; TimeoutOnly advances on
+// the step's max_ticks. Every predicate is derivable from RawPerception first-hand (verified). ─
+enum class GateKind : std::uint8_t {
+    None = 0,
+    TimeoutOnly,        // advance/end purely on the step timeout
+    FallDistAbove,      // vitals.fall_distance > a  (a REAL fall — dormant on a 1-block hop, [DAG])
+    FallDistBelow,      // vitals.fall_distance < a  (landed / not falling)
+    GroundBelowWithin,  // the centre-down vision ray dist <= a AND finite (< kRayMax): ground in place-range
+    OnGroundInferred,   // on_ground!=0 OR |delta-y| < eps sustained (M ticks) — landed
+    SpeedBelow,         // horizontal speed sqrt(vx^2+vz^2) < a
+    PosWithin,          // horiz dist from (px,pz) to the step's (move_x,move_z) <= a  (arrival)
+    InWater,            // in_water != 0
+    NotInWater,         // in_water == 0
+    AirBelow,           // vitals.air < a  (drowning self-check)
+    HealthBelow,        // health < a
+    FoodAbove,          // food > a
+    InvHas,             // inventory count(item) >= a
+    InvLacks,           // inventory count(item) <  a   (HONEST abort: no bucket → abort)
+    HoldingItem,        // held item (gear[0]/held_cat) == item
+};
+
+[[nodiscard]] const char* gate_name(GateKind k) noexcept;
+
+struct GateSpec {
+    GateKind      kind = GateKind::None;
+    float         a    = 0.0f;
+    float         b    = 0.0f;
+    std::uint16_t item = 0u;
+};
+
+struct MotionStep {
+    std::uint16_t max_ticks  = 0u;   // MANDATORY per-step timeout in brain ticks (0 is INVALID — validated)
+    std::uint16_t field_mask = 0u;   // FieldBit OR — the fields this step drives
+    std::uint8_t  attack = 0u, use = 0u, has_move = 0u, jump = 0u;   // commanded values (masked)
+    float         yaw = 0.0f, pitch = 0.0f, move_x = 0.0f, move_z = 0.0f;
+    std::uint16_t hold_item      = 0u;   // item-table id to hold (F_HOLD)
+    std::uint8_t  hold_slot_bits = 0u;   // RawCommand.hold_slot bits (F_HOLD; 0 = none)
+    std::uint8_t  pulse = 0u;            // 1 = de-dupe by seq (PLACE pattern); >=2-tick spacing forced
+    GateSpec      enter{};               // bounded wait before the step "arms"
+    GateSpec      success{};             // step done → advance (last step → Succeeded)
+    GateSpec      abort{};               // HONEST abort → Aborted
+};
+
+inline constexpr std::size_t kMaxScriptSteps = 8;
+inline constexpr std::size_t kMaxScripts     = 32;
+
+struct MotionScriptDef {
+    std::uint16_t id = 0u;
+    char          name[24] = {};
+    std::uint8_t  n_steps = 0u;
+    std::array<MotionStep, kMaxScriptSteps> steps{};
+    float         p0 = 0.0f, p1 = 0.0f, p2 = 0.0f;   // formal-parameter DEFAULTS (N2: height/dir/length)
+};
+
+// Cross-tick executor state (one per agent; default-constructible like RecoveryState).
+struct MotionScriptState {
+    std::uint16_t active_id     = 0u;    // 0 = idle
+    std::uint8_t  step          = 0u;
+    std::uint8_t  _pad0         = 0u;
+    std::uint16_t ticks_in_step = 0u;    // ticks the current step has been ARMED
+    std::uint16_t enter_wait    = 0u;    // ticks spent waiting for the enter gate
+    float         urgency_lease = 0.0f;  // the requester's urgency while the script runs
+    float         p0 = 0.0f, p1 = 0.0f, p2 = 0.0f;   // active params (melee: p0 = cooldown ticks)
+    // delta / inference references (captured at step entry):
+    float         ref_y = 0.0f;          // y when the step armed (delta-y gates)
+    float         last_y = 0.0f;         // previous tick y (OnGroundInferred inference)
+    std::uint16_t ground_ticks = 0u;     // consecutive ticks with |delta-y| < eps
+    bool          entered = false;       // the enter gate has fired for this step
+    // pulse spacing (the channel wall):
+    std::uint32_t brain_tick      = 0u;  // increments once per step() call
+    std::uint32_t last_pulse_tick = 0u;  // brain_tick of the last emitted pulse
+    bool          have_pulsed = false;   // false → first pulse always allowed
+    std::uint8_t  swing_count = 0u;      // melee: emitted press-edges (telemetry / success)
+};
+
+enum class ScriptOutcome : std::uint8_t { Idle = 0, Running, Succeeded, Aborted, Preempted };
+
+[[nodiscard]] const char* outcome_name(ScriptOutcome o) noexcept;
+
+struct StepResult {
+    ScriptOutcome outcome       = ScriptOutcome::Idle;
+    bool          wrote_command = false;  // touched `out` this tick (owns the wheel)
+    bool          bumped_seq    = false;  // caller must ++seq exactly once when true (<=1/tick)
+    bool          emitted_pulse = false;  // a de-duped pulse fired this tick
+    GateKind      end_gate      = GateKind::None;  // the gate that ended the script (why)
+    std::uint8_t  end_step      = 0u;
+};
+
+// ── The catalog (fixed table, populated cold) ─────────────────────────────────────────────────
+struct MotionCatalog {
+    std::array<MotionScriptDef, kMaxScripts> defs{};
+    std::uint8_t n = 0u;
+    [[nodiscard]] const MotionScriptDef* find(std::uint16_t id) const noexcept;
+};
+
+// Stable P0 script ids.
+namespace script_id {
+inline constexpr std::uint16_t kNone       = 0u;
+inline constexpr std::uint16_t kMlgBucket  = 1u;   // MLG water bucket (anti fall-death)
+inline constexpr std::uint16_t kMeleeChain = 2u;   // critical-chain melee (edges spaced to cooldown)
+inline constexpr std::uint16_t kSwimOut    = 3u;   // swim-out (DEGRADED until P1 — client auto-jump)
+} // namespace script_id
+
+// P0 item ids the scripts key on (verified first-hand vs item_table_26.1.2.json).
+namespace item_id {
+inline constexpr std::uint16_t kWaterBucket = 1369u;
+inline constexpr std::uint16_t kEmptyBucket = 184u;
+} // namespace item_id
+
+// Thresholds (documented; the descent guard mirrors footing_th::kDropDepth intent).
+inline constexpr float kMlgArmFall   = 3.0f;   // fall_distance to ARM the MLG (a real fall, not a hop)
+inline constexpr float kMlgRange     = 3.0f;   // ground within this many blocks (down-ray) → place water
+inline constexpr float kSafeDrop     = 3.0f;   // >3 accumulated blocks of descent = potential damage
+inline constexpr float kGroundEps    = 0.02f;  // |delta-y| below this = "not moving vertically"
+inline constexpr std::uint16_t kGroundTicks = 3u;  // sustained ticks for the delta-y OnGroundInferred fallback
+
+// Build the P0 catalog cold (MLG / melee / swim-out).
+void build_p0_catalog(MotionCatalog& cat) noexcept;
+
+// Activate a script by id with the requester's lease + params; resets `st`.
+// Returns false (and leaves st idle) if the id is unknown or the def is malformed.
+bool activate(const MotionCatalog& cat, std::uint16_t id, float urgency_lease,
+              float p0, float p1, float p2, MotionScriptState& st) noexcept;
+
+// One executor tick. Evaluates gates on `perc`, applies the active step's owned fields to `out`,
+// advances / succeeds / aborts. Zero-alloc, noexcept. `preempt_urgency` = the highest survival
+// urgency that wants the wheel this tick; if it > urgency_lease the script is PREEMPTED (survival
+// always wins) — it stops driving and does NOT touch `out`. `log` may be nullptr (tests): when
+// non-null, prim_s fires on activation's first step and prim_e on end (why = "<gate>@step<N>").
+StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float preempt_urgency,
+                MotionScriptState& st, shm::RawCommand& out, EventLog* log) noexcept;
+
+// Force-abort the active script (preemption from the brain): resets `st`, emits prim_e via `log`
+// (why supplied). Does NOT write `out` (the preempting driver already owns it this tick).
+void abort_active(MotionScriptState& st, EventLog* log, std::uint64_t tick, const char* why) noexcept;
+
+// ── S3.3 — SAFE-DESCENT GUARD (transversal; does NOT touch Recovery — D-16, one owner) ────────
+// Accumulates PERCEIVED descent (fall_distance while airborne + downward delta-y while grounded/
+// digging) and raises a hazard SIGNAL when a controlled descent would exceed kSafeDrop without a
+// staircase — while ms:mlg_bucket is NOT covering the fall. It writes ONLY the signal (surfaced to
+// the blackboard, consumed by Recovery/task#7 later — this plan coordinates, never duplicates the
+// StaircaseDown/ControlledDrop preference). Pure, noexcept, zero-alloc.
+struct DescentGuardState {
+    float last_y     = 0.0f;
+    float accum_drop = 0.0f;   // accumulated downward travel since the last grounded reset
+    bool  have_last  = false;
+};
+struct DescentSignal {
+    bool  hazard     = false;  // accum_drop > kSafeDrop (and MLG not active)
+    float accum_drop = 0.0f;
+};
+[[nodiscard]] DescentSignal descent_guard(const shm::RawPerception& perc, bool mlg_active,
+                                          DescentGuardState& st) noexcept;
+
+// ── S6 — weapon cooldown table (loaded cold from brain/data/weapon_cooldowns_<ver>.json) ──────
+struct WeaponCooldown { std::uint16_t item_id; std::uint16_t gap_ticks; };
+inline constexpr std::size_t kMaxWeapons = 48;
+struct CooldownTable {
+    std::array<WeaponCooldown, kMaxWeapons> rows{};
+    std::uint8_t  n = 0u;
+    std::uint16_t hand_ticks = 6u;   // bare-hand recommended_gap_ticks (attack_speed 4.0) [V2]
+    // The recommended press-edge spacing for a weapon (its full-charge cooldown + 1 margin);
+    // returns hand_ticks for an unknown/empty item id.
+    [[nodiscard]] std::uint16_t lookup(std::uint16_t item_id) const noexcept;
+};
+// Parse the JSON table cold (minimal hand parser, no third-party dep). Returns false and leaves
+// the defaults (hand only) on a missing/malformed file — an honest silent degrade. `path`
+// nullptr / empty → false. NOT on the hot path.
+[[nodiscard]] bool load_cooldowns(const char* path, CooldownTable& out) noexcept;
+
+} // namespace motionscript
+} // namespace phyriad::voyager
+// Made with my soul - Swately <3

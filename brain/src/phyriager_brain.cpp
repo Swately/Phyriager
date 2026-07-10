@@ -41,6 +41,7 @@
 #include "voyager/InventoryUtility.hpp"   // INV: marginal item-utility ranker (load drive + obtain self-limit)
 #include "voyager/ProgressWatchdog.hpp"   // INSTRUMENTAL: goal-stall detector → escalating StuckSignal
 #include "voyager/EventLog.hpp"           // P4 (ADVANCEMENT_GRAPH S5): append-only JSONL telemetry log
+#include "voyager/MotionScript.hpp"       // MOVEMENT_CATALOG P0: tick-precise movement-technique executor
 #include "voyager/ProgressReader.hpp"     // S2 (ADVANCEMENT_GRAPH): read-only save read-back (adv bitset + death truth)
 #include "voyager/RouteGraph.hpp"         // P6 (ADVANCEMENT_GRAPH S7): persistent waypoint-edge route graph
 #include "voyager/Lessons.hpp"            // P7 (ADVANCEMENT_GRAPH S8): context-keyed lessons store (digest injection)
@@ -430,6 +431,28 @@ int main() {
     static NavArena   nav_arena;              // Foundation B1a: 164 KB BSS nav-graph arena (NOT stack); reused per call
     RecoveryState     rstate{};               // Foundation B1b: recovery FSM cross-tick state (persists across the loop)
     ExploreState      explore_state{};        // B1 goal seam: explore-leg + surface-return waypoint (cross-tick)
+    // ── MOVEMENT_CATALOG P0 — the MotionScript executor as one more preemptible drive (D-12) ──
+    // The catalog + cooldown table load COLD here; the tick path (motionscript::step) is zero-alloc.
+    // In P0 the ONLY perception-gated auto-requester wired is the MLG fall-trigger (naturally dormant
+    // — it fires only mid-fall with a water bucket; its honest abort makes a false trigger harmless).
+    // melee_chain + swim_out are catalog+tested but NOT auto-triggered here (combat-drive / P1 integration).
+    static motionscript::MotionCatalog     ms_catalog;   // static: built once (kMaxScripts fixed table)
+    motionscript::build_p0_catalog(ms_catalog);
+    motionscript::MotionScriptState        ms_state{};   // cross-tick executor state (idle at rest)
+    motionscript::DescentGuardState        descent_state{};  // S3.3 safe-descent accumulator
+    motionscript::CooldownTable            ms_cooldowns;
+    {
+        // Honest degrade if the data file is missing: the table keeps its bare-hand default.
+        const char* dd = std::getenv("PHYRIAGER_DATA_DIR");
+        char cdpath[512];
+        std::snprintf(cdpath, sizeof(cdpath), "%s/weapon_cooldowns_26.1.2.json",
+                      (dd && *dd) ? dd : "G:/Phyriager/brain/data");
+        const bool okcd = motionscript::load_cooldowns(cdpath, ms_cooldowns);
+        std::printf("[brain] weapon cooldowns: %s (%u rows, hand=%u)\n",
+                    okcd ? cdpath : "DEFAULT (file missing → hand only)",
+                    static_cast<unsigned>(ms_cooldowns.n), static_cast<unsigned>(ms_cooldowns.hand_ticks));
+        (void)ms_cooldowns;  // consumed by the (deferred) melee auto-requester; the lookup is exercised in tests
+    }
     // ── SURVIVAL layer state (HARD mode) ────────────────────────────────────────────────────
     CombatState       combat_state{};         // SURVIVAL · Combat: target-lock hysteresis (cross-tick)
     VitalsState       vitals_state{};         // SURVIVAL · Vitals: eat hysteresis + the edible-id set
@@ -1930,11 +1953,68 @@ int main() {
             }
         }
 
+        // ── MOVEMENT_CATALOG P0 — MotionScript drive + safe-descent guard (one preemptible drive, D-12) ──
+        // Runs AFTER the survival tier: the survival veto ALWAYS wins (a script is preempted, never the
+        // reverse — MASTER_PLAN §1.3). In P0 the ONLY perception-gated auto-requester is the MLG fall-
+        // trigger (naturally dormant — fires only mid-fall with a water bucket; its InvLacks abort makes
+        // a false trigger harmless). melee_chain + swim_out are catalog+tested but NOT auto-triggered here
+        // (combat-drive / P1 integration). When no requester posts, this whole block is a strict no-op.
+        bool script_driving = false;
+        if (ctx.have_perception) {
+            // S3.3 safe-descent guard → SIGNAL to the blackboard (consumed by Recovery/task#7 later; this
+            // plan only surfaces it, it does NOT change Recovery's maneuver preference — D-16, one owner).
+            const bool mlg_active = (ms_state.active_id == motionscript::script_id::kMlgBucket);
+            const motionscript::DescentSignal ds =
+                motionscript::descent_guard(ctx.perception, mlg_active, descent_state);
+            bb.descent_hazard = ds.hazard;
+            bb.descent_drop   = ds.accum_drop;
+
+            // MLG auto-requester → POST to the blackboard ScriptRequest slot (the requester pattern the
+            // plan mandates; any drive/LLM-tier requester posts here the same way).
+            if (ms_state.active_id == 0u && !bb.script_request.active
+                    && !reflex_overriding && !survival_overriding
+                    && ctx.perception.vitals.fall_distance > motionscript::kMlgArmFall) {
+                std::uint32_t nbuckets = 0u;
+                const int nv = (ctx.perception.inv_count < sh::RawPerception::kMaxInv)
+                             ? static_cast<int>(ctx.perception.inv_count) : sh::RawPerception::kMaxInv;
+                for (int i = 0; i < nv; ++i)
+                    if (ctx.perception.inv[i].item_id == motionscript::item_id::kWaterBucket)
+                        nbuckets += ctx.perception.inv[i].count;
+                if (nbuckets > 0u) {
+                    bb.script_request.script_id = motionscript::script_id::kMlgBucket;
+                    bb.script_request.urgency   = 72.0f;   // above FALL(70), below LOW_HEALTH(80)
+                    bb.script_request.p0 = bb.script_request.p1 = bb.script_request.p2 = 0.0f;
+                    bb.script_request.active = true;
+                }
+            }
+            // Dispatch: a pending request activates the executor (idle → active) with its lease + params.
+            if (ms_state.active_id == 0u && bb.script_request.active) {
+                motionscript::activate(ms_catalog, bb.script_request.script_id, bb.script_request.urgency,
+                                       bb.script_request.p0, bb.script_request.p1, bb.script_request.p2,
+                                       ms_state);
+                bb.script_request.active = false;   // consumed (the running state owns the lifetime now)
+            }
+            // Drive: run the active script unless survival/reflex took the wheel (then PREEMPT it). A
+            // script only takes the wheel when its lease outranks the current planner action value.
+            if (ms_state.active_id != 0u) {
+                if (reflex_overriding || survival_overriding) {
+                    motionscript::abort_active(ms_state, &event_log, ctx.perception.game_tick, "preempt:survival");
+                } else if (ms_state.urgency_lease >= ctx.action_value) {
+                    const motionscript::StepResult sr = motionscript::step(
+                        ms_catalog, ctx.perception, bb.threat_urgency, ms_state, ctx.command, &event_log);
+                    if (sr.wrote_command) {
+                        script_driving = true;
+                        if (sr.bumped_seq) { ++ctx.command.seq; ctx.command_dirty = true; }
+                    }
+                }
+            }
+        }
+
         // Survival/reflex owns the wheel this tick → drop any craft/smelt the obtain or planner queued.
         // Else a stale craft_item/smelt_item leaks into a shelter/flee command (the agent "digs in for
         // the night" AND tries to craft a table — the craft never lands and the command is incoherent).
         // Survive first; resume making things when survival stands down.
-        if (reflex_overriding || survival_overriding) {
+        if (reflex_overriding || survival_overriding || script_driving) {
             ctx.command.craft_item = 0u;
             ctx.command.smelt_item = 0u;
         }
@@ -1946,7 +2026,7 @@ int main() {
         {
             OdcTick t{};
             t.have_perception   = ctx.have_perception;
-            t.reflex_overriding = reflex_overriding || survival_overriding;  // survival = a life-threat too: no inspect/halt
+            t.reflex_overriding = reflex_overriding || survival_overriding || script_driving;  // survival + an active MotionScript own the wheel: no inspect/halt over them
             t.px = ctx.perception.px; t.pz = ctx.perception.pz;
             t.game_tick         = ctx.perception.game_tick;
             t.inspect_active    = planner.inspect_active();
