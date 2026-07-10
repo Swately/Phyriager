@@ -523,8 +523,56 @@ static void test_w13_vertical_bounce_does_not_mask_stall() {
     }
 }
 
+// ── (w14) WD-C NoDisplacement — the has_move MASKING fix ─────────────────────────────────────────
+// The live dripstone stall interleaved walk attempts (move_commanded=1) with look-only scan / reveal
+// ticks (move_commanded=0). WD-B (move_track) drops its anchor on EACH non-move tick → move_level
+// never climbs (masked). WD-C (pos_track) TOLERATES the brief gaps → NoDisplacement escalates while
+// the position stays frozen, so recovery finally gets an honest stall to act on.
+static void test_w14_no_displacement_survives_interleaved_gaps() {
+    std::puts("--- w14: interleaved move/non-move with a FROZEN position → NoDisplacement (WD-B masked) ---");
+    sh::RawPerception p = make_perception(0.f, 64.f, 0.f);   // position never changes
+    WatchdogState st;
+    StuckSignal sig{};
+    // Alternate a commanded move (frozen) with a look-only tick (no move) — the scan-before-commit shape.
+    for (std::uint32_t i = 0; i < 4u * wd::kPosWindow; ++i) {
+        const bool move_cmd = (i % 2u == 0u);   // every other tick is a walk-in-place; the rest are scans
+        sig = watchdog_update(p, INT32_MIN, 0u, 0u, /*intent=*/false, st, move_cmd);
+    }
+    std::printf("  w14: reason=%u level=%u move_level=%u pos_level=%u\n",
+                static_cast<unsigned>(sig.reason), sig.level, st.move_level, st.pos_level);
+    check(sig.reason == StallReason::NoDisplacement, "w14a: NoDisplacement raised despite the interleaved gaps");
+    check(sig.level >= 1u,                           "w14b: it escalates (position frozen while trying)");
+    check(st.move_level == 0u,                       "w14c: WD-B (move_level) stayed MASKED — reset by each non-move tick");
+    check(st.pos_level  >= 1u,                        "w14d: WD-C (pos_level) accumulated across the gaps");
+    check(std::fabs(sig.escalated_urg - (wd::kUrgBase + static_cast<float>(sig.level) * wd::kUrgPerLevel)) < 0.01f,
+                                                     "w14e: urgency matches the shared kUrgBase/kUrgPerLevel formula");
+}
+
+// ── (w15) WD-C resets on a SUSTAINED idle run (a legit pause is not a stall) ─────────────────────
+static void test_w15_pos_track_resets_on_sustained_idle() {
+    std::puts("--- w15: sustained idle (no move commanded) resets WD-C — a legit pause is not NoDisplacement ---");
+    sh::RawPerception p = make_perception(0.f, 64.f, 0.f);
+    WatchdogState st;
+    // Arm WD-C with a continuous commanded-but-frozen run (also lights WD-B; both escalate together).
+    StuckSignal sig{};
+    for (std::uint32_t i = 0; i < wd::kPosWindow + 10u; ++i)
+        sig = watchdog_update(p, INT32_MIN, 0u, 0u, false, st, /*move=*/true);
+    check(st.pos_level >= 1u && st.have_pos_ref, "w15a: WD-C armed + escalated by the frozen commanded run");
+
+    // Now a SUSTAINED idle run (kPosIdleReset non-move ticks) — the agent legitimately paused.
+    for (std::uint32_t i = 0; i < wd::kPosIdleReset; ++i)
+        sig = watchdog_update(p, INT32_MIN, 0u, 0u, false, st, /*move=*/false);
+    std::printf("  w15: reason=%u level=%u pos_level=%u have_pos_ref=%d move_level=%u\n",
+                static_cast<unsigned>(sig.reason), sig.level, st.pos_level,
+                st.have_pos_ref ? 1 : 0, st.move_level);
+    check(st.pos_level == 0u,          "w15b: WD-C level cleared after the sustained idle");
+    check(!st.have_pos_ref,            "w15c: WD-C anchor dropped (fresh window next time it moves)");
+    check(sig.reason != StallReason::NoDisplacement, "w15d: no NoDisplacement claim on a legit pause");
+    check(sig.level == 0u,             "w15e: nothing stalled after the pause (WD-B also cleared)");
+}
+
 int main() {
-    std::puts("=== voyager_watchdog_test (WD-A/WD-B — ProgressWatchdog: goal-agnostic + move-effectiveness stall detector) ===");
+    std::puts("=== voyager_watchdog_test (WD-A/WD-B/WD-C — ProgressWatchdog: goal-agnostic + move-effectiveness + no-displacement stall detector) ===");
 
     test_w1_escalation_and_cap();
     test_w2_movement_resets();
@@ -539,6 +587,8 @@ int main() {
     test_w11_no_move_commanded_leaves_existing_behaviour_unchanged();
     test_w12_combine_move_dominates_when_more_escalated();
     test_w13_vertical_bounce_does_not_mask_stall();
+    test_w14_no_displacement_survives_interleaved_gaps();
+    test_w15_pos_track_resets_on_sustained_idle();
 
     if (failures == 0) { std::puts("\nvoyager_watchdog_test: all checks PASS."); return 0; }
     std::fprintf(stderr, "\nvoyager_watchdog_test: %d check(s) FAILED.\n", failures);

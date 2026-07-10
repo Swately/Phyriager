@@ -117,5 +117,45 @@ static constexpr int kReachCells = 1;
 //   dig_step == false → walk/step (has_move=1, move_x/z=step_x/z, jump if step_y elevated).
 void follow_step(const NavResult& nr, sh::RawCommand& out) noexcept;
 
+// ── TOUCH-NAV: learned-blocked cells (honest physics feedback) ──────────────────────────────────
+// The perception can mark a cell walkable (kWalkable) that the PHYSICS won't admit — a partial
+// collision (pointed dripstone) or a solid destination-head cell. A commanded WALK toward such a
+// cell produces ~0 real displacement (walk-in-place). That is 100 %-honest information — a human
+// feels the wall. When the brain detects that failed move-expectation it calls mark_blocked; the
+// nav then STOPS routing a walk INTO that world cell (link/greedy suppress it) and — since the cell
+// is solid-in-effect — lets the dig machinery mine a real way out instead (the agent has a pick).
+//
+// The store is a nav-local fixed ring (D-4, kTouchBlockCap) in BSS — NOT SeenMap: a learned-block
+// is an EPHEMERAL physics hypothesis that must DECAY (the world changes; dripstone is mineable) and
+// must NOT persist across a restart (that would leave stale phantom-walls), whereas SeenMap is
+// durable perception memory saved to disk. Different lifecycle → different home. The ONLY consumer
+// is the nav, so it lives here (D-16, one owner). World-keyed (the localmap window moves each tick).
+namespace touchnav {
+inline constexpr std::uint32_t kTouchBlockCap    = 64u;    // D-4 fixed ring capacity
+inline constexpr std::uint64_t kTouchBlockTtl    = 1200u;  // TTL in ticks (~60 s @ 20 Hz) — then decays
+} // namespace touchnav
+
+// Advance the learned-block clock to `now_tick` and drop expired entries. Call ~once per brain tick
+// BEFORE any local_nav* call so build_graph reads a current window (zero-alloc; noexcept).
+void local_nav_touch_tick(std::uint64_t now_tick) noexcept;
+
+// Mark the world cell (wx,wy,wz) blocked-in-effect (a commanded walk from (fx,fy,fz) did not move).
+// Refreshes the TTL if already present; evicts the soonest-expiring entry when full. Never no-ops on
+// a full ring. `now_tick` stamps the entry (expire = now + kTouchBlockTtl).
+void local_nav_mark_blocked(std::int32_t wx, std::int32_t wy, std::int32_t wz,
+                            std::int32_t fx, std::int32_t fy, std::int32_t fz,
+                            std::uint64_t now_tick) noexcept;
+
+// Clear the learned-block on the world cell (wx,wy,wz) if present (e.g. the agent just entered it →
+// it is walkable after all). No-op if absent. Also clears on world-reload via local_nav_clear_blocked.
+void local_nav_clear_blocked_cell(std::int32_t wx, std::int32_t wy, std::int32_t wz) noexcept;
+
+// Clear ALL learned-blocks (teleport / world reload / test reset).
+void local_nav_clear_blocked() noexcept;
+
+// Introspection (tests / telemetry): live (non-expired) count, and whether a world cell is blocked.
+[[nodiscard]] std::uint32_t local_nav_blocked_count() noexcept;
+[[nodiscard]] bool local_nav_is_blocked(std::int32_t wx, std::int32_t wy, std::int32_t wz) noexcept;
+
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3

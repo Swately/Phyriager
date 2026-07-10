@@ -92,6 +92,24 @@ static NavArena                      s_arena;                     // BFS flood f
 static phyriad::search::NodeId       s_cell_node[lm::kCells];     // cell idx → graph NodeId
 static phyriad::search::NodeId       s_path[kNavMaxNodes];        // A*/BFS result buffer
 
+// ── TOUCH-NAV: learned-blocked world cells (honest physics feedback; D-4 fixed ring, D-2 BSS) ──
+// A commanded WALK that produces ~0 real displacement is honest proof the destination cell is
+// solid-in-effect though perception marked it walkable. World-keyed (the localmap window moves each
+// tick); TTL-decayed (the world changes). Consumed by build_graph / link / greedy via s_blk below.
+namespace tn = phyriad::voyager::touchnav;
+struct TouchBlock {
+    std::int32_t  wx = 0, wy = 0, wz = 0;   // world block coords of the blocked cell
+    std::uint64_t expire = 0u;              // game tick at/after which this entry is stale (0 = empty)
+    std::uint8_t  from_dir = 0u;            // cardinal of the failed entry (telemetry only)
+};
+static TouchBlock   s_touch[tn::kTouchBlockCap];   // the ring (expire==0 → empty slot)
+static std::uint64_t s_now_tick = 0u;              // advanced by local_nav_touch_tick
+
+// Per-build_graph local projection of the live (non-expired) blocks that fall inside the window.
+// Recomputed once at the top of build_graph; membership is an O(≤s_n_blk) scan (usually 0–5).
+static std::uint32_t s_blk[tn::kTouchBlockCap];    // local cell indices of blocked cells in window
+static std::uint32_t s_n_blk = 0u;
+
 // ── Cell helpers ─────────────────────────────────────────────────────────────────────────────
 inline int  cell_of(int lx, int ly, int lz) noexcept {
     return (ly * lm::kSide + lz) * lm::kSide + lx;
@@ -120,6 +138,25 @@ inline bool is_solid_blocking(std::uint8_t cat) noexcept {
 }
 inline bool is_breakable(std::uint8_t cat) noexcept {
     return cat == bk::SOLID || cat == bk::STONE || cat == bk::LOG || cat == bk::ORE || cat == bk::SAND;
+}
+
+// ── TOUCH-NAV membership (the projected local set; recomputed per build_graph) ──────────────────
+// True when local cell index `ci` is currently a learned-blocked cell inside this window.
+inline bool blocked_local(int ci) noexcept {
+    for (std::uint32_t i = 0; i < s_n_blk; ++i)
+        if (s_blk[i] == static_cast<std::uint32_t>(ci)) return true;
+    return false;
+}
+// Project the live (non-expired) world ring into local cell indices for `map`'s window. O(cap).
+inline void refresh_blocked_local(const LocalMapPayload& map) noexcept {
+    s_n_blk = 0u;
+    for (std::uint32_t i = 0; i < tn::kTouchBlockCap; ++i) {
+        const TouchBlock& b = s_touch[i];
+        if (b.expire == 0u || b.expire <= s_now_tick) continue;     // empty or expired
+        const int lx = b.wx - map.origin_x, ly = b.wy - map.origin_y, lz = b.wz - map.origin_z;
+        if (!in_bounds(lx, ly, lz)) continue;                       // outside this window
+        s_blk[s_n_blk++] = static_cast<std::uint32_t>(cell_of(lx, ly, lz));
+    }
 }
 
 // ── ASCEND-MINING §1: honest column-clearance for a dig-step-up ─────────────────────────────────
@@ -163,8 +200,11 @@ inline float entry_malus(const LocalMapPayload& m, int lx, int ly, int lz) noexc
     return 0.0f;
 }
 // Add a directed edge from `from` to the walkable cell (tx,ty,tz) at `base` cost (+ lava-margin malus).
+// TOUCH-NAV: NEVER add a walk/step/drop/diag/jump edge INTO a learned-blocked cell — the physics
+// refused it (this one chokepoint suppresses every walk-type edge; the dig machinery routes instead).
 inline void link(std::uint32_t from, const LocalMapPayload& m, int tx, int ty, int tz, float base) noexcept {
     if (!walkable(m, tx, ty, tz)) return;                          // target must be a perceived stand cell
+    if (!in_bounds(tx, ty, tz) || blocked_local(cell_of(tx,ty,tz))) return;  // learned-blocked → no walk edge
     const phyriad::search::NodeId nb = s_cell_node[cell_of(tx,ty,tz)];
     if (nb != phyriad::search::kInvalidNode)
         s_graph.add_edge(from, nb, NavEdge{ base + entry_malus(m, tx, ty, tz) });
@@ -198,11 +238,16 @@ float hfn(phyriad::search::NodeId nid, void* c) noexcept {
 void build_graph(const LocalMapPayload& map) noexcept {
     new (&s_graph) NavGraph();                                         // placement-new: no heap alloc
     std::memset(s_cell_node, 0xFF, sizeof(s_cell_node));               // 0xFF = kInvalidNode (all-ones)
+    refresh_blocked_local(map);                                        // TOUCH-NAV: project live blocks into window
 
     // Pass 1: a node per walkable (perceived stand-here) cell, up to the cap.
+    // TOUCH-NAV: a learned-blocked cell gets NO walk node — if it is breakable it falls through to
+    // the dig-node machinery (Pass 1b) automatically; if it is phantom-air it is simply absent (the
+    // nav routes around it), which is exactly what kills the walk-in-place.
     const int n_cells = static_cast<int>(lm::kCells);
     for (int i = 0; i < n_cells; ++i) {
         if ((map.cell[i] & lm::kWalkable) == 0u) continue;
+        if (blocked_local(i)) continue;                               // learned-blocked → not a stand cell
         const phyriad::search::NodeId nid = s_graph.add_node(NavNode{static_cast<std::uint32_t>(i)});
         if (nid == phyriad::search::kInvalidNode) break;               // node cap reached
         s_cell_node[i] = nid;
@@ -281,7 +326,9 @@ void build_graph(const LocalMapPayload& map) noexcept {
         const std::uint8_t  raw_i  = map.cell[cell_i];
         const LC c = coord_of(static_cast<int>(cell_i));
 
-        if (raw_i & lm::kWalkable) {
+        // TOUCH-NAV: eff-walkable = perceived-walkable AND not learned-blocked. A blocked map-walkable
+        // cell (if it ever also became a dig node) takes the dig-node exit-edge branch, never the walk one.
+        if ((raw_i & lm::kWalkable) && !blocked_local(static_cast<int>(cell_i))) {
             // ── Walkable node: all existing movement edges ─────────────────────────────
             const bool self_head_clear = !is_solid_blocking(cell_cat(map, c.x, c.y + 1, c.z));
 
@@ -332,8 +379,9 @@ void build_graph(const LocalMapPayload& map) noexcept {
                     const phyriad::search::NodeId dig_nid = s_cell_node[dig_ci];
                     if (dig_nid != phyriad::search::kInvalidNode) {
                         const std::uint8_t drag = map.cell[dig_ci];
-                        // Only add a dig edge if the target is a dig node (solid, not walkable)
-                        if (!(drag & lm::kWalkable) && drag != 0u) {
+                        // Only add a dig edge if the target is a dig node (solid, not walkable — OR a
+                        // learned-blocked cell that is solid-in-effect though perception marked it walkable).
+                        if ((!(drag & lm::kWalkable) || blocked_local(dig_ci)) && drag != 0u) {
                             const std::uint8_t dcat = drag & lm::kCatMask;
                             if (is_breakable(dcat) && self_head_clear) {
                                 const float cost = dig_edge_cost(dcat);
@@ -668,6 +716,60 @@ NavResult local_nav(const sh::LocalMapPayload& map, float ax, float ay, float az
 // Exposed outside the anonymous namespace so it matches the header declaration.
 void local_nav_set_pick_tier(std::uint8_t tier) noexcept { s_pick_tier = tier; }
 
+// ── TOUCH-NAV public API (learned-blocked world cells; see LocalNav.hpp) ─────────────────────────
+void local_nav_touch_tick(std::uint64_t now_tick) noexcept {
+    s_now_tick = now_tick;
+    for (std::uint32_t i = 0; i < tn::kTouchBlockCap; ++i)              // decay: drop expired entries
+        if (s_touch[i].expire != 0u && s_touch[i].expire <= now_tick) s_touch[i] = TouchBlock{};
+}
+
+void local_nav_mark_blocked(std::int32_t wx, std::int32_t wy, std::int32_t wz,
+                            std::int32_t fx, std::int32_t fy, std::int32_t fz,
+                            std::uint64_t now_tick) noexcept {
+    (void)fy;
+    s_now_tick = now_tick;
+    const std::uint64_t exp = now_tick + tn::kTouchBlockTtl;
+    const int dx = wx - fx, dz = wz - fz;                               // failed-entry cardinal (telemetry)
+    const std::uint8_t dir = (dx > 0) ? 0u : (dx < 0) ? 1u : (dz > 0) ? 2u : 3u;
+    // Refresh the TTL if this cell is already tracked.
+    for (std::uint32_t i = 0; i < tn::kTouchBlockCap; ++i)
+        if (s_touch[i].expire != 0u && s_touch[i].wx == wx && s_touch[i].wy == wy && s_touch[i].wz == wz) {
+            s_touch[i].expire = exp; s_touch[i].from_dir = dir; return;
+        }
+    // Insert into the first empty slot.
+    for (std::uint32_t i = 0; i < tn::kTouchBlockCap; ++i)
+        if (s_touch[i].expire == 0u) { s_touch[i] = TouchBlock{wx, wy, wz, exp, dir}; return; }
+    // Ring full → evict the soonest-expiring entry (never a silent no-op).
+    std::uint32_t victim = 0u; std::uint64_t soonest = s_touch[0].expire;
+    for (std::uint32_t i = 1; i < tn::kTouchBlockCap; ++i)
+        if (s_touch[i].expire < soonest) { soonest = s_touch[i].expire; victim = i; }
+    s_touch[victim] = TouchBlock{wx, wy, wz, exp, dir};
+}
+
+void local_nav_clear_blocked_cell(std::int32_t wx, std::int32_t wy, std::int32_t wz) noexcept {
+    for (std::uint32_t i = 0; i < tn::kTouchBlockCap; ++i)
+        if (s_touch[i].expire != 0u && s_touch[i].wx == wx && s_touch[i].wy == wy && s_touch[i].wz == wz)
+            s_touch[i] = TouchBlock{};
+}
+
+void local_nav_clear_blocked() noexcept {
+    for (std::uint32_t i = 0; i < tn::kTouchBlockCap; ++i) s_touch[i] = TouchBlock{};
+}
+
+std::uint32_t local_nav_blocked_count() noexcept {
+    std::uint32_t n = 0u;
+    for (std::uint32_t i = 0; i < tn::kTouchBlockCap; ++i)
+        if (s_touch[i].expire != 0u && s_touch[i].expire > s_now_tick) ++n;
+    return n;
+}
+
+bool local_nav_is_blocked(std::int32_t wx, std::int32_t wy, std::int32_t wz) noexcept {
+    for (std::uint32_t i = 0; i < tn::kTouchBlockCap; ++i)
+        if (s_touch[i].expire > s_now_tick && s_touch[i].wx == wx && s_touch[i].wy == wy && s_touch[i].wz == wz)
+            return true;
+    return false;
+}
+
 // ── local_nav_escape ──────────────────────────────────────────────────────────────────────────
 // UB-A: committed escape toward the nearest perceived-open frontier. See LocalNav.hpp.
 //
@@ -935,7 +1037,10 @@ NavResult local_nav_micro(const sh::LocalMapPayload& m,
         const float ddx = nwx - gx, ddy = nwy - gy, ddz = nwz - gz;
         const float d2 = ddx*ddx + ddy*ddy + ddz*ddz;
 
-        if (raw & lm::kWalkable) {
+        // TOUCH-NAV: a learned-blocked neighbour is NOT a walk candidate (physics refused it). If it is
+        // breakable it falls to the dig branch below (mine it); if phantom-air it is simply skipped.
+        const bool blk = blocked_local(cell_of(nx, ny, nz));
+        if ((raw & lm::kWalkable) && !blk) {
             if (d2 < best_walk_d2) { best_walk_d2 = d2; best_walk = i; }
         } else if (is_breakable(cat) && s_pick_tier >= 1u) {
             // Breakable solid: adjacent by definition (all kMicNbrs offsets are |d|≤1).

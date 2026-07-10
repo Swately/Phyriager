@@ -170,7 +170,7 @@ int main() {
     // Enum → wire-name tables for the telemetry `prim` / `reason` string fields (EventLog is
     // domain-agnostic; the brain owns the enum vocabulary). kPrimName/kMethName are defined below
     // for the mind dashboard and reused here; the stall-reason names mirror StallReason.
-    static const char* const kStallName[] = {"None","NoMove","NoDepth","NoYield","Oscillating","MoveIneffective"};
+    static const char* const kStallName[] = {"None","NoMove","NoDepth","NoYield","Oscillating","MoveIneffective","NoDisplacement"};
 
     // ── S2 ProgressReader + P6 RouteGraph + P7 Lessons: the ADVANCEMENT_GRAPH read-back + persistent
     //    route graph + context-keyed lessons, wired into the live loop. Each DEGRADES to today's
@@ -493,6 +493,20 @@ int main() {
     LightState    light_state{};    // SURVIVAL · Light drive: torch-spacing + anti-thrash
     ExitState     exit_state{};     // SURVIVAL · Exit drive: anti-strand hysteresis
     WatchdogState watchdog_state{}; // INSTRUMENTAL: goal-stall window (escalates URG_UNBLOCK when boxed)
+    // TOUCH-NAV: honest-touch detector state (learned-blocked cells). A commanded WALK toward an
+    // adjacent cell that produces ~0 real horizontal displacement over kTouchStall commanded-walk
+    // ticks marks that world cell blocked-in-effect (local_nav_mark_blocked) so the nav stops routing
+    // a walk into it and mines a real way out instead. Tolerates brief non-walk gaps (scan/reveal).
+    struct TouchDetect {
+        bool          armed = false;
+        std::int32_t  dwx = 0, dwy = 0, dwz = 0;   // the destination world cell the walk keeps failing
+        float         anch_px = 0.f, anch_pz = 0.f;// position anchor for the net-displacement test
+        std::uint32_t move_ticks = 0u;             // commanded-walk-toward-dwx ticks with < eps net move
+        std::uint32_t idle_run = 0u;               // consecutive non-walk ticks (sustained → disarm)
+    } touch_detect{};
+    static constexpr std::uint32_t kTouchStall     = 20u;   // ~1 s of frozen walk toward the same cell → mark
+    static constexpr std::uint32_t kTouchIdleReset = 60u;   // sustained non-walk ticks → disarm (a real pause/dig)
+    static constexpr float         kTouchNetEps    = 0.6f;  // < 0.6 blocks net = "the walk didn't relocate me"
     std::uint16_t place_ids[24]; std::uint16_t n_place = 0;
     for (const char* nm : { "cobblestone","dirt","cobbled_deepslate","stone","oak_planks",
                             "spruce_planks","birch_planks","andesite","diorite","granite","netherrack","tuff" }) {
@@ -669,6 +683,13 @@ int main() {
 
         PlanKind plan_kind = PlanKind::NoPlan;   // FR-PHYRIAGER-11: the planner's verdict this tick
         if (ctx.have_perception) {
+            // TOUCH-NAV: advance the learned-block TTL clock BEFORE any local_nav* call this tick so
+            // build_graph reads a current window (expired blocks decay; the world changes).
+            local_nav_touch_tick(ctx.perception.game_tick);
+            // Clear-on-enter: the agent standing in a cell proves it is walkable after all → forget it.
+            local_nav_clear_blocked_cell(static_cast<std::int32_t>(std::floor(ctx.perception.px)),
+                                         static_cast<std::int32_t>(std::floor(ctx.perception.py)),
+                                         static_cast<std::int32_t>(std::floor(ctx.perception.pz)));
             // ── P4 telemetry: periodic position (route-reconstruction feed, ~every 5 s game time) ──
             // dim = 0: the perception ABI carries no dimension field yet (a PERCEPTION_CONTRACT
             // amendment, operator-gated) — emitted as overworld/0 and refined when that field lands.
@@ -1913,7 +1934,7 @@ int main() {
             const std::uint8_t sreason = static_cast<std::uint8_t>(stuck.reason);
             if (stuck.level != tel_stuck_level || sreason != tel_stuck_reason) {
                 event_log.stuck(ctx.perception.game_tick, stuck.level,
-                                (sreason < 6u) ? kStallName[sreason] : "None", stuck.escalated_urg);
+                                (sreason < 7u) ? kStallName[sreason] : "None", stuck.escalated_urg);
                 tel_stuck_level  = stuck.level;
                 tel_stuck_reason = sreason;
             }
@@ -1968,7 +1989,18 @@ int main() {
             const bool escape_boxed = (lm_d != nullptr)
                 ? lmwire::agent_enclosed(*lm_d, ctx.perception)
                 : (ctx.perception.vitals.can_see_sky == 0);
-            if (stuck.level > 0u && escape_boxed
+            // TOUCH-NAV un-mask: agent_enclosed() reads "not boxed" the instant ANY cardinal is a
+            // PERCEIVED-walkable cell — but the live pocket's phantom walkable cell (physics refused
+            // it) makes that read a LIE, so the escalation was computed-and-discarded forever. A
+            // commanded move that produced ZERO real displacement (WD-B MoveIneffective / WD-C
+            // NoDisplacement) is first-hand proof of enclosure-in-effect, MORE honest than the
+            // perception-derived gate → let it drive UNBLOCK even when agent_enclosed() says "open".
+            // Requires a COMMANDED move with no displacement (not a mere goal-NoMove), so it never
+            // fires on a legit idle pause; combined with the learned-block above, the re-plan then
+            // emits a DIG (mine out) instead of the phantom walk, breaking the escalate→fall cycle.
+            const bool honest_frozen = (stuck.reason == StallReason::NoDisplacement)
+                                    || (stuck.reason == StallReason::MoveIneffective);
+            if (stuck.level > 0u && (escape_boxed || honest_frozen)
                     && stuck.escalated_urg > best) { best = stuck.escalated_urg; which = 7; }
             if (which != 0) {
                 survival_overriding = true;
@@ -2313,6 +2345,66 @@ int main() {
                 static_cast<unsigned>(ctx.command.hold_slot),
                 static_cast<double>(ctx.perception.px), static_cast<double>(ctx.perception.pz),
                 ctx.command.say);
+        }
+
+        // ── TOUCH-NAV: honest-touch detector (learned-blocked cells) ──────────────────────────────
+        // Runs on the FINAL command each tick. A commanded WALK toward an adjacent cell that produces
+        // ~0 real horizontal displacement over kTouchStall commanded-walk ticks is honest proof the
+        // destination is solid-in-effect (perception marked it walkable; physics refused it — the live
+        // dripstone pocket). Marking it makes the nav stop the walk-in-place and mine a real way out.
+        if (ctx.have_perception) {
+            const bool is_walk = (ctx.command.has_move != 0u) && (ctx.command.walk != 0u)
+                              && (ctx.command.attack == 0u);
+            const std::int32_t acx = static_cast<std::int32_t>(std::floor(ctx.perception.px));
+            const std::int32_t acy = static_cast<std::int32_t>(std::floor(ctx.perception.py));
+            const std::int32_t acz = static_cast<std::int32_t>(std::floor(ctx.perception.pz));
+            // Immediate destination cell toward the commanded move target (sign-clamped to |d|≤1).
+            const std::int32_t tcx = static_cast<std::int32_t>(std::floor(ctx.command.move_x));
+            const std::int32_t tcz = static_cast<std::int32_t>(std::floor(ctx.command.move_z));
+            const std::int32_t adx = (tcx > acx) - (tcx < acx);
+            const std::int32_t adz = (tcz > acz) - (tcz < acz);
+            if (is_walk && (adx != 0 || adz != 0)) {
+                touch_detect.idle_run = 0u;
+                const std::int32_t dwx = acx + adx;
+                const std::int32_t dwz = acz + adz;
+                // NOTE (foot-vs-head): a walk's destination is the FOOT cell (acy) for a level step OR
+                // acy+1 for a step-up. We do NOT trust command.jump to disambiguate — follow_step
+                // (LocalNav.cpp) sets jump whenever the ABSOLUTE step_y>0.4 (always true; a known quirk,
+                // re-corrected only on the run_dig_nav path), so it is unreliable on the escape path.
+                // Track the destination COLUMN (dwx,dwz) and, on a confirmed stall, block BOTH the foot
+                // AND the step-up cell so the walk edge is suppressed whichever level the nav routed to.
+                if (!touch_detect.armed || dwx != touch_detect.dwx || dwz != touch_detect.dwz) {
+                    touch_detect.armed = true;                       // new destination column → fresh window
+                    touch_detect.dwx = dwx; touch_detect.dwy = acy; touch_detect.dwz = dwz;
+                    touch_detect.anch_px = ctx.perception.px; touch_detect.anch_pz = ctx.perception.pz;
+                    touch_detect.move_ticks = 0u;
+                } else {
+                    const float ddx = ctx.perception.px - touch_detect.anch_px;
+                    const float ddz = ctx.perception.pz - touch_detect.anch_pz;
+                    if (ddx*ddx + ddz*ddz >= kTouchNetEps * kTouchNetEps) {
+                        touch_detect.anch_px = ctx.perception.px;    // the walk relocated me → no wall here
+                        touch_detect.anch_pz = ctx.perception.pz;
+                        touch_detect.move_ticks = 0u;
+                    } else if (++touch_detect.move_ticks >= kTouchStall) {
+                        // Block the destination column at BOTH the foot and the step-up level.
+                        local_nav_mark_blocked(dwx, acy,     dwz, acx, acy, acz, ctx.perception.game_tick);
+                        local_nav_mark_blocked(dwx, acy + 1, dwz, acx, acy, acz, ctx.perception.game_tick);
+                        std::fprintf(stderr, "[brain] TOUCH-NAV learned-blocked (%d,%d/%d,%d) from (%d,%d,%d) "
+                            "— walk-in-place %u ticks; %u live blocks\n",
+                            static_cast<int>(dwx), static_cast<int>(acy), static_cast<int>(acy + 1),
+                            static_cast<int>(dwz), static_cast<int>(acx), static_cast<int>(acy),
+                            static_cast<int>(acz), static_cast<unsigned>(kTouchStall),
+                            static_cast<unsigned>(local_nav_blocked_count()));
+                        touch_detect.anch_px = ctx.perception.px;    // re-anchor; a persisting walk re-marks (refreshes TTL)
+                        touch_detect.anch_pz = ctx.perception.pz;
+                        touch_detect.move_ticks = 0u;
+                    }
+                }
+            } else if (touch_detect.armed) {
+                // Not a walk-toward-a-cell this tick (scan/dig/idle). Tolerate a brief gap; a SUSTAINED
+                // idle run disarms (a real pause or a committed dig — not a walk-in-place).
+                if (++touch_detect.idle_run >= kTouchIdleReset) touch_detect.armed = false;
+            }
         }
 
         // ── S10 MotionSense (FG-adapted, CPU): residual-motion regions over frame.v1 ──────────

@@ -980,6 +980,155 @@ static void test_micro_zero_alloc() {
     local_nav_set_pick_tier(0);
 }
 
+// ── TOUCH-NAV: learned-blocked cells (tn-1..tn-5) ───────────────────────────────────────────────
+// The perception can mark a cell walkable that the PHYSICS refuses (dripstone / solid head). A
+// commanded walk-in-place toward it → local_nav_mark_blocked → the nav must stop routing a walk INTO
+// that world cell (re-route or dig out). World-keyed + TTL-decayed. Origin 0 in these maps → world==local.
+
+// ── tn-1: a learned-block on the straight-east phantom → A* RE-ROUTES via the z+1 detour ─────────
+static void test_touch_reroute() {
+    std::puts("--- tn-1: learned-block on the phantom-walkable step → A* re-routes (no walk-in-place) ---");
+    local_nav_clear_blocked();
+    local_nav_set_pick_tier(0);
+    local_nav_touch_tick(1000u);
+    shm::LocalMapPayload m = make_empty_map(0, 0, 0);
+    // Straight east corridor + a parallel z+1 detour lane that rejoins at the goal.
+    for (int x = 0; x <= 3; ++x) { set_walkable(m, kA + x, kA, kA); set_walkable(m, kA + x, kA, kA + 1); }
+    const float ax = kA + 0.5f, ay = kA, az = kA + 0.5f;
+    const float gx = kA + 3 + 0.5f, gy = kA, gz = kA + 0.5f;   // goal straight east
+
+    const NavResult base = local_nav_micro(m, ax, ay, az, gx, gy, gz, s_arena);
+    std::printf("  tn-1 baseline step=(%.1f,%.1f) dig=%d\n",
+                static_cast<double>(base.step_x), static_cast<double>(base.step_z), base.dig_step);
+    check(base.has_path && !base.dig_step && base.step_x > ax
+              && std::fabs(base.step_z - az) < 0.4f,
+          "tn-1a: baseline walks STRAIGHT east into the phantom (step_x advances, step_z level)");
+
+    // A commanded walk toward (kA+1,kA,kA) kept failing → learn it blocked.
+    local_nav_mark_blocked(kA + 1, kA, kA, kA, kA, kA, 1000u);
+    check(local_nav_is_blocked(kA + 1, kA, kA) && local_nav_blocked_count() == 1u,
+          "tn-1b: the cell is now a live learned-block");
+    const NavResult blk = local_nav_micro(m, ax, ay, az, gx, gy, gz, s_arena);
+    std::printf("  tn-1 blocked step=(%.1f,%.1f) dig=%d has_path=%d\n",
+                static_cast<double>(blk.step_x), static_cast<double>(blk.step_z),
+                blk.dig_step, blk.has_path);
+    check(blk.has_path, "tn-1c: still has_path (the z+1 detour is found)");
+    check(blk.step_z > az + 0.4f,
+          "tn-1d: the step DEVIATES onto the detour (step_z advances) — the walk-in-place is killed");
+    check(!(std::fabs(blk.step_x - (kA + 1 + 0.5f)) < 0.01f
+            && std::fabs(blk.step_z - az) < 0.01f && !blk.dig_step),
+          "tn-1e: the emitted step is NOT the straight walk into the blocked cell");
+    local_nav_clear_blocked();
+}
+
+// ── tn-2: a learned-block forces a DIG-OUT when digging is the closer route ──────────────────────
+static void test_touch_forces_dig_out() {
+    std::puts("--- tn-2: learned-block on the phantom → greedy DIGS the real (east-down) rock ---");
+    local_nav_clear_blocked();
+    local_nav_set_pick_tier(1);
+    local_nav_touch_tick(2000u);
+    shm::LocalMapPayload m = make_empty_map(0, 0, 0);
+    set_walkable(m, kA, kA, kA);            // agent
+    set_walkable(m, kA + 1, kA, kA);       // phantom walkable (physics refuses it)
+    set_cat(m, kA + 1, kA - 1, kA, bk::STONE);  // real breakable rock, east-down (the honest way out)
+    const float ax = kA + 0.5f, ay = kA, az = kA + 0.5f;
+    const float gx = kA + 4 + 0.5f, gy = kA, gz = kA + 0.5f;   // goal level-east
+
+    const NavResult base = local_nav_micro(m, ax, ay, az, gx, gy, gz, s_arena);
+    std::printf("  tn-2 baseline step=(%.1f,%.1f,%.1f) dig=%d\n", static_cast<double>(base.step_x),
+                static_cast<double>(base.step_y), static_cast<double>(base.step_z), base.dig_step);
+    check(base.has_path && !base.dig_step && base.step_x > ax
+              && std::fabs(base.step_y - static_cast<float>(kA)) < 0.01f,
+          "tn-2a: baseline WALKS level-east into the phantom (no dig — the walk looks free)");
+
+    local_nav_mark_blocked(kA + 1, kA, kA, kA, kA, kA, 2000u);
+    const NavResult blk = local_nav_micro(m, ax, ay, az, gx, gy, gz, s_arena);
+    std::printf("  tn-2 blocked step=(%.1f,%.1f,%.1f) dig=%d has_path=%d\n",
+                static_cast<double>(blk.step_x), static_cast<double>(blk.step_y),
+                static_cast<double>(blk.step_z), blk.dig_step, blk.has_path);
+    check(blk.has_path && blk.dig_step, "tn-2b: DIG step emitted (mine the real rock, not the phantom)");
+    check(std::fabs(blk.step_y - static_cast<float>(kA - 1)) < 0.01f
+              && std::fabs(blk.step_x - (kA + 1 + 0.5f)) < 0.01f,
+          "tn-2c: the dig targets the east-down breakable rock (staircase-descend toward the goal)");
+    local_nav_clear_blocked();
+    local_nav_set_pick_tier(0);
+}
+
+// ── tn-3: TTL/decay — the world changes (dripstone is mineable), so a learned-block EXPIRES ───────
+static void test_touch_ttl_decay() {
+    std::puts("--- tn-3: a learned-block decays after its TTL → the walk resumes ---");
+    local_nav_clear_blocked();
+    local_nav_set_pick_tier(0);
+    shm::LocalMapPayload m = make_empty_map(0, 0, 0);
+    for (int x = 0; x <= 3; ++x) set_walkable(m, kA + x, kA, kA);   // straight east corridor
+    const float ax = kA + 0.5f, ay = kA, az = kA + 0.5f;
+    const float gx = kA + 3 + 0.5f, gy = kA, gz = kA + 0.5f;
+
+    local_nav_touch_tick(5000u);
+    local_nav_mark_blocked(kA + 1, kA, kA, kA, kA, kA, 5000u);
+    check(local_nav_blocked_count() == 1u, "tn-3a: block live right after marking");
+    const NavResult blk = local_nav_micro(m, ax, ay, az, gx, gy, gz, s_arena);
+    check(!(std::fabs(blk.step_x - (kA + 1 + 0.5f)) < 0.01f && !blk.dig_step),
+          "tn-3b: while live, the straight-east walk is suppressed");
+
+    // Advance the clock past the TTL — the world may have changed; forget the hypothesis.
+    local_nav_touch_tick(5000u + touchnav::kTouchBlockTtl + 1u);
+    check(local_nav_blocked_count() == 0u && !local_nav_is_blocked(kA + 1, kA, kA),
+          "tn-3c: the block DECAYED after its TTL");
+    const NavResult aft = local_nav_micro(m, ax, ay, az, gx, gy, gz, s_arena);
+    std::printf("  tn-3 after-decay step=(%.1f,%.1f) dig=%d\n",
+                static_cast<double>(aft.step_x), static_cast<double>(aft.step_z), aft.dig_step);
+    check(aft.has_path && !aft.dig_step && aft.step_x > ax && std::fabs(aft.step_z - az) < 0.4f,
+          "tn-3d: after decay the straight-east walk resumes (no stale phantom-wall)");
+    local_nav_clear_blocked();
+}
+
+// ── tn-4: clear-on-enter — standing in a cell proves it walkable → the block is dropped ──────────
+static void test_touch_clear_on_enter() {
+    std::puts("--- tn-4: clear a learned-block explicitly (clear-on-enter) ---");
+    local_nav_clear_blocked();
+    local_nav_touch_tick(7000u);
+    local_nav_mark_blocked(kA + 1, kA, kA, kA, kA, kA, 7000u);
+    check(local_nav_blocked_count() == 1u && local_nav_is_blocked(kA + 1, kA, kA),
+          "tn-4a: block live before clear");
+    local_nav_clear_blocked_cell(kA + 1, kA, kA);
+    check(local_nav_blocked_count() == 0u && !local_nav_is_blocked(kA + 1, kA, kA),
+          "tn-4b: clear-on-enter drops the block");
+    // A different cell is untouched by the targeted clear.
+    local_nav_mark_blocked(kA + 1, kA, kA, kA, kA, kA, 7000u);
+    local_nav_mark_blocked(kA - 1, kA, kA, kA, kA, kA, 7000u);
+    local_nav_clear_blocked_cell(kA + 1, kA, kA);
+    check(local_nav_blocked_count() == 1u && local_nav_is_blocked(kA - 1, kA, kA),
+          "tn-4c: the targeted clear leaves other blocks intact");
+    local_nav_clear_blocked();
+}
+
+// ── tn-5: zero-alloc holds with a live learned-block projected into the graph (D-2) ──────────────
+static void test_touch_zero_alloc() {
+    std::puts("--- tn-5: zero-alloc across local_nav_micro calls WITH a live block (D-2) ---");
+    local_nav_clear_blocked();
+    local_nav_set_pick_tier(1);
+    local_nav_touch_tick(9000u);
+    shm::LocalMapPayload m = make_empty_map(0, 0, 0);
+    set_walkable(m, kA, kA, kA);
+    set_walkable(m, kA + 1, kA, kA);
+    set_cat(m, kA + 1, kA - 1, kA, bk::STONE);
+    local_nav_mark_blocked(kA + 1, kA, kA, kA, kA, kA, 9000u);
+    const float ax = kA + 0.5f, ay = kA, az = kA + 0.5f;
+    const float gx = kA + 4 + 0.5f, gy = kA, gz = kA + 0.5f;
+
+    g_allocs = 0; g_count = true;
+    volatile int sink = 0;
+    for (int i = 0; i < 8; ++i)
+        sink += local_nav_micro(m, ax, ay, az, gx, gy, gz, s_arena).dig_step ? 1 : 0;
+    g_count = false;
+    (void)sink;
+    std::printf("  tn-5 allocations across 8 blocked-graph calls = %zu\n", g_allocs);
+    check(g_allocs == 0u, "tn-5: learned-block projection + build_graph stay zero-alloc (D-2)");
+    local_nav_clear_blocked();
+    local_nav_set_pick_tier(0);
+}
+
 int main() {
     std::puts("=== voyager_localnav_test (Foundation B1a — LocalNav path analysis) ===");
 
@@ -1022,6 +1171,12 @@ int main() {
     test_micro_unknown_not_targeted();
     test_micro_lava_not_targeted();
     test_micro_zero_alloc();
+    // TOUCH-NAV — learned-blocked cells (tn-1..tn-5)
+    test_touch_reroute();
+    test_touch_forces_dig_out();
+    test_touch_ttl_decay();
+    test_touch_clear_on_enter();
+    test_touch_zero_alloc();
 
     if (failures == 0) { std::puts("\nvoyager_localnav_test: all checks PASS."); return 0; }
     std::fprintf(stderr, "\nvoyager_localnav_test: %d check(s) FAILED.\n", failures);

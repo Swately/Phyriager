@@ -195,6 +195,54 @@ std::uint8_t move_track(const shm::RawPerception& p, bool move_commanded,
     return st.move_level;
 }
 
+// pos_track — WD-C: tolerant position-stall tracker → NoDisplacement (step 7b). Sibling of move_track
+// but IMMUNE to a single non-move tick (the masking WD-B succumbs to): it accumulates only the
+// commanded-move ticks that fail to relocate and only drops the anchor after kPosIdleReset SUSTAINED
+// idle ticks (a genuine pause). Horizontal-only (a vertical bounce is not the move landing). Because
+// kPosWindow == kMoveIneffWindow, in a CONTINUOUS freeze pos_level tracks move_level exactly (the
+// combine reports MoveIneffective on that tie); pos_level only OUTRUNS move_level when a non-move
+// tick reset WD-B's anchor while WD-C held — precisely the scan/reveal-interleaved stall.
+std::uint8_t pos_track(const shm::RawPerception& p, bool move_commanded,
+                       WatchdogState& st) noexcept {
+    constexpr float kPosEps2 = wd::kPosEps * wd::kPosEps;
+    constexpr std::uint32_t kMax = static_cast<std::uint32_t>(wd::kMaxStuckLevel);
+
+    if (move_commanded) {
+        st.pos_idle_run = 0u;
+        if (!st.have_pos_ref) {                       // first commanded-move tick → anchor here
+            st.pos_ref_px = p.px; st.pos_ref_pz = p.pz;
+            st.have_pos_ref = true; st.pos_move_ticks = 0u; st.pos_level = 0u;
+            return 0u;
+        }
+        const float dx = p.px - st.pos_ref_px, dz = p.pz - st.pos_ref_pz;
+        if (dx*dx + dz*dz >= kPosEps2) {              // relocated → re-anchor, clear
+            st.pos_ref_px = p.px; st.pos_ref_pz = p.pz;
+            st.pos_move_ticks = 0u; st.pos_level = 0u;
+            return 0u;
+        }
+        ++st.pos_move_ticks;                          // commanded-but-frozen
+        const std::uint32_t raw_lv = st.pos_move_ticks / wd::kPosWindow;
+        st.pos_level = static_cast<std::uint8_t>(raw_lv < kMax ? raw_lv : kMax);
+        return st.pos_level;
+    }
+
+    // Not commanded this tick — TOLERATE a brief gap (a look-only scan / reveal-sweep). Do NOT drop
+    // the anchor on a single non-move tick; only a SUSTAINED idle run counts as a legit pause.
+    if (!st.have_pos_ref) return 0u;                  // never armed
+    ++st.pos_idle_run;
+    if (st.pos_idle_run >= wd::kPosIdleReset) {       // sustained idle → legit pause → reset
+        st.have_pos_ref = false; st.pos_move_ticks = 0u; st.pos_level = 0u; st.pos_idle_run = 0u;
+        return 0u;
+    }
+    // Brief gap: honour a real relocation during it, otherwise HOLD the accumulated level so the next
+    // commanded-move tick resumes (this is the immunity that survives the has_move masking).
+    const float dx = p.px - st.pos_ref_px, dz = p.pz - st.pos_ref_pz;
+    if (dx*dx + dz*dz >= kPosEps2) {
+        st.pos_ref_px = p.px; st.pos_ref_pz = p.pz; st.pos_move_ticks = 0u; st.pos_level = 0u;
+    }
+    return st.pos_level;
+}
+
 } // namespace
 
 // ── watchdog_update ───────────────────────────────────────────────────────────────────────────────
@@ -205,13 +253,21 @@ StuckSignal watchdog_update(const shm::RawPerception& p, std::int32_t target_y,
     // Step 1–6: the original goal-intent tracker, unchanged (always updates st's goal fields).
     const StuckSignal goal_sig = goal_track(p, target_y, goal_item, goal_count, intent_active, st);
 
-    // Step 7: the new, independent move-effectiveness tracker (always updates st's move fields).
+    // Step 7: the independent move-effectiveness tracker (WD-B; always updates st's move fields).
     const std::uint8_t move_lv = move_track(p, move_commanded, st);
+    // Step 7b: the tolerant position-stall tracker (WD-C; always updates st's pos fields).
+    const std::uint8_t pos_lv = pos_track(p, move_commanded, st);
 
-    // Step 8: combine — whichever tracker is more escalated wins the reported reason. When both
-    // are equally stalled (move_lv == goal level, > 0) MoveIneffective wins the tie — it is the
-    // raw safety-net signal and should surface once it catches up to the goal-intent read. The
-    // common non-stalled tick (both 0) falls through to the goal tracker's {0, None, 0}.
+    // Step 8: combine — the most-escalated tracker wins the reported reason. Tie-break order:
+    // NoDisplacement leads ONLY when it STRICTLY outruns MoveIneffective (the interleaved-reset case
+    // WD-B loses — that is the whole point of WD-C); otherwise MoveIneffective wins ties over goal
+    // NoMove (preserving WD-B semantics); the non-stalled tick (all 0) falls through to {0,None,0}.
+    // (Both NoDisplacement and MoveIneffective un-mask recovery in the brain, so this tie-break only
+    // selects the reported NAME, never whether recovery runs.)
+    if (pos_lv > 0u && pos_lv > move_lv && pos_lv >= goal_sig.level) {
+        const float urg = wd::kUrgBase + static_cast<float>(pos_lv) * wd::kUrgPerLevel;
+        return StuckSignal{ pos_lv, StallReason::NoDisplacement, urg };
+    }
     if (move_lv > 0u && move_lv >= goal_sig.level) {
         const float urg = wd::kUrgBase + static_cast<float>(move_lv) * wd::kUrgPerLevel;
         return StuckSignal{ move_lv, StallReason::MoveIneffective, urg };

@@ -30,8 +30,19 @@
 // or sibling modules. NOTE for whoever next holds phyriager_brain.cpp: wiring `move_commanded` at
 // the watchdog_update() call site (pass `ctx.command.has_move != 0u || ctx.command.walk != 0u`) is
 // what makes WD-B live; until then it defaults to false (inert, byte-for-byte the old behaviour).
-// The `kStallName[]` telemetry table + its `sreason < 5u` bound (phyriager_brain.cpp) also need a
-// 6th entry ("MoveIneffective") + `< 6u` for the new reason to show up by NAME in EventLog "stuck".
+// The `kStallName[]` telemetry table + its `sreason < N` bound (phyriager_brain.cpp) also need the
+// appended entries ("MoveIneffective", "NoDisplacement") + a `< 7u` bound for the new reasons to show
+// up by NAME in EventLog "stuck".
+//
+// WD-C (touch-nav masking fix, resolutor-touchnav 2026-07-10): the live agent sat frozen in a
+// dripstone pocket for hours because a phantom perceived-walkable cell (physics refused it) both (a)
+// made the nav emit a walk-in-place and (b) made lmwire::agent_enclosed() read "not boxed" (a
+// walkable cardinal exists), so the UNBLOCK drive that consumes the escalation was gated OFF even
+// though WD-A/WD-B escalated — and WD-B's anchor was reset by the interleaved scan/reveal ticks
+// (has_move=0). WD-C is a tolerant position-stall tracker → StallReason::NoDisplacement that survives
+// those gaps; the brain then treats a NoDisplacement/MoveIneffective stall as honest proof of
+// enclosure-in-effect (bypassing agent_enclosed) so recovery ACTUALLY runs. See move_track's sibling
+// pos_track in ProgressWatchdog.cpp.
 #pragma once
 #include "voyager/ShmChannels.hpp"    // shm::RawPerception (px/py/pz, inv)
 #include <cstdint>
@@ -50,12 +61,25 @@ inline constexpr float         kUrgPerLevel   = 12.0f; // +12 per level → L1=3
 // WD-B — move-effectiveness tracker (independent of goal intent; see StallReason::MoveIneffective).
 inline constexpr std::uint32_t kMoveIneffWindow = 60u;  // ~3 s of commanded-but-frozen move per level (20 Hz)
 inline constexpr float         kMoveIneffEps    = 0.5f; // <0.5 blocks net over the window = "ineffective move"
+// WD-C — tolerant position-stall tracker (StallReason::NoDisplacement). Unlike WD-B it does NOT drop
+// its anchor on a SINGLE non-move tick (a look-only scan / reveal-sweep interleaved with walk
+// attempts): it accumulates only the commanded-move ticks that failed to relocate, and only resets
+// after a SUSTAINED idle run (a genuine pause). This is what stays immune to the has_move masking —
+// the escalation survives the yaw-sweep and the scan-before-commit ticks that reset the brittle WD-B.
+inline constexpr std::uint32_t kPosWindow    = 60u;  // commanded-move-but-frozen ticks per level (== kMoveIneffWindow,
+                                                     // so in a CONTINUOUS freeze pos_level == move_level and
+                                                     // MoveIneffective wins the tie; NoDisplacement only leads when
+                                                     // WD-B's brittle anchor was reset by an interleaved non-move tick)
+inline constexpr float         kPosEps       = 0.6f; // <0.6 blocks net horizontal over the window = "no displacement"
+inline constexpr std::uint32_t kPosIdleReset = 60u;  // sustained non-move ticks that count as a legit pause → reset
 } // namespace wd
 
 // ── Why the agent is stalled (v1: NoMove is the primary signal; Oscillating is a future refinement).
-// MoveIneffective (WD-B) appended at the end — do not renumber the earlier values, the wire-name
-// table + bound check in phyriager_brain.cpp key off the ordinal.
-enum class StallReason : std::uint8_t { None, NoMove, NoDepth, NoYield, Oscillating, MoveIneffective };
+// MoveIneffective (WD-B) and NoDisplacement (WD-C) appended at the end — do not renumber the earlier
+// values, the wire-name table + bound check in phyriager_brain.cpp key off the ordinal.
+enum class StallReason : std::uint8_t {
+    None, NoMove, NoDepth, NoYield, Oscillating, MoveIneffective, NoDisplacement
+};
 
 // ── StuckSignal: the escalating stall report (POD, D-8) ─────────────────────────────────────────
 struct StuckSignal {
@@ -89,6 +113,17 @@ struct WatchdogState {
     float         move_ref_pz      = 0.f;
     std::uint32_t move_stall_ticks = 0u;     // ticks since the move anchor with < kMoveIneffEps net displacement
     std::uint8_t  move_level       = 0u;     // current move-ineffective escalation level (mirrors goal `level`)
+
+    // WD-C: tolerant position-stall tracking (StallReason::NoDisplacement). Like WD-B it is driven by
+    // move_commanded, but it TOLERATES brief non-move gaps (a scan/reveal tick) — it accumulates only
+    // commanded-move-but-frozen ticks and only drops the anchor after kPosIdleReset sustained idle
+    // ticks. That immunity to a single has_move=0 tick is what survives the masking WD-B succumbs to.
+    bool          have_pos_ref   = false;  // is the position-window anchor set?
+    float         pos_ref_px     = 0.f;    // position-window anchor
+    float         pos_ref_pz     = 0.f;
+    std::uint32_t pos_move_ticks = 0u;     // commanded-move ticks since the anchor with < kPosEps net displacement
+    std::uint32_t pos_idle_run   = 0u;     // consecutive non-move ticks (a sustained run → legit pause → reset)
+    std::uint8_t  pos_level      = 0u;     // current no-displacement escalation level
 };
 static_assert(std::is_standard_layout_v<WatchdogState>, "WatchdogState POD (D-8)");
 
