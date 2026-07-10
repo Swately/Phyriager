@@ -140,6 +140,7 @@ int main() {
     //   set PHYRIAGER_OLLAMA_ENDPOINT=http://localhost:11435/api/chat
     const char* env_model = std::getenv("PHYRIAGER_OLLAMA_MODEL");
     const char* env_ep    = std::getenv("PHYRIAGER_OLLAMA_ENDPOINT");
+    const char* env_vlm   = std::getenv("PHYRIAGER_VLM_ENDPOINT");   // OLA-2 run header (telemetry only)
     if (env_model) planner.set_model(env_model);
     if (env_ep)    planner.ollama.set_endpoint(env_ep);
     std::printf("[brain] LLM: model='%s' endpoint='%s'\n",
@@ -187,6 +188,39 @@ int main() {
         const char* base = world_dir;
         for (const char* q = world_dir; *q; ++q) if (*q == '/' || *q == '\\') base = q + 1;
         std::snprintf(world_key, sizeof(world_key), "%s", (base && base[0]) ? base : "world");
+    }
+
+    // ── OLA-2 telemetry: the one-shot "run" header (emit ONCE, right after open()). commit = env
+    // PHYRIAGER_BUILD_COMMIT if set, else the repo's .git HEAD read COLD here (fallback "unknown");
+    // ep/vlm = the LLM/VLM endpoints; world = world_key; note = the run-shaping flags. Cold path
+    // (once, at startup) — a small stack read is fine; the emit itself is the pinned zero-alloc line.
+    if (event_log.is_open()) {
+        char commit[64] = "unknown";
+        if (const char* bc = std::getenv("PHYRIAGER_BUILD_COMMIT"); bc && bc[0]) {
+            std::snprintf(commit, sizeof(commit), "%s", bc);
+        } else if (std::FILE* hf = std::fopen("G:/Phyriager/.git/HEAD", "rb")) {
+            char head[256] = {}; const std::size_t hn = std::fread(head, 1, sizeof(head) - 1, hf); std::fclose(hf);
+            head[hn] = '\0';
+            for (char* q = head; *q; ++q) if (*q == '\n' || *q == '\r') { *q = '\0'; break; }
+            if (std::strncmp(head, "ref: ", 5) == 0) {   // symbolic HEAD → resolve the ref file
+                char refpath[320];
+                std::snprintf(refpath, sizeof(refpath), "G:/Phyriager/.git/%s", head + 5);
+                if (std::FILE* rf = std::fopen(refpath, "rb")) {
+                    char sha[64] = {}; const std::size_t sn = std::fread(sha, 1, sizeof(sha) - 1, rf); std::fclose(rf);
+                    sha[sn] = '\0';
+                    for (char* q = sha; *q; ++q) if (*q == '\n' || *q == '\r' || *q == ' ') { *q = '\0'; break; }
+                    if (sha[0]) std::snprintf(commit, sizeof(commit), "%.12s", sha);
+                }
+            } else if (head[0]) {   // detached HEAD → the raw SHA
+                std::snprintf(commit, sizeof(commit), "%.12s", head);
+            }
+        }
+        const char* bs_env = std::getenv("PHYRIAGER_BUILD_STRUCTURE");
+        char note[160];
+        std::snprintf(note, sizeof(note), "model=%s ext_plan=1 build=%s world_dir=%s",
+                      planner.model_, (bs_env && bs_env[0]) ? bs_env : "none", world_dir);
+        event_log.run(0u, commit, env_ep ? env_ep : "http://localhost:11434/api/chat (default)",
+                      env_vlm ? env_vlm : "(none)", world_key, note);
     }
 
     // P7 Lessons (S8): context-keyed knowledge store; top-K injected into the planner digest. load()
@@ -497,6 +531,50 @@ int main() {
     GoalBitset    adv_done{};                   // done-bitset over the WorldGraph goal-index space (from the save)
     GoalBitset    adv_emitted{};                // which goal indices already emitted an "adv" event (dedup, monotonic)
 
+    // ── OLA-2 telemetry cross-tick state (the 12 new EventLog kinds wired below) ─────────────────
+    // ALL fixed buffers → zero heap on the emit path (EventLog D-2 contract); every emit is on-change
+    // or window-aggregated (never per-tick raw). See the honest-gap notes at each emit site.
+    struct TelInv { std::uint16_t item; std::int32_t n; };
+    static TelInv tel_inv[48];                  // last-known held counts (distinct held items ≤ kMaxInv + headroom)
+    int           tel_inv_n = 0;                // # valid entries in tel_inv
+    bool          tel_inv_primed = false;       // first perception → full snapshot, then diff
+    std::uint64_t tel_inv_snap_tick = 0u;       // last full-snapshot tick
+    std::uint64_t tel_inv_seen_tick = 0u;       // last game_tick we diffed (skip re-diffing a torn/repeat snap)
+    constexpr std::uint64_t kInvSnapTicks = 6000u;   // ~5 min game time between full re-snapshots
+    // env (on any quantized change): last-emitted fields (−1 = unprimed).
+    std::int32_t  tel_env_todb = -1, tel_env_isday = -1, tel_env_bl = -1, tel_env_wx = -1,
+                  tel_env_sees = -1, tel_env_hp = -1, tel_env_food = -1;
+    // sense (~1/min): cadence anchor + frame/localmap freshness (ages = game-tick lag × 50 ms).
+    std::uint64_t tel_sense_tick = 0u;
+    constexpr std::uint64_t kSenseEveryTicks = 1200u;    // ~1 min
+    std::uint64_t tel_frame_tick = 0u;          // last frame game_tick observed (fage source; 0 = no frame yet)
+    // cmd (1 Hz window): duty counters + yaw variance accumulators + real cmd/s + perception delta.
+    std::uint32_t tel_cmd_ticks = 0u, tel_cmd_atk = 0u, tel_cmd_use = 0u;
+    bool          tel_cmd_mv = false;
+    double        tel_cmd_yaw_sum = 0.0, tel_cmd_yaw_sq = 0.0;
+    std::uint64_t tel_cmd_win_written = 0u, tel_cmd_win_tick = 0u;
+    bool          tel_cmd_primed = false;
+    constexpr std::uint32_t kCmdWindowTicks = 20u;       // ~1 s at 20 Hz
+    // goal (on change): last-emitted goal id + adoption tick (stag = ticks held while unmet).
+    std::uint16_t tel_goal_last = 0u; std::uint64_t tel_goal_since = 0u; bool tel_goal_primed = false;
+    // combat: melee rising-edge latch (attack commanded while a hostile is in the FOV).
+    bool          tel_melee_active = false;
+    // act(craft): watch obtain_state's craft-verify commitment cross-tick (obtain_state is READ-only here).
+    std::uint16_t tel_craft_item = 0u;          // craft target we last observed committed (0 = none)
+    std::uint16_t tel_craft_have0 = 0u;         // its count at our observed commit (a rise = LANDED)
+    std::uint32_t tel_craft_tries = 0u;         // consecutive craft attempts on the same target
+    // act(verify): last verdict, to detect the Pending→Success/Fail edge.
+    int           tel_verdict_last = -1;
+    // nav (on class change / ~1 Hz): last-emitted class.
+    int           tel_nav_ok = -1, tel_nav_obs = -1, tel_nav_dig = -1; std::uint64_t tel_nav_tick = 0u;
+    // recov (on change): last-emitted maneuver + escalation (0xFF = unprimed).
+    std::uint8_t  tel_recov_man = 0xFFu, tel_recov_esc = 0xFFu;
+    // ent (first sighting per category in a window): last-emit tick per ent::* cat (0 = never).
+    std::uint64_t tel_ent_seen[8] = {};
+    constexpr std::uint64_t kEntWindowTicks = 200u;
+    // sfx (new subtitle): a tiny ring of recently-emitted subtitle texts (dedupe consecutive repeats).
+    char          tel_sfx_ring[4][24] = {};
+
     // ── FR-PHYRIAGER-7: OBSERVE→DECIDE→COMMIT deliberate cycle ────────────────────
     // The deliberate planner/exploration layer is a pure 3-phase FSM (ObserveDecideCommit):
     // the agent STOPS to look, DECIDES on a FRESH visual digest tied to its (stationary)
@@ -554,11 +632,26 @@ int main() {
             // minecraft:killed_by cause needs the world/stats read-back (P1/S2 ProgressReader), not yet
             // built; this is the cleanly-available signal in P4. Latched → one event per death.
             if (!tel_death_latched && tel_last_health > 0.5f && ctx.perception.health <= 0.0f) {
-                event_log.death(ctx.perception.game_tick, "hp0");
+                // OLA-2: EXTENDED death form (the pinned signature now allows context). prev_hp = the
+                // health the tick before; src = 0 (RawPerception carries NO damage-source id — honest gap);
+                // dim = 0 (no dimension field in the perception ABI — overworld/0, documented); tod/food
+                // = the compact env snapshot at death. cause stays "hp0" (the precise minecraft:killed_by
+                // still needs the S2 stats read-back).
+                event_log.death(ctx.perception.game_tick, "hp0", tel_last_health, /*src*/0u, /*dim*/0,
+                                static_cast<std::uint32_t>(ctx.perception.vitals.time_of_day),
+                                static_cast<std::int32_t>(ctx.perception.food));
                 tel_death_latched = true;
                 route_leg_died = true;   // P6: a death on the current leg -> record_traversal(died=true)
             } else if (ctx.perception.health > 1.0f) {
                 tel_death_latched = false;   // healed / respawned → re-arm
+            }
+            // OLA-2 combat("dmg"): an honest HP drop (not the death tick, which carries its own context).
+            // src/tgt = 0 (RawPerception has no damage-source/entity-id field — the documented gap); amt =
+            // the HP lost this tick. Only on a real drop ≥ 0.5 so passive regen/rounding never spams.
+            if (!tel_death_latched && ctx.perception.health > 0.0f
+                    && tel_last_health - ctx.perception.health >= 0.5f) {
+                event_log.combat(ctx.perception.game_tick, "dmg", /*src*/0u, /*tgt*/0u,
+                                 tel_last_health - ctx.perception.health);
             }
             tel_last_health = ctx.perception.health;
             // P6 RouteGraph: accumulate HP lost this tick into the current traversal leg (honest damage
@@ -566,6 +659,107 @@ int main() {
             if (ctx.perception.health < route_last_health)
                 route_leg_damage += (route_last_health - ctx.perception.health);
             route_last_health = ctx.perception.health;
+
+            // ── OLA-2 telemetry: inventory diff / environment / sounds / sightings (perception fresh) ──
+            const std::uint64_t gtick = ctx.perception.game_tick;
+            // inv: aggregate held items by FINE item_id, diff vs the last-known counts → inv_delta on
+            // change; a full inv_snapshot at first sight AND every kInvSnapTicks. Fixed buffers (D-2).
+            if (gtick != tel_inv_seen_tick) {
+                tel_inv_seen_tick = gtick;
+                TelInv cur[sh::RawPerception::kMaxInv]; int cur_n = 0;
+                const int icn = ctx.perception.inv_count < sh::RawPerception::kMaxInv
+                              ? static_cast<int>(ctx.perception.inv_count) : sh::RawPerception::kMaxInv;
+                for (int i = 0; i < icn; ++i) {
+                    const std::uint16_t id = ctx.perception.inv[i].item_id;
+                    const std::uint16_t c  = ctx.perception.inv[i].count;
+                    if (id == 0u || c == 0u) continue;
+                    int j = 0; for (; j < cur_n; ++j) if (cur[j].item == id) break;
+                    if (j < cur_n) cur[j].n += static_cast<std::int32_t>(c);
+                    else if (cur_n < static_cast<int>(sh::RawPerception::kMaxInv)) {
+                        cur[cur_n].item = id; cur[cur_n].n = static_cast<std::int32_t>(c); ++cur_n;
+                    }
+                }
+                const bool snap_due = !tel_inv_primed || (gtick - tel_inv_snap_tick) >= kInvSnapTicks;
+                if (snap_due) {
+                    EventLog::InvPair sp[EventLog::kInvSnapMax]; std::uint32_t sn = 0u;
+                    for (int i = 0; i < cur_n && sn < EventLog::kInvSnapMax; ++i) {
+                        sp[sn].item = cur[i].item; sp[sn].n = cur[i].n; ++sn;
+                    }
+                    event_log.inv_snapshot(gtick, sp, sn);
+                    tel_inv_primed = true; tel_inv_snap_tick = gtick;
+                } else {
+                    for (int i = 0; i < cur_n; ++i) {   // rises / new items
+                        int j = 0; for (; j < tel_inv_n; ++j) if (tel_inv[j].item == cur[i].item) break;
+                        const std::int32_t prev = (j < tel_inv_n) ? tel_inv[j].n : 0;
+                        if (cur[i].n != prev)
+                            event_log.inv_delta(gtick, cur[i].item, cur[i].n - prev, cur[i].n);
+                    }
+                    for (int j = 0; j < tel_inv_n; ++j) {   // items that dropped to zero
+                        int i = 0; for (; i < cur_n; ++i) if (cur[i].item == tel_inv[j].item) break;
+                        if (i == cur_n) event_log.inv_delta(gtick, tel_inv[j].item, -tel_inv[j].n, 0);
+                    }
+                }
+                for (int i = 0; i < cur_n && i < 48; ++i) tel_inv[i] = cur[i];
+                tel_inv_n = (cur_n < 48) ? cur_n : 48;
+            }
+            // env: quantize the vitals; emit only when a field changes. sky = 0 (RawPerception carries
+            // no SEPARATE sky-light channel — only the combined `bl` perceived light_level; `sees`
+            // already conveys sky-exposure). dim = 0 (no dimension field in the ABI). biome omitted
+            // (perception has a biome STRING, not the numeric id env's optional field expects).
+            {
+                const auto& vt = ctx.perception.vitals;
+                const std::int32_t todb  = vt.time_of_day / 1000;   // 24 buckets over 0..23999
+                const std::int32_t bl    = vt.light_level;
+                const std::int32_t hp_i  = static_cast<std::int32_t>(ctx.perception.health + 0.5f);
+                if (todb != tel_env_todb || vt.is_day != tel_env_isday || bl != tel_env_bl
+                        || vt.weather != tel_env_wx || vt.can_see_sky != tel_env_sees
+                        || hp_i != tel_env_hp || static_cast<std::int32_t>(ctx.perception.food) != tel_env_food) {
+                    event_log.env(gtick, static_cast<std::uint32_t>(vt.time_of_day), /*sky*/0u,
+                                  static_cast<std::uint8_t>(bl < 0 ? 0 : (bl > 15 ? 15 : bl)),
+                                  static_cast<std::uint8_t>(vt.weather & 0xFF), vt.can_see_sky != 0,
+                                  /*dim*/0, ctx.perception.health,
+                                  static_cast<std::int32_t>(ctx.perception.food));
+                    tel_env_todb = todb; tel_env_isday = vt.is_day; tel_env_bl = bl; tel_env_wx = vt.weather;
+                    tel_env_sees = vt.can_see_sky; tel_env_hp = hp_i;
+                    tel_env_food = static_cast<std::int32_t>(ctx.perception.food);
+                }
+            }
+            // sfx: emit each NEW heard subtitle (dedupe against a tiny ring of recent texts). World pos
+            // = player + the sound's XZ delta (honest audition; the field is RawPerception::Snd.text).
+            {
+                const int sc = ctx.perception.snd_count < sh::RawPerception::kMaxSnd
+                             ? static_cast<int>(ctx.perception.snd_count) : sh::RawPerception::kMaxSnd;
+                for (int i = 0; i < sc; ++i) {
+                    const char* txt = ctx.perception.sounds[i].text;
+                    if (!txt[0]) continue;
+                    bool seen = false;
+                    for (int r = 0; r < 4; ++r) if (std::strcmp(tel_sfx_ring[r], txt) == 0) { seen = true; break; }
+                    if (seen) continue;
+                    event_log.sfx(gtick, txt, /*has_pos*/true,
+                                  ctx.perception.px + ctx.perception.sounds[i].dx,
+                                  ctx.perception.pz + ctx.perception.sounds[i].dz);
+                    // rotate the ring (evict the oldest)
+                    for (int r = 3; r > 0; --r) std::snprintf(tel_sfx_ring[r], sizeof(tel_sfx_ring[r]), "%s", tel_sfx_ring[r - 1]);
+                    std::snprintf(tel_sfx_ring[0], sizeof(tel_sfx_ring[0]), "%s", txt);
+                }
+            }
+            // ent: FIRST sighting per visual category in a ~200-tick window. id = 0 — RawPerception::Ent
+            // carries NO stable entity id (dx,dy,dz,cat,flags only), so per-entity identity is not honestly
+            // available; the category + world position (player + the seen delta) is what a player reads.
+            {
+                const int ec = ctx.perception.entity_count < sh::RawPerception::kMaxEnt
+                             ? static_cast<int>(ctx.perception.entity_count) : sh::RawPerception::kMaxEnt;
+                for (int i = 0; i < ec; ++i) {
+                    const std::uint8_t cat = ctx.perception.entities[i].cat;
+                    if (cat >= 8u) continue;
+                    if (tel_ent_seen[cat] != 0u && (gtick - tel_ent_seen[cat]) < kEntWindowTicks) continue;
+                    tel_ent_seen[cat] = gtick;
+                    event_log.ent(gtick, cat, /*id*/0u,
+                                  ctx.perception.px + ctx.perception.entities[i].dx,
+                                  ctx.perception.py + ctx.perception.entities[i].dy,
+                                  ctx.perception.pz + ctx.perception.entities[i].dz);
+                }
+            }
 
             // FR-PHYRIAGER-11: the data-driven planner replaces the hardcoded ladder + caps-bit
             // gather/craft. Goal = the first milestone tool not yet held; the planner returns the
@@ -577,6 +771,8 @@ int main() {
             // low→high tier, so a later held entry supersedes this one.
             std::uint16_t goal_id = (n_goal_ms > 0) ? goal_milestones[n_goal_ms - 1] : 0u;
             std::uint32_t goal_want = 1u;   // how many of goal_id to keep (>1 for a maintenance spare)
+            const char*   goal_why = "milestone";   // OLA-2 goal-kind rationale: which branch chose goal_id
+            EventLog::GoalAlt goal_alt[EventLog::kGoalAltMax]{}; std::uint32_t goal_alt_n = 0u;  // frontier alternates
             bool bootstrap_pending = false;   // a milestone tool still missing → bootstrap before maintenance
             for (int mi = 0; mi < n_goal_ms; ++mi) {
                 if (RecipePlanner::count_item(ctx.perception, goal_milestones[mi]) >= 1u) continue;
@@ -586,7 +782,7 @@ int main() {
                         superseded = true; break;
                     }
                 if (superseded) continue;
-                goal_id = goal_milestones[mi]; bootstrap_pending = true; break;
+                goal_id = goal_milestones[mi]; bootstrap_pending = true; goal_why = "bootstrap"; break;
             }
             // MP-0: once the bootstrap pickaxes are in hand, the maintenance selector takes over — it
             // picks the highest-priority LAPSED need (iron tools / food / armour / ore-stock / light);
@@ -595,7 +791,8 @@ int main() {
             bool maintenance_content = true;   // no lapsed sustain need → the progression frontier may take over
             if (!bootstrap_pending && n_all_goals > 0) {
                 const MaintainResult mg = select_maintenance_goal(ctx.perception, all_goals, n_all_goals);
-                if (mg.has_goal) { goal_id = mg.goal_item; goal_want = mg.min_count; maintenance_content = false; }
+                if (mg.has_goal) { goal_id = mg.goal_item; goal_want = mg.min_count; maintenance_content = false;
+                                   goal_why = "maintenance"; }
             }
             // S2 ProgressReader (goal drive): once a real save read has yielded advancement data AND the
             // WorldGraph goal table is ready, the ADVANCEMENT frontier takes over — next_goal(p, adv_done)
@@ -610,10 +807,17 @@ int main() {
             // one slow-cadence tick earlier (the ProgressReader poll below), consumed here with <=1-tick lag.
             if (have_adv_data && maintenance_content && !bootstrap_pending
                 && wg_ok && world_graph.goal_count() > 0u) {
-                const GoalChoice gc = world_graph.next_goal(ctx.perception, adv_done);
+                // OLA-2: capture the top-3 reachable alternates (cheapest-first) for the "goal" rationale.
+                EventLog::GoalAlt fa[EventLog::kGoalAltMax]; std::uint8_t fan = 0u;
+                GoalCand cand[EventLog::kGoalAltMax]; std::uint8_t cn = 0u;
+                const GoalChoice gc = world_graph.next_goal(ctx.perception, adv_done, cand, &cn,
+                                                            static_cast<std::uint8_t>(EventLog::kGoalAltMax));
+                for (std::uint8_t i = 0u; i < cn; ++i) { fa[i].goal = cand[i].want_item_id; fa[i].cost = cand[i].cost; ++fan; }
                 if (gc.goal_index != kInvalidGoal && gc.want_item_id != 0u
                     && RecipePlanner::count_item(ctx.perception, gc.want_item_id) < 1u) {
-                    goal_id = gc.want_item_id; goal_want = 1u;
+                    goal_id = gc.want_item_id; goal_want = 1u; goal_why = "frontier";
+                    for (std::uint32_t i = 0u; i < fan; ++i) goal_alt[i] = fa[i];
+                    goal_alt_n = fan;
                 }
             }
             // Never-Done backstop (goal-stagnation guard, 2026-07-09): if the standing goal is already
@@ -625,11 +829,30 @@ int main() {
             if (!bootstrap_pending && wg_ok && goal_id != 0u
                 && RecipePlanner::count_item(ctx.perception, goal_id) >= goal_want) {
                 const std::uint16_t frontier = world_graph.next_goal_item(ctx.perception);
-                if (frontier != 0u) { goal_id = frontier; goal_want = 1u; }
+                if (frontier != 0u) { goal_id = frontier; goal_want = 1u; goal_why = "backstop"; goal_alt_n = 0u; }
             }
             // BUILD-B: while a build is active and the last build_step lacked a material, that material
             // becomes the obtain goal (overrides maintenance) so the agent gathers it, then resumes building.
-            if (build_struct && !build_complete && build_need != 0u) { goal_id = build_need; goal_want = 1u; }
+            if (build_struct && !build_complete && build_need != 0u) {
+                goal_id = build_need; goal_want = 1u; goal_why = "build"; goal_alt_n = 0u;
+            }
+            // ── OLA-2 telemetry: the "goal" kind — emit on a goal-id CHANGE. why = the selecting branch;
+            // stag = ticks the goal has been held while still unmet (goal-level stagnation, distinct from
+            // the movement watchdog); alt = the frontier's cheapest reachable alternates (empty otherwise).
+            {
+                const std::uint32_t held = RecipePlanner::count_item(ctx.perception, goal_id);
+                if (!tel_goal_primed || goal_id != tel_goal_last) {
+                    tel_goal_last = goal_id; tel_goal_since = gtick; tel_goal_primed = true;
+                }
+                const std::uint32_t stag = (held < goal_want && gtick >= tel_goal_since)
+                                         ? static_cast<std::uint32_t>(gtick - tel_goal_since) : 0u;
+                static std::uint16_t emitted_goal = 0xFFFFu;
+                if (goal_id != emitted_goal) {
+                    event_log.goal(gtick, goal_id, goal_why, stag,
+                                   goal_alt_n ? goal_alt : nullptr, goal_alt_n);
+                    emitted_goal = goal_id;
+                }
+            }
             const PlanDecision dec = recipe_planner.plan_next(ctx.perception, goal_id);
             plan_kind = dec.kind;
             // Gather state for the existing chop override in emit_action (block_cat/item_cat).
@@ -1135,6 +1358,34 @@ int main() {
             }
         }
 
+        // ── OLA-2 telemetry: "act" (craft outcome) — watch ObtainExecutor's craft-verify commitment
+        // cross-tick (obtain_state is READ-only here; the verify/escalation lives in ObtainExecutor,
+        // not my claim). A commit → LANDED when the result count rises within the verify window (ok=1),
+        // or DEFER when the executor arms its post-timeout cooldown (ok=0) — the sterile-craft-loop the
+        // operator hit now emits one honest act row per attempt instead of silent per-tick re-emits.
+        if (ctx.have_perception) {
+            const std::uint16_t cc = obtain_state.craft_item;
+            if (tel_craft_item != 0u) {
+                const std::uint32_t held = RecipePlanner::count_item(ctx.perception, tel_craft_item);
+                if (held > tel_craft_have0) {
+                    event_log.act(ctx.perception.game_tick, "craft", tel_craft_item, true, "landed",
+                                  tel_craft_tries);
+                    tel_craft_item = 0u; tel_craft_tries = 0u;
+                } else if (obtain_state.craft_cool != 0u) {
+                    event_log.act(ctx.perception.game_tick, "craft", tel_craft_item, false, "timeout-defer",
+                                  tel_craft_tries);
+                    tel_craft_item = 0u;
+                } else if (cc == 0u) {
+                    tel_craft_item = 0u;   // commitment cleared without a detected rise (plan moved off craft)
+                }
+            }
+            if (tel_craft_item == 0u && cc != 0u) {   // a NEW craft commitment this cycle
+                tel_craft_item  = cc;
+                tel_craft_have0 = static_cast<std::uint16_t>(RecipePlanner::count_item(ctx.perception, cc));
+                ++tel_craft_tries;
+            }
+        }
+
         // ── Explore / surface-return drive (deterministic locomotion backstop) ──────────────────
         // The agent only moves when something sets has_move (the LLM's move_to, or a sighted /
         // remembered resource). When it is otherwise IDLE — no move this tick, not mining, not
@@ -1205,19 +1456,40 @@ int main() {
             const NavResult nr = local_nav(lm_snapshot,
                                            ctx.perception.px, ctx.perception.py, ctx.perception.pz,
                                            gx, ctx.perception.py, gz, nav_arena);
+            // ── OLA-2 telemetry: "nav" — A* nav health at the B1 explore seam. Emit on a class change
+            // (has_path / obstruction / dig_step) or ~1 Hz. pl = has_path?1:0 — the local_nav seam yields
+            // a SINGLE next-step lookahead (no full path length), so pl is the lookahead depth: 1 while a
+            // step exists (the degenerate walk-in-place the operator saw reads pl=1, ok=1, pos frozen —
+            // cross-reference cmd.yvar/pd), 0 when boxed. Documented honest limitation.
+            {
+                const int nok = nr.has_path ? 1 : 0, nobs = static_cast<int>(nr.obstruction),
+                          ndig = nr.dig_step ? 1 : 0;
+                const std::uint64_t nt = ctx.perception.game_tick;
+                if (nok != tel_nav_ok || nobs != tel_nav_obs || ndig != tel_nav_dig
+                        || nt - tel_nav_tick >= 20u) {
+                    event_log.nav(nt, nr.has_path ? 1u : 0u, static_cast<std::uint32_t>(nr.obstruction),
+                                  nr.dig_step, nr.has_path);
+                    tel_nav_ok = nok; tel_nav_obs = nobs; tel_nav_dig = ndig; tel_nav_tick = nt;
+                }
+            }
             if (nr.has_path) {
                 follow_step(nr, ctx.command);
                 ctx.command.jump = (nr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;  // B1a flag: world-y compare
             } else {
                 const Maneuver rm_diag = recovery_tick(nr, ctx.perception, lm_snapshot, rstate, ctx.command);
-                if (loop_n % 40 == 0)   // DIAG (MODE-A freeze): what does B1 recovery do on the explore leg?
-                    std::fprintf(stderr, "[brain] B1-RECOVERY-DIAG det_move=%d obstruction=%d maneuver=%s esc=%u"
-                        " -> has_move=%u walk=%u atk=%u use=%u goal=(%.1f,%.1f)\n",
-                        det_move ? 1 : 0, static_cast<int>(nr.obstruction), maneuver_name(rm_diag),
-                        static_cast<unsigned>(rstate.escalation),
-                        static_cast<unsigned>(ctx.command.has_move), static_cast<unsigned>(ctx.command.walk),
-                        static_cast<unsigned>(ctx.command.attack), static_cast<unsigned>(ctx.command.use),
-                        static_cast<double>(gx), static_cast<double>(gz));
+                // ── OLA-2 telemetry: "recov" — a recovery maneuver ran. Emit on a maneuver OR escalation
+                // change (the escalation edges are what the post-mortem cares about, never the steady
+                // state). REPLACES the old per-40-tick B1-RECOVERY-DIAG printf (removed). man = the
+                // controlled maneuver name; esc = the escalation level; ok = the maneuver actually drove
+                // a command this tick (verified by state, not assumed).
+                const std::uint8_t rm_id = static_cast<std::uint8_t>(rm_diag);
+                if (rm_id != tel_recov_man || rstate.escalation != tel_recov_esc) {
+                    const bool rok = (ctx.command.has_move != 0u) || (ctx.command.attack != 0u)
+                                  || (ctx.command.use != 0u) || (ctx.command.jump != 0u);
+                    event_log.recov(ctx.perception.game_tick, maneuver_name(rm_diag),
+                                    static_cast<std::uint32_t>(rstate.escalation), rok);
+                    tel_recov_man = rm_id; tel_recov_esc = rstate.escalation;
+                }
                 if (rstate.abandon) {   // cannot reach this goal → forget it so the planner re-plans
                     landmarks.mark_consumed(rstate.abandon_x, rstate.abandon_y, rstate.abandon_z,
                                             LmKind::DeferredOre);
@@ -1291,6 +1563,21 @@ int main() {
         } else if (bb.verdict == Verdict::Success) {
             vfail_streak = 0u;
         }
+        // ── OLA-2 telemetry: "act" (Verifier outcome vs expectation) — the general action-result signal
+        // the Verifier holon already computes. Emit on the Success/Fail EDGE (verify_tick re-arms to
+        // Pending between windows, so each verdict is a transition). verb = the action class being
+        // verified; item = the obtain sub-target; why = the honest outcome text; tries = the retry streak.
+        {
+            const int vd = static_cast<int>(bb.verdict);
+            if ((bb.verdict == Verdict::Success || bb.verdict == Verdict::Fail) && vd != tel_verdict_last) {
+                event_log.act(ctx.perception.game_tick,
+                              (ctx.gather_block_cat != 0u) ? "gather" : "verify",
+                              have_obtain_plan ? obtain_plan.want_item_id : 0u,
+                              bb.verdict == Verdict::Success, bb.last_outcome,
+                              static_cast<std::uint32_t>(vfail_streak));
+            }
+            tel_verdict_last = vd;
+        }
         // Principle 8b: announce the verdict the tick it transitions from Pending (one-shot).
         if (narrate_verdict(ctx.command.say, sizeof(ctx.command.say),
                              bb.verdict, bb.last_outcome)) {
@@ -1347,6 +1634,7 @@ int main() {
         // the reflex threat — so drowning still wins (95), but a creeper (90) beats mining (50) and
         // hunger (25) yields to it. Runs only when the reflex did not already take the wheel.
         bool survival_overriding = false;
+        bool melee_struck = false;   // OLA-2 combat("melee"): did a combat Fight command a strike this tick?
         if (ctx.have_perception && !reflex_overriding) {
             const VitalsDecision vd = survival_vitals_decide(ctx.perception, vitals_state);
             const CombatDecision cd = combat_decide(ctx.perception, combat_state);
@@ -1376,6 +1664,12 @@ int main() {
                         if (cd.weapon_slot != 0xFFu)
                             ctx.command.hold_slot = static_cast<std::uint8_t>(0x80u | (cd.weapon_slot & 0x0F));
                         ctx.command.attack = cd.want_attack ? 1u : 0u;
+                        // OLA-2 telemetry: "melee" — the combat drive commanded a strike. tgt = 0
+                        // (RawPerception::Ent has no stable entity id — documented gap); amt = 0 (damage
+                        // dealt is not perceivable). Rising-edge below so a sustained fight emits once.
+                        melee_struck = (ctx.command.attack != 0u);
+                        if (melee_struck && !tel_melee_active)
+                            event_log.combat(ctx.perception.game_tick, "melee", 0u, 0u, 0.0f);
                         std::snprintf(ctx.command.say, sizeof(ctx.command.say), "Fighting a %s",
                                       threat_name(cd.threat));
                     } else {
@@ -1393,6 +1687,7 @@ int main() {
                              static_cast<double>(ctx.action_value));
             }
         }
+        tel_melee_active = melee_struck;   // OLA-2: clear the melee latch when no strike was commanded
 
         // ── SURVIVAL · Shelter: a night-defence override BELOW combat (only when survival did not
         //    already take the wheel). Night + exposed + no bed + a placeable block → wall up / dig in.
@@ -1804,6 +2099,7 @@ int main() {
         // commanded) → compensated exactly; each region's `conf` scales down with translation speed.
         if (frame_tap.is_open() && ctx.have_perception && (loop_n % 4u) == 0u) {
             if (frame_tap.try_latest(&motion_frame, &motion_hdr)) {
+                if (motion_hdr.game_tick) tel_frame_tick = motion_hdr.game_tick;   // OLA-2 sense: fage source
                 // New-frame id: prefer the capture wall-stamp; fall back to the game tick (synthetic).
                 const std::uint64_t fseq = motion_hdr.stamp_ns ? motion_hdr.stamp_ns
                                                                : motion_hdr.game_tick;
@@ -1823,6 +2119,32 @@ int main() {
                     event_log.motion(ctx.perception.game_tick, mr, static_cast<std::uint32_t>(nn));
                 }
             }
+        }
+
+        // ── OLA-2 telemetry: "sense" — perception health (~1/min). fan = fraction of the FOV fan with a
+        // valid (non-degenerate) depth reading; walk = walkable-cell count from the live localmap (cells
+        // with the kWalkable stand-here bit); seen = 0 (no SeenMap source yet — honestly omitted); fage /
+        // lage = frame.v1 / localmap.v1 staleness in ms, derived from the game-tick lag × 50 ms/tick
+        // (no wall clock needed). A collapsed grifo shows as a large lage / a frozen fan.
+        if (ctx.have_perception
+                && (tel_sense_tick == 0u || ctx.perception.game_tick - tel_sense_tick >= kSenseEveryTicks)) {
+            tel_sense_tick = ctx.perception.game_tick;
+            std::uint32_t fan_valid = 0u;
+            for (int i = 0; i < sh::RawPerception::kVisRays; ++i)
+                if (ctx.perception.vision[i].dist > 0.01f) ++fan_valid;
+            const float fan = static_cast<float>(fan_valid)
+                            / static_cast<float>(sh::RawPerception::kVisRays);
+            std::uint32_t walk = 0u, lage = 0u;
+            if (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) {
+                for (std::size_t i = 0; i < sh::localmap::kCells; ++i)
+                    if (lm_snapshot.cell[i] & sh::localmap::kWalkable) ++walk;
+                lage = (ctx.perception.game_tick >= lm_snapshot.game_tick)
+                     ? static_cast<std::uint32_t>((ctx.perception.game_tick - lm_snapshot.game_tick) * 50u) : 0u;
+            }
+            const std::uint32_t fage = (frame_tap.is_open() && tel_frame_tick != 0u
+                                        && ctx.perception.game_tick >= tel_frame_tick)
+                                     ? static_cast<std::uint32_t>((ctx.perception.game_tick - tel_frame_tick) * 50u) : 0u;
+            event_log.sense(ctx.perception.game_tick, fan, walk, /*seen*/0u, fage, lage);
         }
 
         // ── S2 ProgressReader (~1 Hz call, self-throttled to >=2 s real reads): poll the read-only save
@@ -1925,6 +2247,42 @@ int main() {
                 }
                 std::fprintf(mf, "]}\n");
                 std::fclose(mf);
+            }
+        }
+
+        // ── OLA-2 telemetry: "cmd" — the 1 Hz command-stream aggregate. Accumulates THIS tick's decided
+        // command (the flags are cleared at the loop top, so they reflect this tick's decision) and emits
+        // once per ~1 s window. aps/ups = the fraction of window ticks the brain DECIDED attack/use (the
+        // command-decision duty, not the mod's applied-hold); mv = any movement decided; yvar = yaw
+        // variance over the window (the signal that caught the in-place spin); cps = real commands
+        // written/s; pd = perception game_tick advance over the window (0 ⇒ a STALE grifo); say = current.
+        if (ctx.have_perception) {
+            if (!tel_cmd_primed) {
+                tel_cmd_win_written = commands_written;
+                tel_cmd_win_tick    = ctx.perception.game_tick;
+                tel_cmd_primed      = true;
+            }
+            ++tel_cmd_ticks;
+            if (ctx.command.attack != 0u) ++tel_cmd_atk;
+            if (ctx.command.use    != 0u) ++tel_cmd_use;
+            if (ctx.command.has_move != 0u || ctx.command.walk != 0u) tel_cmd_mv = true;
+            const double y = static_cast<double>(ctx.command.yaw);
+            tel_cmd_yaw_sum += y; tel_cmd_yaw_sq += y * y;
+            if (tel_cmd_ticks >= kCmdWindowTicks) {
+                const double n    = static_cast<double>(tel_cmd_ticks);
+                const double mean = tel_cmd_yaw_sum / n;
+                double yvar = tel_cmd_yaw_sq / n - mean * mean; if (yvar < 0.0) yvar = 0.0;
+                const float aps = static_cast<float>(tel_cmd_atk) / static_cast<float>(tel_cmd_ticks);
+                const float ups = static_cast<float>(tel_cmd_use) / static_cast<float>(tel_cmd_ticks);
+                const float cps = static_cast<float>(commands_written - tel_cmd_win_written)
+                                / (static_cast<float>(tel_cmd_ticks) * 0.05f);
+                const std::uint32_t pd = (ctx.perception.game_tick >= tel_cmd_win_tick)
+                                       ? static_cast<std::uint32_t>(ctx.perception.game_tick - tel_cmd_win_tick) : 0u;
+                event_log.cmd(ctx.perception.game_tick, aps, ups, tel_cmd_mv,
+                              static_cast<float>(yvar), cps, pd, ctx.command.say);
+                tel_cmd_ticks = 0u; tel_cmd_atk = 0u; tel_cmd_use = 0u; tel_cmd_mv = false;
+                tel_cmd_yaw_sum = 0.0; tel_cmd_yaw_sq = 0.0;
+                tel_cmd_win_written = commands_written; tel_cmd_win_tick = ctx.perception.game_tick;
             }
         }
 

@@ -120,6 +120,15 @@ struct GoalChoice {
     float         cost         = 0.0f;
 };
 
+// OLA-2 telemetry (the "goal" kind's rationale array): one ranked alternate goal — the enabling
+// item to pursue toward a runner-up advancement, with its plan cost. POD, alloc-free. next_goal()
+// can fill a small caller-owned array of these (cheapest-first) so the brain can log WHY it chose
+// the goal it did and what the near-alternatives cost, without a second graph pass.
+struct GoalCand {
+    std::uint16_t want_item_id = 0u;
+    float         cost         = 0.0f;
+};
+
 struct WorldPlan {
     Primitive     kind            = Primitive::NoPlan;
     std::uint16_t result_item_id  = 0u;   // Craft/Smelt: the item to produce (→ RawCommand.craft_item / smelt_item)
@@ -167,7 +176,13 @@ public:
     // ProgressReader), returns the cheapest REACHABLE unsatisfied goal by plan_backward_cost over its
     // enabling item(s). An overload of next_goal_item's role (kept alongside it, not replacing it).
     // Hot-ish, zero-alloc (reuses the PIMPL arena; no heap growth).
-    [[nodiscard]] GoalChoice next_goal(const shm::RawPerception& p, const GoalBitset& done) const noexcept;
+    // OLA-2: `alts`/`n_alts`/`alt_cap` are OPTIONAL telemetry out-params (default nullptr/0 → the
+    // existing call-sites are byte-for-byte unchanged). When supplied, next_goal writes the top
+    // `alt_cap` reachable candidates (their enabling want_item_id + plan cost) cheapest-first into
+    // `alts[]` — including the chosen best at [0] — and sets *n_alts to the count written. No heap.
+    [[nodiscard]] GoalChoice next_goal(const shm::RawPerception& p, const GoalBitset& done,
+                                       GoalCand* alts = nullptr, std::uint8_t* n_alts = nullptr,
+                                       std::uint8_t alt_cap = 0u) const noexcept;
 
     // ── goal-table introspection (cold/warm; alloc-free) ──────────────────────────────────────────
     [[nodiscard]] std::uint16_t goal_count() const noexcept;                    // # visible advancements loaded

@@ -1466,8 +1466,11 @@ std::uint32_t WorldGraph::count_item(const shm::RawPerception& p, std::uint16_t 
 }
 
 // ── P2: the generalised goal frontier over ALL visible advancements ─────────────────────────────
-GoalChoice WorldGraph::next_goal(const shm::RawPerception& p, const GoalBitset& done) const noexcept {
+GoalChoice WorldGraph::next_goal(const shm::RawPerception& p, const GoalBitset& done,
+                                 GoalCand* alts, std::uint8_t* n_alts,
+                                 std::uint8_t alt_cap) const noexcept {
     GoalChoice out;
+    if (n_alts) *n_alts = 0u;
     if (!impl_ || !impl_->built) return out;
     Impl& im = *impl_;
     im.cur_perception = &p;                                   // the risk WeightFn reads self-state here
@@ -1476,6 +1479,20 @@ GoalChoice WorldGraph::next_goal(const shm::RawPerception& p, const GoalBitset& 
         if (p.inv[i].count && p.inv[i].item_id < kMaxItemId) im.counted[p.inv[i].item_id] += p.inv[i].count;
     constexpr float kNavGoalCost = 40.0f;   // a pure nav/interact goal: reachable, but pricier than early item goals
     float best = phyriad::search::kUnreachedDist; std::uint16_t best_goal = kInvalidGoal, best_item = 0u;
+    // OLA-2 telemetry: a tiny fixed cheapest-first candidate ring (D-2 zero-alloc; capacity bounds the
+    // caller's request). Insertion-sorted as goals are scored → the top-`alt_cap` reachable candidates.
+    constexpr std::uint8_t kCandMax = 8u;
+    GoalCand      cand[kCandMax];
+    std::uint8_t  n_cand = 0u;
+    const std::uint8_t want_cand = (alts && alt_cap) ? (alt_cap < kCandMax ? alt_cap : kCandMax) : 0u;
+    auto try_insert = [&](std::uint16_t item, float c) noexcept {
+        if (!want_cand) return;
+        if (n_cand == want_cand && c >= cand[n_cand - 1u].cost) return;   // no room + not cheaper than the worst
+        std::uint8_t i = (n_cand < want_cand) ? n_cand : static_cast<std::uint8_t>(want_cand - 1u);
+        if (n_cand < want_cand) ++n_cand;
+        for (; i > 0u && cand[i - 1u].cost > c; --i) cand[i] = cand[i - 1u];   // shift worse entries right
+        cand[i].want_item_id = item; cand[i].cost = c;
+    };
     for (std::uint16_t gi = 0u; gi < im.n_goals; ++gi) {
         if (done.test(gi)) continue;                          // ProgressReader says this advancement is done
         const Impl::Goal& G = im.goals[gi];
@@ -1499,10 +1516,14 @@ GoalChoice WorldGraph::next_goal(const shm::RawPerception& p, const GoalBitset& 
                 gcost = kNavGoalCost; gitem = 0u; any = true;
             }
         }
-        if (any && gcost < best) { best = gcost; best_goal = gi; best_item = gitem; }
+        if (any) {
+            try_insert(gitem, gcost);                          // OLA-2: rank this goal's cheapest enabling item
+            if (gcost < best) { best = gcost; best_goal = gi; best_item = gitem; }
+        }
     }
     out.goal_index = best_goal; out.want_item_id = best_item;
     out.cost = (best_goal == kInvalidGoal) ? 0.0f : best;
+    if (alts && n_alts) { for (std::uint8_t i = 0u; i < n_cand; ++i) alts[i] = cand[i]; *n_alts = n_cand; }
     return out;
 }
 

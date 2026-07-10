@@ -297,6 +297,22 @@ int main() {
                               || std::strstr(wn, "_log") || std::strcmp(wn, "stick") == 0);
         check(gc.goal_index != kInvalidGoal && early,
               "T11: fresh-spawn frontier is an early-tech (crafting-table/planks/log class) goal, cheapest first");
+
+        // OLA-2: the optional alt out-param fills the top-K reachable candidates cheapest-first, with
+        // [0] == the chosen best, monotonically non-decreasing cost, and the plain call left unchanged.
+        GoalCand alts[3]{}; std::uint8_t n_alts = 0u;
+        const GoalChoice gc2 = wg.next_goal(p, done, alts, &n_alts, 3u);
+        std::printf("  T11b next_goal alts: n=%u", static_cast<unsigned>(n_alts));
+        for (std::uint8_t i = 0; i < n_alts; ++i)
+            std::printf(" [%s @%.2f]", alts[i].want_item_id ? items.name_of(alts[i].want_item_id) : "<nav>",
+                        alts[i].cost);
+        std::printf("\n");
+        bool alts_sorted = (n_alts >= 1u) && (alts[0].want_item_id == gc2.want_item_id)
+                        && (alts[0].cost == gc2.cost);
+        for (std::uint8_t i = 1; i < n_alts; ++i) if (alts[i].cost < alts[i - 1u].cost) alts_sorted = false;
+        check(gc2.goal_index == gc.goal_index && gc2.want_item_id == gc.want_item_id
+              && n_alts >= 1u && n_alts <= 3u && alts_sorted,
+              "T11b: next_goal alt out-param = top-K cheapest-first, [0]==best, plain overload unchanged");
     }
 
     // ── T12: golden via-sets (the harvested obtainment truth, asserted against the real tables). ───
