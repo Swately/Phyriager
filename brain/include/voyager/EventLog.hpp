@@ -19,17 +19,33 @@
 //   "prim_e" d={prim,ok,why}                              — a primitive ended (ok = 0/1)
 //   "stuck"  d={level,reason,urg}                         — ProgressWatchdog stall escalation changed
 //   "llm"    d={tier,in,out,ms}                           — one LLM round-trip (in/out ≤256 src chars)
-//   "death"  d={cause}                                    — the agent died
+//   "death"  d={cause} | d={cause,hp,src,dim,tod,food}    — the agent died (2nd form carries context)
 //   "adv"    d={id}                                       — an advancement fired
 //   "pos"    d={x,y,z,dim}                                — periodic position (route reconstruction feed)
 //   "motion" d={n,regions:[{cx,cy,size,mag,dir,conf}]}    — S10 MotionSense residual-motion regions
 //            (cx,cy = frame px; size = 8×8 blocks; mag = mean edge-diff; dir = radians; conf = 0..1,
 //             scaled DOWN by self-motion speed). n = the number of regions (== regions.length).
+//   "run"    d={commit,ep,vlm,world,note}                 — run header (emit ONCE right after open())
+//   "inv"    d={item,d,n} | d={snap:1,items:[[item,n],...]}— inventory delta OR bounded snapshot (<=40)
+//   "act"    d={act,item,ok,why,tries}                     — an action's result vs its expectation
+//   "env"    d={tod,sky,bl,wx,sees,dim,hp,food[,biome]}    — environment/vitals at a change (biome opt.)
+//   "sense"  d={fan,walk,seen,fage,lage}                   — perception health (fan 0..1; ages in ms)
+//   "cmd"    d={aps,ups,mv,yvar,cps,pd,say}                — 1 Hz command-stream aggregate
+//   "goal"   d={goal,why,stag,alt:[[goal,cost],...]}       — goal selection/rotation (alt <=3)
+//   "combat" d={ev,src,tgt,amt}                            — a combat event (ev=dmg|melee|kill)
+//   "recov"  d={man,esc,ok}                                — a recovery maneuver ran
+//   "nav"    d={pl,obs,dig,ok}                             — A* nav health (path len; obstruction enum)
+//   "ent"    d={cat,id,x,y,z}                              — an entity sighting (first per window)
+//   "sfx"    d={sub[,x,z]}                                 — a subtitle/sound (x,z world pos optional)
 //
 // Types: ids/counts/level/id are JSON numbers; prim/method/reason/tier/cause/why/digest/in/out are
 // JSON strings. `prim`, `method`, `reason`, `tier` are caller-supplied CONTROLLED name strings (from
 // the brain's fixed enum-name tables) — passed through verbatim; `digest`, `why`, `in`, `out`, `cause`
-// are FREE TEXT (game strings can contain quotes/backslashes) and are JSON-escaped here.
+// are FREE TEXT (game strings can contain quotes/backslashes) and are JSON-escaped here. The new kinds
+// keep the same rule: `act` (act verb), `combat` (ev), `recov` (man) are CONTROLLED names (verbatim);
+// `why` (act), `say` (cmd), `sub` (sfx) and EVERY `run` field are FREE TEXT (escaped). `plan` is now
+// DEDUPED — an identical consecutive plan (same goal,prim,item,need,have,digest) is NOT re-emitted (it
+// used to repeat verbatim every tick — dozens of copies in minutes); last-plan state resets on open().
 //
 // Dogmas (ADVANCEMENT_GRAPH §5 D-2): NO new threads (this keeps the change Tier-1). A single buffered
 // FILE* with a ≥256 KB setvbuf; one fwrite per event; fflush every 64 events OR ~2 s, whichever first —
@@ -69,6 +85,18 @@ public:
     };
     static constexpr std::uint32_t kMotionMax = 16u;   // regions emitted per line (matches D-4 cap)
 
+    // Inventory snapshot pair as the telemetry consumes it (item id + signed net count). Domain POD —
+    // the brain fills it; EventLog keeps no dependency on the item tables.
+    struct InvPair { std::uint32_t item; std::int32_t n; };
+    static constexpr std::uint32_t kInvSnapMax = 40u;   // pairs per "inv" snapshot line (D-4 cap)
+
+    // One goal alternate (candidate goal + its arbitration cost) for the "goal" rationale array.
+    struct GoalAlt { std::uint32_t goal; float cost; };
+    static constexpr std::uint32_t kGoalAltMax = 3u;    // alternates per "goal" line (D-4 cap)
+
+    // env(): sentinel for the OPTIONAL biome field — when biome == kNoBiome the field is omitted.
+    static constexpr std::uint32_t kNoBiome = 0xFFFFFFFFu;
+
     EventLog() noexcept = default;
     ~EventLog() noexcept;
     EventLog(const EventLog&)            = delete;   // owns a FILE* + heap buffer
@@ -92,12 +120,56 @@ public:
     void stuck(std::uint64_t tick, std::uint8_t level, const char* reason, float urg) noexcept;
     void llm(std::uint64_t tick, const char* tier, const char* in, const char* out,
              std::uint32_t ms) noexcept;
-    void death(std::uint64_t tick, const char* cause) noexcept;
+    // death: the base form emits d={cause} byte-for-byte as before (prev_hp < 0 = "no context",
+    // the default → the EXISTING call sites keep compiling AND emitting the pinned base shape). Pass
+    // a non-negative prev_hp to emit the EXTENDED form d={cause,hp,src,dim,tod,food} (hp = the health
+    // just before the death; src = damage-source entity id or 0; the rest a compact env snapshot).
+    void death(std::uint64_t tick, const char* cause, float prev_hp = -1.0f, std::uint32_t src = 0u,
+               std::int32_t dim = 0, std::uint32_t tod = 0u, std::int32_t food = -1) noexcept;
     void adv(std::uint64_t tick, std::uint32_t id) noexcept;
     void pos(std::uint64_t tick, float x, float y, float z, std::uint8_t dim) noexcept;
     // S10: residual-motion regions (emit only when n>0, gated ≤~5 Hz by the caller). Emits at most
     // kMotionMax regions; `n` is written as the full count even if the array is longer (defensive).
     void motion(std::uint64_t tick, const MotionRegion* regions, std::uint32_t n) noexcept;
+
+    // ── Wave-1 telemetry surface (call-site wiring lands in a later wave) ──────────────────────
+    // run: the one-shot run header. All fields FREE TEXT (config strings) → escaped, bounded.
+    void run(std::uint64_t tick, const char* commit, const char* ep, const char* vlm,
+             const char* world, const char* note) noexcept;
+    // inv: a single inventory delta (item id; d = the signed change; n = the resulting count).
+    void inv_delta(std::uint64_t tick, std::uint32_t item, std::int32_t d, std::int32_t n) noexcept;
+    // inv: a bounded snapshot of held items ({snap:1,items:[[item,n],…]}); emits at most kInvSnapMax
+    // pairs (defensive — a longer array is truncated, never overruns the line).
+    void inv_snapshot(std::uint64_t tick, const InvPair* pairs, std::uint32_t n) noexcept;
+    // act: an action's outcome vs its expectation (act verb CONTROLLED; why FREE TEXT → escaped).
+    void act(std::uint64_t tick, const char* act, std::uint32_t item, bool ok, const char* why,
+             std::uint32_t tries) noexcept;
+    // env: environment/vitals at a change. biome is OPTIONAL — pass kNoBiome (the default) to omit it.
+    void env(std::uint64_t tick, std::uint32_t tod, std::uint8_t sky, std::uint8_t bl, std::uint8_t wx,
+             bool sees, std::int32_t dim, float hp, std::int32_t food,
+             std::uint32_t biome = kNoBiome) noexcept;
+    // sense: perception-health aggregate (fan util 0..1; walk/seen counts; fage/lage = ages in ms).
+    void sense(std::uint64_t tick, float fan, std::uint32_t walk, std::uint32_t seen,
+               std::uint32_t fage, std::uint32_t lage) noexcept;
+    // cmd: 1 Hz command-stream aggregate (say FREE TEXT → escaped; mv = any-movement bit).
+    void cmd(std::uint64_t tick, float aps, float ups, bool mv, float yvar, float cps,
+             std::uint32_t pd, const char* say) noexcept;
+    // goal: goal selection/rotation with rationale (why FREE TEXT → escaped; alt array ≤ kGoalAltMax).
+    void goal(std::uint64_t tick, std::uint32_t goal, const char* why, std::uint32_t stag,
+              const GoalAlt* alt, std::uint32_t n) noexcept;
+    // combat: one combat event (ev CONTROLLED = dmg|melee|kill; src/tgt entity ids or 0).
+    void combat(std::uint64_t tick, const char* ev, std::uint32_t src, std::uint32_t tgt,
+                float amt) noexcept;
+    // recov: a recovery maneuver ran (man CONTROLLED maneuver name; esc = escalation level).
+    void recov(std::uint64_t tick, const char* man, std::uint32_t esc, bool ok) noexcept;
+    // nav: A* nav health (path length; obstruction enum; dig/ok bits).
+    void nav(std::uint64_t tick, std::uint32_t pl, std::uint32_t obs, bool dig, bool ok) noexcept;
+    // ent: an entity sighting (cat = category; id = entity id; x,y,z = world pos).
+    void ent(std::uint64_t tick, std::uint32_t cat, std::uint32_t id, float x, float y,
+             float z) noexcept;
+    // sfx: a subtitle/sound. The world position is OPTIONAL — pass has_pos=false (the default) to omit.
+    void sfx(std::uint64_t tick, const char* sub, bool has_pos = false, float x = 0.0f,
+             float z = 0.0f) noexcept;
 
 private:
     void commit_(std::size_t len, std::uint64_t now_ms) noexcept;   // fwrite one line + flush cadence
@@ -108,6 +180,17 @@ private:
     std::uint64_t last_flush_ms_ = 0u;        // wall ms of the last flush
     char          path_[512]     = {};
     char          line_[kMaxLine] = {};       // per-event compose scratch (fixed; no per-event alloc)
+
+    // plan() dedupe state (contract: an identical consecutive plan is NOT re-emitted). The key is the
+    // 6-tuple (goal,prim,item,need,have,digest) — `method` is deliberately NOT part of the key, per
+    // the pinned dedupe contract. Fixed buffers → zero heap on the plan path; reset in open().
+    bool          plan_seen_    = false;
+    std::uint16_t last_goal_    = 0u;
+    std::uint16_t last_item_    = 0u;
+    std::uint32_t last_need_    = 0u;
+    std::uint32_t last_have_    = 0u;
+    char          last_prim_[96]              = {};   // truncated prim (controlled short token)
+    char          last_digest_[kDigestMax + 1] = {};  // truncated digest (== the emitted source span)
 };
 
 } // namespace phyriad::voyager

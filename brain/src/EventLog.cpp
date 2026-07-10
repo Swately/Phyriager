@@ -2,6 +2,12 @@
 // EventLog — append-only JSONL telemetry logger (ADVANCEMENT_GRAPH P4 / S5). See EventLog.hpp for
 // the PINNED schema + the D-2 discipline (no threads, zero per-event alloc, buffered fwrite +
 // slow-cadence flush off the decision path).
+//
+// Telemetry-expansion wave 1 (emission surface only — call-site wiring lands in a later wave): the
+// new kinds run/inv/act/env/sense/cmd/goal/combat/recov/nav/ent/sfx, plus `plan` DEDUPE (identical
+// consecutive plans no longer re-emit) and an OPTIONAL extended-context form of `death`. Every new
+// method holds the same invariants as the originals: noexcept, no-op when closed, zero heap on the
+// emit path (fixed buffers + snprintf), free text escaped and bounded, controlled names verbatim.
 #include "voyager/EventLog.hpp"
 
 #include <chrono>
@@ -105,6 +111,7 @@ bool EventLog::open() noexcept {
 
     since_flush_   = 0u;
     last_flush_ms_ = now_epoch_ms();
+    plan_seen_     = false;   // fresh file → the first plan of this run always emits
     return true;
 }
 
@@ -129,20 +136,40 @@ void EventLog::commit_(std::size_t len, std::uint64_t now_ms) noexcept {
 }
 
 // ── Emit points ──────────────────────────────────────────────────────────────────────────────
+// plan — CONTRACT (dedupe): re-emits ONLY when the plan changed. If (goal,prim,item,need,have,digest)
+// is byte-identical to the last emitted plan, this call is a no-op (the planner runs this every tick;
+// the log used to fill with verbatim repeats). `method` is intentionally OUTSIDE the dedupe key. The
+// truncated comparison (prim/digest capped to their emitted span) is conservative: when a digest is
+// longer than kDigestMax its emitted span is what matters, and two plans emitting the same line ARE
+// deduped; a genuine change inside the compared span always re-emits.
 void EventLog::plan(std::uint64_t tick, std::uint16_t goal, const char* prim, std::uint16_t item,
                     const char* method, std::uint32_t need, std::uint32_t have,
                     const char* digest) noexcept {
     if (!f_) return;
+    const char* prim_s = prim ? prim : "";
+    const char* dig_s  = digest ? digest : "";
+    if (plan_seen_ && goal == last_goal_ && item == last_item_ &&
+        need == last_need_ && have == last_have_ &&
+        std::strncmp(prim_s, last_prim_,   sizeof(last_prim_))   == 0 &&
+        std::strncmp(dig_s,  last_digest_, sizeof(last_digest_)) == 0) {
+        return;   // identical consecutive plan — do not re-emit
+    }
     const std::uint64_t w = now_epoch_ms();
     std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
         "{\"t\":%llu,\"w\":%llu,\"k\":\"plan\",\"d\":{"
         "\"goal\":%u,\"prim\":\"%s\",\"item\":%u,\"method\":\"%s\",\"need\":%u,\"have\":%u,\"digest\":\"",
         static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
-        static_cast<unsigned>(goal), prim ? prim : "", static_cast<unsigned>(item),
+        static_cast<unsigned>(goal), prim_s, static_cast<unsigned>(item),
         method ? method : "", static_cast<unsigned>(need), static_cast<unsigned>(have)), kMaxLine);
     p = append_escaped(line_, p, kMaxLine, digest, kDigestMax);
     p = append_lit(line_, p, kMaxLine, "\"}}\n");
     commit_(p, w);
+
+    // Remember this plan as the dedupe baseline (fixed-buffer copies; no heap on the plan path).
+    plan_seen_ = true;
+    last_goal_ = goal; last_item_ = item; last_need_ = need; last_have_ = have;
+    std::snprintf(last_prim_,   sizeof(last_prim_),   "%s", prim_s);
+    std::snprintf(last_digest_, sizeof(last_digest_), "%s", dig_s);
 }
 
 void EventLog::prim_start(std::uint64_t tick, const char* prim, std::uint16_t target) noexcept {
@@ -215,14 +242,23 @@ void EventLog::motion(std::uint64_t tick, const MotionRegion* regions, std::uint
     commit_(p, w);
 }
 
-void EventLog::death(std::uint64_t tick, const char* cause) noexcept {
+void EventLog::death(std::uint64_t tick, const char* cause, float prev_hp, std::uint32_t src,
+                     std::int32_t dim, std::uint32_t tod, std::int32_t food) noexcept {
     if (!f_) return;
     const std::uint64_t w = now_epoch_ms();
     std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
         "{\"t\":%llu,\"w\":%llu,\"k\":\"death\",\"d\":{\"cause\":\"",
         static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w)), kMaxLine);
     p = append_escaped(line_, p, kMaxLine, cause, kDigestMax);
-    p = append_lit(line_, p, kMaxLine, "\"}}\n");
+    if (prev_hp >= 0.0f) {
+        // Extended context (the pinned base d={cause} stays byte-identical when prev_hp < 0).
+        p += clamp_written(std::snprintf(line_ + p, kMaxLine - p,
+            "\",\"hp\":%.1f,\"src\":%u,\"dim\":%d,\"tod\":%u,\"food\":%d}}\n",
+            static_cast<double>(prev_hp), static_cast<unsigned>(src), dim,
+            static_cast<unsigned>(tod), food), kMaxLine - p);
+    } else {
+        p = append_lit(line_, p, kMaxLine, "\"}}\n");
+    }
     commit_(p, w);
 }
 
@@ -244,6 +280,197 @@ void EventLog::pos(std::uint64_t tick, float x, float y, float z, std::uint8_t d
         static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
         static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
         static_cast<unsigned>(dim)), kMaxLine);
+    commit_(p, w);
+}
+
+// ── Wave-1 telemetry surface ───────────────────────────────────────────────────────────────────
+void EventLog::run(std::uint64_t tick, const char* commit, const char* ep, const char* vlm,
+                   const char* world, const char* note) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"run\",\"d\":{\"commit\":\"",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w)), kMaxLine);
+    p = append_escaped(line_, p, kMaxLine, commit, kDigestMax);
+    p = append_lit(line_, p, kMaxLine, "\",\"ep\":\"");
+    p = append_escaped(line_, p, kMaxLine, ep, kDigestMax);
+    p = append_lit(line_, p, kMaxLine, "\",\"vlm\":\"");
+    p = append_escaped(line_, p, kMaxLine, vlm, kDigestMax);
+    p = append_lit(line_, p, kMaxLine, "\",\"world\":\"");
+    p = append_escaped(line_, p, kMaxLine, world, kDigestMax);
+    p = append_lit(line_, p, kMaxLine, "\",\"note\":\"");
+    p = append_escaped(line_, p, kMaxLine, note, kDigestMax);
+    p = append_lit(line_, p, kMaxLine, "\"}}\n");
+    commit_(p, w);
+}
+
+void EventLog::inv_delta(std::uint64_t tick, std::uint32_t item, std::int32_t d,
+                         std::int32_t n) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"inv\",\"d\":{\"item\":%u,\"d\":%d,\"n\":%d}}\n",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<unsigned>(item), d, n), kMaxLine);
+    commit_(p, w);
+}
+
+void EventLog::inv_snapshot(std::uint64_t tick, const InvPair* pairs, std::uint32_t n) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    // Envelope + snap flag; emit at most kInvSnapMax pairs (a longer array is truncated defensively).
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"inv\",\"d\":{\"snap\":1,\"items\":[",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w)), kMaxLine);
+    const std::uint32_t emit = (n < kInvSnapMax) ? n : kInvSnapMax;
+    for (std::uint32_t i = 0u; pairs && i < emit; ++i) {
+        p += clamp_written(std::snprintf(line_ + p, kMaxLine - p, "%s[%u,%d]",
+            (i ? "," : ""), static_cast<unsigned>(pairs[i].item), pairs[i].n), kMaxLine - p);
+    }
+    p = append_lit(line_, p, kMaxLine, "]}}\n");
+    commit_(p, w);
+}
+
+void EventLog::act(std::uint64_t tick, const char* act, std::uint32_t item, bool ok,
+                   const char* why, std::uint32_t tries) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"act\",\"d\":{\"act\":\"%s\",\"item\":%u,\"ok\":%d,\"why\":\"",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        act ? act : "", static_cast<unsigned>(item), ok ? 1 : 0), kMaxLine);
+    p = append_escaped(line_, p, kMaxLine, why, kDigestMax);
+    p += clamp_written(std::snprintf(line_ + p, kMaxLine - p, "\",\"tries\":%u}}\n",
+                                     static_cast<unsigned>(tries)), kMaxLine - p);
+    commit_(p, w);
+}
+
+void EventLog::env(std::uint64_t tick, std::uint32_t tod, std::uint8_t sky, std::uint8_t bl,
+                   std::uint8_t wx, bool sees, std::int32_t dim, float hp, std::int32_t food,
+                   std::uint32_t biome) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"env\",\"d\":{\"tod\":%u,\"sky\":%u,\"bl\":%u,\"wx\":%u,"
+        "\"sees\":%d,\"dim\":%d,\"hp\":%.1f,\"food\":%d",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<unsigned>(tod), static_cast<unsigned>(sky), static_cast<unsigned>(bl),
+        static_cast<unsigned>(wx), sees ? 1 : 0, dim, static_cast<double>(hp), food), kMaxLine);
+    if (biome != kNoBiome)   // OPTIONAL biome — omitted at the sentinel
+        p += clamp_written(std::snprintf(line_ + p, kMaxLine - p, ",\"biome\":%u",
+                                         static_cast<unsigned>(biome)), kMaxLine - p);
+    p = append_lit(line_, p, kMaxLine, "}}\n");
+    commit_(p, w);
+}
+
+void EventLog::sense(std::uint64_t tick, float fan, std::uint32_t walk, std::uint32_t seen,
+                     std::uint32_t fage, std::uint32_t lage) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"sense\",\"d\":{\"fan\":%.3f,\"walk\":%u,\"seen\":%u,"
+        "\"fage\":%u,\"lage\":%u}}\n",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<double>(fan), static_cast<unsigned>(walk), static_cast<unsigned>(seen),
+        static_cast<unsigned>(fage), static_cast<unsigned>(lage)), kMaxLine);
+    commit_(p, w);
+}
+
+void EventLog::cmd(std::uint64_t tick, float aps, float ups, bool mv, float yvar, float cps,
+                   std::uint32_t pd, const char* say) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"cmd\",\"d\":{\"aps\":%.3f,\"ups\":%.3f,\"mv\":%d,"
+        "\"yvar\":%.3f,\"cps\":%.3f,\"pd\":%u,\"say\":\"",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<double>(aps), static_cast<double>(ups), mv ? 1 : 0,
+        static_cast<double>(yvar), static_cast<double>(cps), static_cast<unsigned>(pd)), kMaxLine);
+    p = append_escaped(line_, p, kMaxLine, say, kDigestMax);
+    p = append_lit(line_, p, kMaxLine, "\"}}\n");
+    commit_(p, w);
+}
+
+void EventLog::goal(std::uint64_t tick, std::uint32_t goal, const char* why, std::uint32_t stag,
+                    const GoalAlt* alt, std::uint32_t n) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"goal\",\"d\":{\"goal\":%u,\"why\":\"",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<unsigned>(goal)), kMaxLine);
+    p = append_escaped(line_, p, kMaxLine, why, kDigestMax);
+    p += clamp_written(std::snprintf(line_ + p, kMaxLine - p, "\",\"stag\":%u,\"alt\":[",
+                                     static_cast<unsigned>(stag)), kMaxLine - p);
+    const std::uint32_t emit = (n < kGoalAltMax) ? n : kGoalAltMax;
+    for (std::uint32_t i = 0u; alt && i < emit; ++i) {
+        p += clamp_written(std::snprintf(line_ + p, kMaxLine - p, "%s[%u,%.1f]",
+            (i ? "," : ""), static_cast<unsigned>(alt[i].goal),
+            static_cast<double>(alt[i].cost)), kMaxLine - p);
+    }
+    p = append_lit(line_, p, kMaxLine, "]}}\n");
+    commit_(p, w);
+}
+
+void EventLog::combat(std::uint64_t tick, const char* ev, std::uint32_t src, std::uint32_t tgt,
+                      float amt) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"combat\",\"d\":{\"ev\":\"%s\",\"src\":%u,\"tgt\":%u,"
+        "\"amt\":%.1f}}\n",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        ev ? ev : "", static_cast<unsigned>(src), static_cast<unsigned>(tgt),
+        static_cast<double>(amt)), kMaxLine);
+    commit_(p, w);
+}
+
+void EventLog::recov(std::uint64_t tick, const char* man, std::uint32_t esc, bool ok) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"recov\",\"d\":{\"man\":\"%s\",\"esc\":%u,\"ok\":%d}}\n",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        man ? man : "", static_cast<unsigned>(esc), ok ? 1 : 0), kMaxLine);
+    commit_(p, w);
+}
+
+void EventLog::nav(std::uint64_t tick, std::uint32_t pl, std::uint32_t obs, bool dig,
+                   bool ok) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"nav\",\"d\":{\"pl\":%u,\"obs\":%u,\"dig\":%d,\"ok\":%d}}\n",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<unsigned>(pl), static_cast<unsigned>(obs), dig ? 1 : 0, ok ? 1 : 0), kMaxLine);
+    commit_(p, w);
+}
+
+void EventLog::ent(std::uint64_t tick, std::uint32_t cat, std::uint32_t id, float x, float y,
+                   float z) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"ent\",\"d\":{\"cat\":%u,\"id\":%u,\"x\":%.2f,\"y\":%.2f,"
+        "\"z\":%.2f}}\n",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<unsigned>(cat), static_cast<unsigned>(id), static_cast<double>(x),
+        static_cast<double>(y), static_cast<double>(z)), kMaxLine);
+    commit_(p, w);
+}
+
+void EventLog::sfx(std::uint64_t tick, const char* sub, bool has_pos, float x, float z) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"sfx\",\"d\":{\"sub\":\"",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w)), kMaxLine);
+    p = append_escaped(line_, p, kMaxLine, sub, kDigestMax);
+    if (has_pos)   // OPTIONAL world position (sound source)
+        p += clamp_written(std::snprintf(line_ + p, kMaxLine - p, "\",\"x\":%.2f,\"z\":%.2f}}\n",
+                                         static_cast<double>(x), static_cast<double>(z)), kMaxLine - p);
+    else
+        p = append_lit(line_, p, kMaxLine, "\"}}\n");
     commit_(p, w);
 }
 
