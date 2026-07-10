@@ -111,6 +111,13 @@ public final class Voyager {
     static int  pubTick  = 0;     // throttles the perception scan
 
     // ── Grifo perception layout (mirror of voyager/ShmChannels.hpp) ──────────────
+    // ABI version (espejo Java of shm::kChannelVersion). v4 = this batch: FAN v2 (231-ray vision),
+    // open_screen perception field (@35, the v3 _pad0), and the RawCommand action channel jump/sneak/
+    // sprint (pad bytes @9/@29/@30). The SHM version GATE itself lives in the C++ header (Ola 3 bumps
+    // shm::kChannelVersion 3→4 + the native create/open pick it up) — a v3 brain then REFUSES to attach
+    // the v4 grifo (correct + expected). This constant mirrors that intent Java-side; see
+    // docs/reference/PHYRIAGER_ABI_V4.md for the full byte-by-byte v4 contract.
+    static final int CHANNEL_VERSION_ABI = 4;
     static final int MAX_ENT = 16, MAX_INV = 16, MAX_SND = 8;   // MAX_SND mirrors kMaxSnd
     // WAVE 1b (v3) substrate capacities (mirror RawPerception::kGearSlots/kMaxInteract/kMaxContainer).
     static final int GEAR_SLOTS = 5, MAX_INTERACT = 8, MAX_CONTAINER = 27;
@@ -119,8 +126,11 @@ public final class Voyager {
     static final int    INTERACT_BOX_R   = 4;     // scan half-extent in blocks (dx,dz ∈ [-R,R])
     static final double INTERACT_REACH   = 4.6;   // eye→block-center reach gate (blocks)
     // FOV sight fan — what the player SEES (line-of-sight raycasts in the look direction).
-    static final int VIS_COLS = 11, VIS_ROWS = 5, VIS_RAYS = VIS_COLS * VIS_ROWS;
-    static final double VIS_HALF_H = 55.0, VIS_HALF_V = 35.0;  // ± degrees H / V
+    // FAN v2 (ABI v4, ratified 2026-07-10): 21×11 = 231 rays, ±55° on BOTH axes. Denser than v1
+    // (11×5 = 55, ±55°H×±35°V) which left 3–5 block holes at distance (ores fell between rays →
+    // invisible). Row-major (idx = r*VIS_COLS + c): row 0 = top, col 0 = left, centre = straight ahead.
+    static final int VIS_COLS = 21, VIS_ROWS = 11, VIS_RAYS = VIS_COLS * VIS_ROWS;  // 231
+    static final double VIS_HALF_H = 55.0, VIS_HALF_V = 55.0;  // ± degrees H / V (v2: V widened 35→55)
     static final double RAY_MAX = 96.0;                 // ray range ≈ render distance (see far trees)
     // FR-PHYRIAGER-10: within this distance the mod fills VisRay.block_id (fine identity);
     // beyond it a player sees a coloured mass they cannot read → block_id = 0 (honest acuity).
@@ -231,6 +241,19 @@ public final class Voyager {
     public static volatile boolean hasLook   = false;
     public static volatile boolean cmdAttack = false;
     public static volatile boolean cmdUse    = false;
+    // ── ABI v4 action channel (RawCommand pad bytes, MOVEMENT_CATALOG P1/S4) — brain → client input ──
+    // cmdJump: RawCommand.jump @9 (contracted since v1, previously IGNORED) — hold the jump key while 1.
+    public static volatile boolean cmdJump   = false;
+    // cmdSneak: RawCommand._pad[3] @29 (v4) — hold the sneak key (shift) while 1.
+    public static volatile boolean cmdSneak  = false;
+    // cmdSprint: RawCommand._pad[3] @30 (v4), 2-bit — 0=client heuristic (default), 1=force ON, 2=veto OFF.
+    public static volatile int     cmdSprint = 0;
+    // openScreen: what GUI the CLIENT is showing this tick (perception ABI v4, TIER-A — "a human always
+    // sees their own open screen"). Written by the client tick (PhyriagerClient reads mc.screen), read
+    // by the server tick into RawPerception (offset 35, the v3 _pad0 → v4 open_screen). Enum below.
+    //   0=NONE  1=CRAFTING  2=FURNACE  3=INVENTORY  4=CHEST/container  5=OTHER
+    public static volatile int     openScreen = 0;
+    public static final int OS_NONE=0, OS_CRAFTING=1, OS_FURNACE=2, OS_INVENTORY=3, OS_CHEST=4, OS_OTHER=5;
     /** Last brain command sequence number — exposed to the client tick for de-dupe (e.g. PLACE).
      *  Written server-side in applyCommand; read client-side in PhyriagerClient. Volatile is
      *  sufficient: only one writer (server tick) and one reader (client tick). */
@@ -267,6 +290,9 @@ public final class Voyager {
     private static final int  OPEN_DWELL  = 12;  // ~0.6 s @20 Hz: empty grid visible after open
     private static final int  PLACE_DWELL = 16;  // ~0.8 s: filled grid + result visible
     private static final int  TAKE_DWELL  = 8;   // ~0.4 s: result-taken shown before close
+    private static int        craftFsmTicks = 0;         // ticks the FSM has held the menu (lifetime watchdog)
+    private static final int  CRAFT_FSM_MAX = 200;       // ~10 s @20 Hz hard cap: force-close a wedged menu
+                                                         // (normal craft ≈36 t: OPEN+PLACE+TAKE dwells)
 
     // ── FR-SMELT — REAL furnace cook FSM (honest: no instant/free smelt) ─────────────
     // When the brain sets RawCommand.smelt_item, trySmeltByResult loads a REAL furnace block (input
@@ -619,7 +645,8 @@ public final class Voyager {
             p.onGround() ? 1 : 0, p.isInWater() ? 1 : 0,
             lvl.getGameTime(), biome,
             entBuf, ec, invBuf, ic, visBuf, vitalsBuf, sndBuf, snc,
-            gearBuf, interBuf, itc, contBuf, contOpen);
+            gearBuf, interBuf, itc, contBuf, contOpen,
+            openScreen);   // ABI v4: what GUI the client shows (RawPerception offset 35, v3 _pad0)
     }
 
     /** Decode the RawCommand in cmdBuf into shared input state (+ log it). */
@@ -627,6 +654,11 @@ public final class Voyager {
         // Layout (mirrors ShmChannels.hpp RawCommand, sizeof=112):
         //   seq u64@0  walk@8  jump@9  attack@10  use@11  yaw f@12  pitch f@16
         //   move_x f@20  move_z f@24  has_move@28  _pad[3]@29  say[64]@32
+        //   ABI v4 (action channel, reuses _pad[3], sizeof UNCHANGED — MOVEMENT_CATALOG S4):
+        //     jump    @9  now HONORED (held jump key; was decoded-but-ignored)
+        //     sneak   @29 u8  (bit0 = hold sneak)
+        //     sprint  @30 u8  2-bit: 00 client heuristic (default) / 01 force ON / 10 veto OFF
+        //     @31         RESERVED (jump-pulse-by-seq, MOVEMENT_CATALOG S4e / P2 — not decoded here)
         //   craft u16@96  inspect u8@98  _pad_c0@99  craft_item u16@100
         //   hold_slot u8@102 [0x40=pickaxe, 0x80|slot=select, 0x20=curate-hotbar, 0x10=hold-item-by-id]
         //   map_range u8@103  smelt_item u16@104
@@ -654,6 +686,12 @@ public final class Voyager {
         }
         cmdAttack = cmdBuf.get(10) != 0;
         cmdUse    = cmdBuf.get(11) != 0;
+        // ABI v4 action channel (MOVEMENT_CATALOG S4): jump@9 now honored; sneak@29; sprint@30 (2-bit).
+        // Reuses RawCommand._pad[3] — sizeof(112) and every prior offset are intact. A v3 brain writes
+        // these bytes as 0 → jump held only by the client auto-hop heuristic, no sneak, sprint heuristic.
+        cmdJump   = cmdBuf.get(9)  != 0;
+        cmdSneak  = cmdBuf.get(29) != 0;
+        cmdSprint = cmdBuf.get(30) & 0x03;
 
         // Narration → chat (observability): the brain says what it is doing / sees.
         final byte[] sb = new byte[64];
@@ -1622,6 +1660,13 @@ public final class Voyager {
     //   Identifier.withDefaultNamespace(String); BuiltInRegistries.ITEM.getValue(Identifier): Item
     @SuppressWarnings("unchecked")
     static void tryCraftByResult(ServerPlayer p, int itemIndex) {
+        // Re-arm guard (defence-in-depth with applyCommand's craftStage==IDLE gate): if a 3×3 craft
+        // FSM is already in flight it OWNS the open menu — arming another craft here would re-call
+        // openMenu mid-flight and orphan the first menu (the R0 freeze). Never re-enter while non-IDLE.
+        if (craftStage != CraftStage.IDLE) {
+            Phyriager.LOGGER.info("[Phyriager] tryCraftByResult: a craft is already in flight (stage {}) — skipping re-arm", craftStage);
+            return;
+        }
         if (itemIndex <= 0 || itemIndex >= itemNames.size()) {
             Phyriager.LOGGER.info("[Phyriager] craft_item={}: out of item-table range (no-op)", itemIndex);
             return;
@@ -2062,6 +2107,8 @@ public final class Voyager {
         craftTablePos = tablePos;
         craftStage    = CraftStage.OPEN;
         craftTimer    = OPEN_DWELL;
+        craftFsmTicks = 0;   // (re)arm the FSM lifetime watchdog for this craft
+
         Phyriager.LOGGER.info("[Phyriager] craft {}: OPENED table menu at ({},{},{}) — visible craft armed",
             what, tablePos.getX(), tablePos.getY(), tablePos.getZ());
         return true;
@@ -2083,9 +2130,26 @@ public final class Voyager {
         // Pin the player at the table while the menu is open (keeps it stillValid + coherent).
         hasTarget = false; cmdAttack = false; cmdUse = false;
 
-        // Never craft against a stale menu: if it is no longer the live CraftingMenu, abort.
+        // Guaranteed-progress watchdog: a real craft is OPEN_DWELL+PLACE_DWELL+TAKE_DWELL (~36 ticks)
+        // at most. If the FSM has held a menu far longer, something wedged (client/server desync, an
+        // orphaned menu). Force a REAL close + reset so a stuck GUI can NEVER swallow client input
+        // indefinitely — the R0 freeze of 2026-07-10: an orphaned CraftingMenu ate thousands of ticks
+        // of movement/attack input (the agent paralysed for hours). Close-on-every-exit is the fix.
+        if (++craftFsmTicks > CRAFT_FSM_MAX) {
+            Phyriager.LOGGER.info(
+                "[Phyriager] craft FSM watchdog: stage {} exceeded {} ticks — force-closing the menu",
+                craftStage, CRAFT_FSM_MAX);
+            p.closeContainer();
+            craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
+            return;
+        }
+
+        // Never craft against a stale menu: if it is no longer the live CraftingMenu, abort — and CLOSE
+        // whatever menu IS open (closeContainer is safe on any menu, incl. the default inventory) so an
+        // orphaned screen cannot linger client-side and swallow input.
         if (!(p.containerMenu instanceof CraftingMenu menu)) {
-            craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null;
+            p.closeContainer();
+            craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
             return;
         }
         if (craftTimer > 0) { craftTimer--; return; }
@@ -2098,7 +2162,7 @@ public final class Voyager {
                     menu.handlePlacement(false, false, (RecipeHolder<?>) craftHolder, lvl, inv);
                 if (action == RecipeBookMenu.PostPlaceAction.PLACE_GHOST_RECIPE) {
                     p.closeContainer();   // not enough ingredients → close the empty menu
-                    craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null;
+                    craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
                 } else {
                     craftStage = CraftStage.PLACE; craftTimer = PLACE_DWELL;
                 }
@@ -2109,9 +2173,12 @@ public final class Voyager {
             }
             case TAKE -> {   // result-taken shown briefly → real close (returns any leftovers)
                 p.closeContainer();
-                craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null;
+                craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
             }
-            default -> { craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; }
+            default -> {   // defensive: close any lingering menu on an unexpected stage, never leave it open
+                p.closeContainer();
+                craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
+            }
         }
     }
 
@@ -2395,3 +2462,4 @@ public final class Voyager {
         return remaining == 0;
     }
 }
+// Made with my soul - Swately <3

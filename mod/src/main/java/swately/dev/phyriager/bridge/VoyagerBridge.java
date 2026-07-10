@@ -46,6 +46,13 @@ public final class VoyagerBridge {
      *           kMaxInteract (8); only interactCount entries valid (nearest SEEN-in-reach targets). MP-1b/3/5.
      *   container: direct ByteBuffer, 4-byte stride {u16 item_id; u16 count} × kMaxContainer (27);
      *           valid only when containerOpen != 0 (zeroed by the mod otherwise — honest). MP-3.
+     *   ABI v4:
+     *   vision: FAN v2 — the buffer is now VIS_RAYS = 21×11 = 231 rays × 8 B = 1848 B (was 55×8 = 440).
+     *           The native copies sizeof(RawPerception::vision); once the C++ header grows kVisRays to
+     *           231 (Ola 3) the whole fan flows. Until then a v3 dll copies only the first 55 rays.
+     *   openScreen: which GUI the CLIENT is showing this tick (0=none / 1=crafting / 2=furnace /
+     *           3=inventory / 4=chest / 5=other). Written into RawPerception offset 35 (the v3 _pad0,
+     *           renamed open_screen in the v4 header). "A human always sees their own open screen."
      */
     public static native void publishPerception(long handle,
             float x, float y, float z, float yaw, float pitch, float health,
@@ -55,7 +62,8 @@ public final class VoyagerBridge {
             java.nio.ByteBuffer vitals, java.nio.ByteBuffer sounds, int soundCount,
             java.nio.ByteBuffer gear,
             java.nio.ByteBuffer interactables, int interactCount,
-            java.nio.ByteBuffer container, int containerOpen);
+            java.nio.ByteBuffer container, int containerOpen,
+            int openScreen);
 
     /**
      * Read the brain's latest command. Returns 1 and copies a {@code sizeof(RawCommand)}-byte
@@ -94,7 +102,8 @@ public final class VoyagerBridge {
     public static native void beginFrame(long handle);
 
     /**
-     * Close the seqlock write window (seq: odd → even) and write per-frame metadata.
+     * Close the seqlock write window (seq: odd → even) and write per-frame metadata (incl. ABI v4
+     * FrameHeader.stamp_ns = wall-clock epoch-ns at capture — previously left 0).
      * Call AFTER all pixel writes to {@link #frameBuffer(long)} are complete.
      * The acq_rel fence makes the pixel writes visible to readers that observe the new seq.
      *
@@ -172,3 +181,4 @@ public final class VoyagerBridge {
             float eyeYaw, float eyePitch, int activeR, long gameTick,
             java.nio.ByteBuffer cells, java.nio.ByteBuffer light);
 }
+// Made with my soul - Swately <3

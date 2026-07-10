@@ -48,11 +48,13 @@ velocity, held item + durability, hotbar slot, `caps` bitmask, position/yaw/pitc
 biome, light-at-feet, can_see_sky, weather, own inventory/hotbar (slot-indexed) +
 gear[5] + open-container[27] ("the open menu IS the gate"), time_of_day/is_day
 **honesty-gated to -1 when the player can't see sky and holds no clock**.
+*(ABI v4, ratified 2026-07-10 — staged, see §2.1: adds `open_screen`.)*
 
 **TIER-B delivered today (gates in code):** entities — FOV cone (cos 0.40,
 ~±66°) + LoS raycast + 48-block range + darkness gate at night (brightness < 4
 → invisible); vision fan 55 rays × 96 blocks — fine `block_id` only ≤ 24 blocks
-(`kVisDiscernDist`); interactables — 4.6-block reach + seen(); localmap 49³ —
+(`kVisDiscernDist`) *(ABI v4, staged: fan v2 = 231 rays, ±55° both axes — §2.1)*;
+interactables — 4.6-block reach + seen(); localmap 49³ —
 per-cell LoS boundary (deliberately light-free per FR-HONESTVISION: "a human maxes
 gamma"; numeric light disclosed per-cell); hearing — vanilla subtitle hook,
 observe-only; frames — the REAL post-world render (Screenshot path), FOV capped at
@@ -60,6 +62,46 @@ human-settable Quake Pro 110.
 
 **TIER-C respected today:** no X-ray, no through-wall entities, no mob HP, no
 unopened containers, no saturation/raw-XP.
+
+## §2.1 — RATIFIED AMENDMENTS (2026-07-10, operator-handoff mod batch — ABI v4)
+
+The operator left the loop 2026-07-10; decisions formerly operator-gated are now
+the auditora's **documented recommendation** (SESSION_BUS `ratificaciones_por_recomendacion`).
+These two perception changes shipped in the ABI-v4 mod batch and are **ratified
+2026-07-10 by handoff**. The honesty frontier (VISION.md) is unchanged — neither
+widens information beyond a tier already ratified.
+
+1. **`open_screen`** (new perception field, RawPerception offset 35 = the v3 `_pad0`)
+   → **TIER-A**. `u8`: `0` none · `1` crafting · `2` furnace · `3` inventory · `4`
+   chest/container · `5` other. **Rationale:** a human ALWAYS sees their own open
+   screen; on 2026-07-10 an orphaned crafting GUI swallowed all client input and was
+   **invisible to every existing channel** (the agent could not even know a screen
+   was up). This is the same "the open menu IS the gate / own HUD" class already
+   ratified for `is_container_open` + `container[]` (§2). **Source:** the CLIENT's
+   live `mc.screen` (what the human's monitor actually shows — it catches even an
+   orphaned screen the server believes closed), classified in
+   `PhyriagerClient.classifyScreen`, published server-side into perception.
+   **Honest gap:** the survival-inventory `E` screen (value 3) is emitted from the
+   client hook, so it IS captured; there is no server-only blind spot here.
+
+2. **FOV sight fan v2** — `vision[]` grows **55 → 231 rays** (21 cols × 11 rows) and
+   the vertical half-angle widens **±35° → ±55°** (horizontal stays ±55°). → **TIER-B**,
+   the SAME FOV-cone + line-of-sight gate, only *sampled denser* and with a slightly
+   taller cone. **Rationale:** v1's 11×5 grid left 3–5 block gaps between rays at
+   distance — ores fell between rays and were invisible; v2 closes the gaps. Denser
+   sampling adds **no** information a human in that cone could not see; it removes
+   under-sampling artefacts. The vertical-envelope widening is a gate-parameter change
+   (a human glances ±55° vertically), still FOV+LoS gated, still no X-ray → within TIER-B.
+   **HONEST DISCLOSURE (unchanged this batch):** the §4-#1/#2 leak — `vision[].cat`
+   has **no light/distance gate** — is deliberately **NOT** hardened here (the strict
+   `castVisionRay` light-gate is ratified in principle but SEQUENCED **post-SeenMap**,
+   so night blindness is not worsened before the memory layer exists). Because v2 casts
+   more rays, that existing leak is momentarily *denser* (more coarse `cat` reads in the
+   dark / at range) until the light-gate lands post-SeenMap. Tracked in §4.
+
+The full byte-by-byte v4 layout (both channels) is
+[`reference/PHYRIAGER_ABI_V4.md`](reference/PHYRIAGER_ABI_V4.md) — the C++ header
+mirror (`ShmChannels.hpp`) is Ola 3's coordinated change.
 
 ## §3 — AMENDMENT LIST v1 (proposed; each = ABI bump + this doc's update) `[DECISIÓN]`
 

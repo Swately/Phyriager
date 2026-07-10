@@ -5,6 +5,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractFurnaceScreen;
+import net.minecraft.client.gui.screens.inventory.CraftingScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
@@ -59,9 +63,41 @@ public class PhyriagerClient implements ClientModInitializer {
     private static BlockPos lastMinePos    = null;
     private static boolean  wasCombatPulse = false;
 
+    // ── DEAD-MAN: stop applying a stale command when the brain goes silent ──────────────────
+    // The client runs at 20 Hz while the brain updates at ~1–5 Hz; the SAME command stays live for
+    // several client ticks (normal). But if the brain STALLS (crash / hand-off relay), the last
+    // command keeps applying forever — on 2026-07-10 the agent dug 20 blocks with atk=1 held for
+    // ~60 s during a relay, no brain, no human click. If the command seq has not advanced for
+    // DEAD_MAN_TICKS client ticks (~2 s) we RELEASE every sustained input (move/atk/use/jump/sneak/
+    // sprint); the camera may keep its last look. Re-arms the instant a new seq arrives.
+    private static final int DEAD_MAN_TICKS = 40;   // ~2 s @20 Hz (a healthy brain bumps seq far sooner)
+    private static long      lastSeenSeq    = Long.MIN_VALUE;
+    private static int       staleTicks     = 0;
+    private static boolean   deadManActive  = false;
+
     /** One synthetic attack-key press edge (clickCount++ → handleKeybinds → startAttack). */
     private static void pressAttackEdge(Minecraft mc) {
         KeyMapping.click(KeyMappingHelper.getBoundKeyOf(mc.options.keyAttack));
+    }
+
+    /** Classify the client's open screen for perception (Voyager.OS_*). "A human sees their screen." */
+    private static int classifyScreen(Minecraft mc) {
+        final var sc = mc.screen;
+        if (sc == null)                                return Voyager.OS_NONE;
+        if (sc instanceof CraftingScreen)              return Voyager.OS_CRAFTING;
+        if (sc instanceof AbstractFurnaceScreen)       return Voyager.OS_FURNACE;   // furnace/blast/smoker
+        if (sc instanceof InventoryScreen)             return Voyager.OS_INVENTORY; // own E screen
+        if (sc instanceof AbstractContainerScreen)     return Voyager.OS_CHEST;     // chest/barrel/shulker/…
+        return Voyager.OS_OTHER;                                                     // pause/chat/non-container
+    }
+
+    /** Resolve the 2-bit sprint field (Voyager.cmdSprint): 0=client heuristic, 1=force ON, 2=veto OFF. */
+    private static boolean resolveSprint(boolean heuristic) {
+        return switch (Voyager.cmdSprint) {
+            case 1 -> true;      // brain forces sprint ON
+            case 2 -> false;     // brain vetoes sprint OFF
+            default -> heuristic; // 00 (or 11): keep the client heuristic
+        };
     }
 
     // Active vision: head turns at a human rate (no instant snap) so the FOV sweeps the scene
@@ -91,11 +127,17 @@ public class PhyriagerClient implements ClientModInitializer {
     private static void onClientTick(Minecraft mc) {
         final LocalPlayer p = mc.player;
         if (p == null) return;
+
+        // ABI v4 perception: publish what GUI the client is showing (a human always sees their screen).
+        // Server-thread perception reads Voyager.openScreen; set it every client tick, active or not.
+        Voyager.openScreen = classifyScreen(mc);
+
         final var keyForward = mc.options.keyUp;
         final var keyJump    = mc.options.keyJump;
         final var keyAttack  = mc.options.keyAttack;
         final var keyUse     = mc.options.keyUse;
         final var keySprint  = mc.options.keySprint;
+        final var keyShift   = mc.options.keyShift;   // sneak (ABI v4 action channel)
 
         // ── Inactive: do NOT touch input. Release once on the active→inactive edge. ──
         if (!Voyager.active) {
@@ -105,14 +147,46 @@ public class PhyriagerClient implements ClientModInitializer {
                 keyAttack.setDown(false);
                 keyUse.setDown(false);
                 keySprint.setDown(false);
+                keyShift.setDown(false);
                 wasDriving      = false;
                 wasMineHolding  = false;   // PRESS-EDGE trackers: re-arm for the next activation
                 lastMinePos     = null;
                 wasCombatPulse  = false;
+                deadManActive   = false;   // dead-man re-arms on the next activation
+                staleTicks      = 0;
             }
             return;
         }
         wasDriving = true;
+
+        // ── DEAD-MAN: if the brain's command seq has not advanced for DEAD_MAN_TICKS, release every
+        // sustained input and stand down until a fresh command arrives (camera keeps its last look). ──
+        final long seqNow = Voyager.cmdSeq;
+        if (seqNow != lastSeenSeq) { lastSeenSeq = seqNow; staleTicks = 0; }
+        else                       { staleTicks++; }
+        if (staleTicks > DEAD_MAN_TICKS) {
+            keyForward.setDown(false);
+            keyJump.setDown(false);
+            keyAttack.setDown(false);
+            keyUse.setDown(false);
+            keySprint.setDown(false);
+            keyShift.setDown(false);
+            wasMineHolding = false; lastMinePos = null; wasCombatPulse = false;
+            if (!deadManActive) {
+                deadManActive = true;
+                Phyriager.LOGGER.info(
+                    "[Phyriager] [dead-man] command seq {} stale > {} ticks — releasing all held inputs",
+                    seqNow, DEAD_MAN_TICKS);
+            }
+            return;   // apply nothing this tick (camera untouched)
+        }
+        if (deadManActive) {
+            deadManActive = false;
+            Phyriager.LOGGER.info("[Phyriager] [dead-man] command seq advanced ({}) — resuming input", seqNow);
+        }
+
+        // Sneak (ABI v4): the brain holds shift for edge-safety / sneak-bridge. 0 (v3 brain) = never sneak.
+        keyShift.setDown(Voyager.cmdSneak);
 
         // FR-WORLDMODEL B2 — hold_slot mirror: the brain forces a hotbar tool BEFORE mine/attack.
         // The server already set its selectedSlot (authoritative for the drop); here we keep the
@@ -159,10 +233,11 @@ public class PhyriagerClient implements ClientModInitializer {
                 p.setXRot(approachAngle(p.getXRot(), desiredPitch, MAX_TURN));
 
                 keyForward.setDown(true);
-                keyJump.setDown(p.horizontalCollision || p.isInWater());   // hop steps / swim
+                keyJump.setDown(p.horizontalCollision || p.isInWater() || Voyager.cmdJump);   // hop / swim / commanded
                 // Sprint on the open straightaway: not colliding, far enough, fed enough.
-                keySprint.setDown(dist > 3.0 && !p.horizontalCollision
-                                  && p.getFoodData().getFoodLevel() > 6);
+                // ABI v4: the brain may force ON / veto OFF via the 2-bit sprint field (default = this heuristic).
+                keySprint.setDown(resolveSprint(dist > 3.0 && !p.horizontalCollision
+                                  && p.getFoodData().getFoodLevel() > 6));
                 keyAttack.setDown(false);
                 return;
             }
@@ -192,15 +267,16 @@ public class PhyriagerClient implements ClientModInitializer {
             }
 
             keyForward.setDown(true);
-            keyJump.setDown(p.horizontalCollision || p.isInWater());
-            // No sprint during active combat (can't close + swing at full speed reliably).
-            keySprint.setDown(false);
+            keyJump.setDown(p.horizontalCollision || p.isInWater() || Voyager.cmdJump);
+            // No sprint during active combat by default (can't close + swing at full speed reliably);
+            // the brain can still force it (ABI v4 sprint field 01) for a sprint-approach.
+            keySprint.setDown(resolveSprint(false));
             return;
         }
 
         // ── BRANCH B: no move target — MINING, STANDING COMBAT, PLACE, or LOOK ──────
         keyForward.setDown(false);
-        keyJump.setDown(false);
+        keyJump.setDown(Voyager.cmdJump);   // ABI v4: commanded jump (enables pillar-up: jump + place below)
         keySprint.setDown(false);
 
         if (Voyager.cmdAttack) {
@@ -294,7 +370,11 @@ public class PhyriagerClient implements ClientModInitializer {
             // (server thread, volatile) and increments with every new brain command.
             final HitResult hr = mc.hitResult;
             final boolean blockFace = hr != null && hr.getType() == HitResult.Type.BLOCK;
-            final boolean canPlace  = p.onGround() && blockFace;
+            // ABI v4 place-at-feet: relax the onGround gate to allow placing WHILE AIRBORNE, but ONLY when
+            // the brain is commanding a jump (Voyager.cmdJump) — this PLACE branch is already purpose-owned
+            // (cmdUse + a pinned hotbar slot), so the pair "jump + place block below" is the pillar-up move.
+            // The MINING onGround gate above is untouched (the 5× airborne break-time penalty still stands).
+            final boolean canPlace  = (p.onGround() || Voyager.cmdJump) && blockFace;
 
             if (canPlace && Voyager.cmdSeq != lastPlaceSeq) {
                 // Fire: keyUse was already set true by the early line above — leave it true.
@@ -330,3 +410,4 @@ public class PhyriagerClient implements ClientModInitializer {
         }
     }
 }
+// Made with my soul - Swately <3

@@ -16,6 +16,7 @@
 
 #include <voyager/ShmChannels.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <new>
@@ -23,6 +24,13 @@
 using namespace phyriad::voyager;
 
 namespace {
+
+// Wall-clock capture timestamp in epoch-nanoseconds (FrameHeader.stamp_ns, ABI v4).
+inline std::uint64_t epoch_ns() noexcept {
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+}
 
 struct GrifoBridge {
     shm::PerceptionRegion perc;              // CREATE — mod writes
@@ -98,7 +106,8 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_publishPerception(
     jobject invBuf, jint invCount, jobject visionBuf, jobject vitalsBuf,
     jobject sndBuf, jint sndCount,
     jobject gearBuf, jobject interBuf, jint interCount,
-    jobject contBuf, jint containerOpen) {
+    jobject contBuf, jint containerOpen,
+    jint openScreen) {
     auto* gb = reinterpret_cast<GrifoBridge*>(h);
     if (!gb) return;
 
@@ -159,6 +168,10 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_publishPerception(
         // MP-3 opened-container contents: honest — Java zeroes the buffer unless a chest/barrel is open.
         p.is_container_open = static_cast<std::uint8_t>(containerOpen ? 1 : 0);
         if (cont) std::memcpy(p.container, cont, sizeof(p.container));
+        // ABI v4: open_screen — the GUI the client is showing (0=none/1=crafting/2=furnace/3=inventory/
+        // 4=chest/5=other). Written into offset 35, the v3 _pad0 byte. OLA 3 renames RawPerception::_pad0
+        // → open_screen (u8, same offset) in ShmChannels.hpp and updates THIS line `p._pad0` → p.open_screen.
+        p._pad0 = static_cast<std::uint8_t>(openScreen & 0xFF);
     }   // begin_write guard releases here (seq even → consistent)
 
     static bool s_first = true;
@@ -265,6 +278,7 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_endFrame(JNIEnv*, jclass, jlong 
     if (!gb || !gb->frame_open) return;
     // Update per-frame metadata inside the write window.
     gb->frame.header().game_tick = static_cast<std::uint64_t>(gameTick);
+    gb->frame.header().stamp_ns  = epoch_ns();   // ABI v4: wall-clock capture time (was never set → 0)
     // Honour whatever size the capture produced (may differ from kW/kH during startup).
     if (w  > 0) gb->frame.header().w = static_cast<std::uint32_t>(w);
     if (hh > 0) gb->frame.header().h = static_cast<std::uint32_t>(hh);
@@ -337,6 +351,7 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_endFrameHi(JNIEnv*, jclass, jlon
     auto* gb = reinterpret_cast<GrifoBridge*>(h);
     if (!gb || !gb->frame_hi_open) return;
     gb->frame_hi.header().game_tick = static_cast<std::uint64_t>(gameTick);
+    gb->frame_hi.header().stamp_ns  = epoch_ns();   // ABI v4: wall-clock capture time (was never set → 0)
     if (w  > 0) gb->frame_hi.header().w = static_cast<std::uint32_t>(w);
     if (hh > 0) gb->frame_hi.header().h = static_cast<std::uint32_t>(hh);
     gb->frame_hi.header().seq.fetch_add(1u, std::memory_order_acq_rel);
