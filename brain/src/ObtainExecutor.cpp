@@ -26,6 +26,16 @@ inline int inv_n(const shm::RawPerception& p) noexcept {
          ? shm::RawPerception::kMaxInv : static_cast<int>(p.inv_count);
 }
 
+// Count of an item id across the perceived inventory (summed over stacks). The craft VERIFIER's ground
+// truth: a rise in this count between commit and now = the mod actually produced the result.
+inline std::uint32_t inv_count_of(const shm::RawPerception& p, std::uint16_t id) noexcept {
+    std::uint32_t c = 0u;
+    const int ic = inv_n(p);
+    for (int i = 0; i < ic; ++i)
+        if (p.inv[i].count != 0u && p.inv[i].item_id == id) c += p.inv[i].count;
+    return c;
+}
+
 // Mining tool readiness from the agent's OWN perceived gear/inventory (honest — the operator's "tool
 // awareness" layer). The mod keeps the BEST pickaxe in the mainhand while mining, so gear[0] reflects
 // the freshest pickaxe we own.
@@ -331,12 +341,54 @@ ObtainAct obtain_execute(const WorldPlan& wp, const shm::RawPerception& p,
     if (st.commit_ticks > 0u) --st.commit_ticks;   // anti-thrash countdown (set when a descend is chosen)
 
     switch (wp.kind) {
-        case Primitive::Craft:
-            a.craft_item   = wp.result_item_id;
+        case Primitive::Craft: {
+            // CRAFT is fire-and-forget over the SHM (the mod's tryCraftByResult picks the recipe + drives
+            // the visible menu FSM). It SILENTLY no-ops when it cannot satisfy the recipe HERE — most often
+            // a 3x3/needs-table recipe whose crafting_table cannot be placed (the agent boxed in a 1-wide
+            // shaft: the mod's placeTableNear probes only the 4 horizontal neighbours of the feet, all
+            // stone → no air-adjacent floor → no table → no-op). WITHOUT feedback this case re-emitted
+            // craft_item every tick FOREVER (the operator-observed sterile loop). We VERIFY the craft by
+            // the ONLY brain-visible signal — the result-item count delta — over a bounded window, and on a
+            // timeout DEFER (cool down) so the explore/recovery drives relocate the agent to craftable
+            // ground, then retry. Mirrors mine_aim_locked's commit/dwell + the night-arc verifier retry
+            // (D-12 reuse). The mod already owns table placement, so we do NOT duplicate it brain-side.
+            const std::uint16_t R = wp.result_item_id;
+            const std::uint32_t have_now = inv_count_of(p, R);
+
+            // POST-TIMEOUT COOL-DOWN: a prior craft of R did not land within the verify window → DEFER so
+            // the deterministic explore/recovery drives move the agent out of the box, then re-arm below.
+            if (st.craft_cool > 0u && st.craft_item == R) {
+                --st.craft_cool;
+                a.has_decision = false; return a;    // defer → relocate (breaks the sterile loop)
+            }
+
+            if (st.craft_item != R || st.craft_ticks == 0u) {
+                // (re)COMMIT on a new target (or after a cool-down elapsed): snapshot the count + arm the
+                // verify window. The delta of `have` from this snapshot is the craft's ground truth.
+                st.craft_item  = R;
+                st.craft_have0 = static_cast<std::uint16_t>(have_now > 0xFFFFu ? 0xFFFFu : have_now);
+                st.craft_ticks = obtain::kCraftVerifyDwell;
+                st.craft_cool  = 0u;
+            } else if (have_now > st.craft_have0) {
+                // SUCCESS — the count rose: the craft LANDED. Clear the commitment; the WorldGraph flips the
+                // goal to Done (or re-plans the next batch) next tick. (Emitting once more is harmless — the
+                // mod de-dupes per seq and skips while its FSM owns the menu.)
+                st.craft_item = 0u; st.craft_ticks = 0u; st.craft_cool = 0u;
+            } else {
+                // still verifying (no delta yet) — count down; on elapse the craft is STUCK here.
+                --st.craft_ticks;
+                if (st.craft_ticks == 0u) {
+                    st.craft_cool  = obtain::kCraftCooldown;   // cool down + relocate before retrying
+                    a.has_decision = false; return a;          // defer this tick → explore/recovery relocates
+                }
+            }
+
+            a.craft_item   = R;
             a.action_value = arb::VAL_MINE;          // a deliberate progress act
             a.has_decision = true;
-            std::snprintf(a.say, sizeof(a.say), "Crafting item #%u", static_cast<unsigned>(wp.result_item_id));
+            std::snprintf(a.say, sizeof(a.say), "Crafting item #%u", static_cast<unsigned>(R));
             return a;
+        }
 
         case Primitive::Smelt:
             a.smelt_item   = wp.result_item_id;

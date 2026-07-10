@@ -91,6 +91,54 @@ void test_craft() {
     check(a.smelt_item == 0u,                     "(a) Craft carries no smelt_item");
 }
 
+// (v) CRAFT VERIFICATION + escalation — the sterile-craft-loop fix. A craft is fire-and-forget over the
+// SHM; the mod silently no-ops an unsatisfiable-HERE recipe (a 3x3/needs-table craft the agent, boxed in
+// a 1-wide shaft, cannot place a table for). WITHOUT feedback the old Craft case re-emitted craft_item
+// every tick FOREVER (the live stall: say="Crafting item #1255", atk/yaw/move=0, no replan). The fix
+// commits, watches the result-count delta over a bounded window, and on a timeout DEFERS (cool down →
+// relocate) then retries — mirrors mine_aim_locked's commit/dwell + the night verifier's bounded retry.
+void test_craft_verify_escalation() {
+    WorldPlan wp{}; wp.kind = Primitive::Craft; wp.result_item_id = 1255u;   // stone_pickaxe (the live loop)
+    // The live case: 1 stone_pickaxe held, the keep-a-SPARE maintenance goal wants 2 → the craft targets
+    // a SECOND one; boxed, the count never rises (the mod cannot place a table here).
+    sh::RawPerception p0 = mk_perc(); add_inv(p0, 1255u, 1u);
+    ObtainState st{};
+
+    // (v) commit tick → still emits the craft (a fresh craft is attempted, not pre-emptively deferred).
+    ObtainAct a = obtain_execute(wp, p0, nullptr, st, kPickaxes, kNPick);
+    check(a.has_decision && a.craft_item == 1255u, "(v) craft commit tick → craft_item emitted");
+
+    // (v) verify window with NO delta → emits for a bounded number of ticks, then DEFERS (escalates)
+    // instead of re-emitting forever.
+    bool deferred = false;
+    for (int i = 0; i < obtain::kCraftVerifyDwell + 5; ++i) {
+        ObtainAct r = obtain_execute(wp, p0, nullptr, st, kPickaxes, kNPick);
+        if (!r.has_decision) { deferred = true; break; }
+    }
+    check(deferred, "(v) craft, no inventory delta → DEFERS after the verify window (no infinite re-emit)");
+
+    // (v) cool-down: keeps deferring (the relocation window) rather than re-emitting the stuck craft.
+    ObtainAct c = obtain_execute(wp, p0, nullptr, st, kPickaxes, kNPick);
+    check(!c.has_decision, "(v) craft cool-down → still deferring (agent relocates)");
+
+    // (v) after the full cool-down elapses it RE-ARMS (bounded retry, not a permanent give-up).
+    ObtainAct re{};
+    for (int i = 0; i < obtain::kCraftCooldown + 2; ++i)
+        re = obtain_execute(wp, p0, nullptr, st, kPickaxes, kNPick);
+    check(re.has_decision && re.craft_item == 1255u, "(v) craft re-arms after cool-down (bounded retry)");
+
+    // (v) SUCCESS path: the result count rises during a verify window → keeps emitting AND clears the
+    // commitment (a real in-flight craft is never falsely timed out).
+    ObtainState su{};
+    sh::RawPerception p1 = mk_perc(); add_inv(p1, 1255u, 1u);           // commit at count 1
+    ObtainAct s0 = obtain_execute(wp, p1, nullptr, su, kPickaxes, kNPick);
+    check(s0.has_decision && su.craft_item == 1255u, "(v) success-path: commit emits + arms the verifier");
+    sh::RawPerception p2 = mk_perc(); add_inv(p2, 1255u, 2u);           // the craft LANDED (1 → 2)
+    ObtainAct s1 = obtain_execute(wp, p2, nullptr, su, kPickaxes, kNPick);
+    check(s1.has_decision && su.craft_item == 0u,
+          "(v) success-path: a count delta clears the commitment (no false timeout)");
+}
+
 void test_smelt() {
     WorldPlan wp{}; wp.kind = Primitive::Smelt; wp.result_item_id = 655u;
     ObtainState st{}; ObtainAct a = obtain_execute(wp, mk_perc(), nullptr, st, kPickaxes, kNPick);
@@ -420,6 +468,7 @@ void test_risk_pick() {
 int main() {
     std::puts("=== voyager_obtain_test (OBTAIN — Phase B executor + Phase C risk pick) ===");
     test_craft();
+    test_craft_verify_escalation();
     test_smelt();
     test_mine_in_sight();
     test_tool_guard_retreat();

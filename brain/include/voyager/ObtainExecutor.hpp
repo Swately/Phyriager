@@ -69,6 +69,20 @@ struct ObtainState {
     // mining (the operator-observed live stall). A fixed world cell + absolute aim is a stable fixed point.
     std::int32_t  mine_tx = INT32_MIN, mine_ty = 0, mine_tz = 0;  // committed in-place mine target (WORLD cell)
     std::uint16_t mine_aim_ticks = 0u;    // remaining dwell on the committed cell (0 = uncommitted)
+    // CRAFT VERIFICATION + escalation (the sterile-craft-loop fix). A craft is fire-and-forget over the
+    // SHM: the mod's tryCraftByResult SILENTLY no-ops when it cannot satisfy the recipe HERE — e.g. a 3x3
+    // recipe whose crafting_table cannot be placed (the agent boxed in a 1-wide shaft: placeTableNear
+    // probes only the 4 horizontal neighbours of the feet and finds no air-adjacent floor). WITHOUT any
+    // feedback the Craft case re-emitted craft_item EVERY tick forever (the operator-observed sterile
+    // loop: say="Crafting item #N", atk/yaw/move all 0, no progress, no replan). We COMMIT to the craft,
+    // watch the result-item count for a delta over a bounded verify window, and on a timeout (no delta)
+    // COOL DOWN — deferring so the explore/recovery drives relocate the agent to ground where the craft
+    // (and the mod's own placeTableNear) CAN succeed — then retry. Mirrors mine_aim_locked's commit/dwell
+    // and the night-arc verifier's bounded retry (D-12 reuse; no parallel mechanism, no mod duplication).
+    std::uint16_t craft_item   = 0u;      // committed craft result id (0 = uncommitted)
+    std::uint16_t craft_have0  = 0u;      // result-item count at commit (a later rise = the craft LANDED)
+    std::uint16_t craft_ticks  = 0u;      // remaining verify window on the committed craft (0 = elapsed)
+    std::uint16_t craft_cool   = 0u;      // post-timeout cool-down: Craft defers so the agent relocates
 };
 
 // Tunables (the reach/heading scales the executor maps with). PROPOSED — see the report.
@@ -101,6 +115,15 @@ inline constexpr std::uint16_t kMineAimDwell = 40u;
 inline constexpr int kBuildUpMin = 2;
 inline constexpr int kBuildUpMax = 6;
 inline constexpr int kBuildHoriz = 6;
+// CRAFT VERIFICATION: watch the result-item count for a delta this many ticks before declaring a craft
+// STUCK. Sized safely above the mod's 3x3 craft FSM (OPEN 12 + PLACE 16 + TAKE 8 = 36 server ticks ≈ the
+// count-rise latency of a LEGITIMATE 3x3 craft) so an in-flight real craft is NEVER falsely timed out;
+// ~5 s @20 Hz (the brain tick ≈ the server tick — cf. kMineAimDwell=40≈2 s). Only a genuinely non-landing
+// craft (e.g. a 3x3 recipe boxed where no table can be placed) reaches this timeout.
+inline constexpr std::uint16_t kCraftVerifyDwell = 100u;
+// ...and, once stuck, DEFER (relocate) for this long before re-attempting — long enough for the
+// explore/recovery drives to move the agent out of a boxed shaft toward craftable ground (~5 s @20 Hz).
+inline constexpr std::uint16_t kCraftCooldown    = 100u;
 } // namespace obtain
 
 // Pure, noexcept, zero-alloc. Maps the WorldGraph's plan → a command sub-decision, reusing the loop
