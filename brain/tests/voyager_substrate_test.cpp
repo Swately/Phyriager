@@ -4,7 +4,7 @@
 // Proves the ADDITIVE v3 contract WITHOUT Minecraft (the live populate-honestly check is the
 // supervisor's coordinated relaunch). The four loop-substrate fields all append after sounds[],
 // so every PRE-EXISTING field keeps its offset — the static_asserts below are that proof.
-//   T0  ABI: sizeof(RawPerception)==1496, kChannelVersion==3, nested-struct sizes (compile gate too).
+//   T0  ABI: sizeof(RawPerception)==2904, kChannelVersion==4, nested-struct sizes (compile gate too).
 //   T1  Additive: every pre-existing field offset is UNCHANGED; the new fields sit after sounds[].
 //   T2  Back-compat shape: a zero-initialised snapshot reads all new fields as zero/default
 //       (interact_count 0, is_container_open 0, gear empty, container empty) — gate 2 of the handoff.
@@ -22,27 +22,29 @@
 using namespace phyriad::voyager;
 using RP = shm::RawPerception;
 
-// ── Compile-time ABI guards (gate 1): the contract is exactly the pinned v3 layout. ──
-static_assert(sizeof(RP) == 1496, "WAVE 1b: RawPerception must be 1496 bytes (additive v3)");
-static_assert(shm::kChannelVersion == 3u, "WAVE 1b: kChannelVersion must be 3 (perception ABI bumped)");
+// ── Compile-time ABI guards (gate 1): the contract is exactly the pinned v4 layout. ──
+static_assert(sizeof(RP) == 2904, "ABI v4: RawPerception must be 2904 bytes (fan v2: vision 55→231 = +1408)");
+static_assert(shm::kChannelVersion == 4u, "ABI v4: kChannelVersion must be 4 (fan v2 + open_screen)");
 static_assert(sizeof(RP::GearSlot) == 4 && sizeof(RP::Interact) == 16 && sizeof(RP::ContainerSlot) == 4,
-              "WAVE 1b: nested perception struct sizes pinned");
+              "ABI v4: nested perception struct sizes pinned (only vision[] element COUNT changed)");
+static_assert(RP::kVisCols == 21 && RP::kVisRows == 11 && RP::kVisRays == 231,
+              "ABI v4: FOV fan v2 is 21×11 = 231 rays");
 
-// ── Additivity proof (gate): every PRE-EXISTING field keeps the offset it had at v2. ──
-static_assert(offsetof(RP, game_tick)    == 0,    "additive: game_tick offset unchanged");
-static_assert(offsetof(RP, vitals)       == 60,   "additive: vitals offset unchanged");
-static_assert(offsetof(RP, entity_count) == 136,  "additive: entity_count offset unchanged");
-static_assert(offsetof(RP, entities)     == 140,  "additive: entities offset unchanged");
-static_assert(offsetof(RP, inv)          == 400,  "additive: inv offset unchanged");
-static_assert(offsetof(RP, vision)       == 528,  "additive: vision offset unchanged");
-static_assert(offsetof(RP, snd_count)    == 968,  "additive: snd_count offset unchanged");
-static_assert(offsetof(RP, sounds)       == 972,  "additive: sounds offset unchanged");
-// ── The four new fields sit, in order, after sounds[] (1228..1495). ──
-static_assert(offsetof(RP, gear)              == 1228, "v3: gear[] appended after sounds[]");
-static_assert(offsetof(RP, interact_count)    == 1248, "v3: interact_count after gear[]");
-static_assert(offsetof(RP, interactables)     == 1252, "v3: interactables[] after the count");
-static_assert(offsetof(RP, is_container_open) == 1380, "v3: is_container_open after interactables[]");
-static_assert(offsetof(RP, container)         == 1384, "v3: container[] last");
+// ── Layout proof: offsets ≤ vision are UNCHANGED from v3; everything after shifts +1408. ──
+static_assert(offsetof(RP, game_tick)    == 0,    "unchanged: game_tick offset");
+static_assert(offsetof(RP, vitals)       == 60,   "unchanged: vitals offset");
+static_assert(offsetof(RP, entity_count) == 136,  "unchanged: entity_count offset");
+static_assert(offsetof(RP, entities)     == 140,  "unchanged: entities offset");
+static_assert(offsetof(RP, inv)          == 400,  "unchanged: inv offset");
+static_assert(offsetof(RP, vision)       == 528,  "unchanged: vision start offset (fan grew in place)");
+// ── Everything after vision[231] (ends @2375) shifts +1408 vs v3. ──
+static_assert(offsetof(RP, snd_count)    == 2376, "v4: snd_count after vision[231] (v3 968 + 1408)");
+static_assert(offsetof(RP, sounds)       == 2380, "v4: sounds after snd_count (v3 972 + 1408)");
+static_assert(offsetof(RP, gear)              == 2636, "v4: gear[] (v3 1228 + 1408)");
+static_assert(offsetof(RP, interact_count)    == 2656, "v4: interact_count (v3 1248 + 1408)");
+static_assert(offsetof(RP, interactables)     == 2660, "v4: interactables[] (v3 1252 + 1408)");
+static_assert(offsetof(RP, is_container_open) == 2788, "v4: is_container_open (v3 1380 + 1408)");
+static_assert(offsetof(RP, container)         == 2792, "v4: container[] last (v3 1384 + 1408)");
 
 namespace {
 int failures = 0;
@@ -53,11 +55,11 @@ void check(bool cond, const char* what) {
 } // namespace
 
 int main() {
-    std::puts("=== voyager_substrate_test (WAVE 1b — additive perception bump, ABI v3) ===");
+    std::puts("=== voyager_substrate_test (ABI v4 — FOV fan v2 + open_screen) ===");
 
     // ── T0: the ABI break, runtime-mirrored (the static_asserts above are the build gate). ──
-    check(sizeof(RP) == 1496,            "T0: sizeof(RawPerception) == 1496 (additive v3)");
-    check(shm::kChannelVersion == 3u,    "T0: kChannelVersion == 3 (perception ABI bumped)");
+    check(sizeof(RP) == 2904,            "T0: sizeof(RawPerception) == 2904 (ABI v4 fan v2)");
+    check(shm::kChannelVersion == 4u,    "T0: kChannelVersion == 4 (perception ABI v4)");
     check(RP::kGearSlots == 5 && RP::kMaxInteract == 8 && RP::kMaxContainer == 27,
           "T0: capacities pinned (gear 5, interact 8, container 27)");
 

@@ -30,7 +30,8 @@
 // Dogmas: D-2 zero-alloc steady state (the tick allocates nothing; the catalog + cooldown
 // table load cold); D-4 fixed caps (kMaxScripts / kMaxScriptSteps / kMaxWeapons, std::array);
 // D-7 noexcept hot path; D-8 POD scripts/steps/state. Honesty (D-13): gates read ONLY
-// perceived state; the jump field is INERT until P1 (jump@9 is dead in ABI v3 — [ABI] §1).
+// perceived state. ABI v4 ([ABI] §2): jump@9 is now HONORED by the mod (F_JUMP live); the
+// sneak@29 / sprint@30 writer bytes are named (F_SNEAK/F_SPRINT), available for P2 techniques.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -52,10 +53,12 @@ enum FieldBit : std::uint16_t {
     F_ATTACK = 1u << 0,   // out.attack
     F_USE    = 1u << 1,   // out.use
     F_MOVE   = 1u << 2,   // out.has_move + out.move_x + out.move_z
-    F_JUMP   = 1u << 3,   // out.jump — INERT until P1 (jump@9 dead in ABI v3, [ABI] §1)
+    F_JUMP   = 1u << 3,   // out.jump — HONORED since ABI v4 (jump@9 now applied by the mod, [ABI] §2)
     F_YAW    = 1u << 4,   // out.yaw
     F_PITCH  = 1u << 5,   // out.pitch
     F_HOLD   = 1u << 6,   // out.hold_item + out.hold_slot
+    F_SNEAK  = 1u << 7,   // out.sneak  — ABI v4 @29 (writer side available for P2 techniques)
+    F_SPRINT = 1u << 8,   // out.sprint — ABI v4 @30 (00 heuristic / 01 force ON / 10 veto OFF)
 };
 
 // ── Gate predicates over HONEST perception (MASTER_PLAN §1.1). `a`/`b` are raw thresholds;
@@ -93,6 +96,7 @@ struct MotionStep {
     std::uint16_t max_ticks  = 0u;   // MANDATORY per-step timeout in brain ticks (0 is INVALID — validated)
     std::uint16_t field_mask = 0u;   // FieldBit OR — the fields this step drives
     std::uint8_t  attack = 0u, use = 0u, has_move = 0u, jump = 0u;   // commanded values (masked)
+    std::uint8_t  sneak = 0u, sprint = 0u;   // ABI v4 masked values (F_SNEAK/F_SPRINT; default 0 = inert)
     float         yaw = 0.0f, pitch = 0.0f, move_x = 0.0f, move_z = 0.0f;
     std::uint16_t hold_item      = 0u;   // item-table id to hold (F_HOLD)
     std::uint8_t  hold_slot_bits = 0u;   // RawCommand.hold_slot bits (F_HOLD; 0 = none)

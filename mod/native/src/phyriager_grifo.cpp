@@ -169,9 +169,9 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_publishPerception(
         p.is_container_open = static_cast<std::uint8_t>(containerOpen ? 1 : 0);
         if (cont) std::memcpy(p.container, cont, sizeof(p.container));
         // ABI v4: open_screen — the GUI the client is showing (0=none/1=crafting/2=furnace/3=inventory/
-        // 4=chest/5=other). Written into offset 35, the v3 _pad0 byte. OLA 3 renames RawPerception::_pad0
-        // → open_screen (u8, same offset) in ShmChannels.hpp and updates THIS line `p._pad0` → p.open_screen.
-        p._pad0 = static_cast<std::uint8_t>(openScreen & 0xFF);
+        // 4=chest/5=other). Written into offset 35, the old v3 _pad0 byte (renamed to open_screen in
+        // ShmChannels.hpp at Ola 3 — same offset, no size change).
+        p.open_screen = static_cast<std::uint8_t>(openScreen & 0xFF);
     }   // begin_write guard releases here (seq even → consistent)
 
     static bool s_first = true;

@@ -98,6 +98,18 @@ inline constexpr std::uint8_t ENCHANT_TABLE = 7u;
 inline constexpr std::uint8_t BED           = 8u;
 } // namespace interact
 
+// ── Open-screen kinds (RawPerception::open_screen, ABI v4) — the GUI the client shows ─
+// Honest self-data: what the human monitor is displaying (mc.screen), including orphaned
+// screens the server thinks are closed. The brain keys inventory/craft/smelt flows off it.
+namespace screen {
+inline constexpr std::uint8_t NONE      = 0u;
+inline constexpr std::uint8_t CRAFTING  = 1u;
+inline constexpr std::uint8_t FURNACE   = 2u;
+inline constexpr std::uint8_t INVENTORY = 3u;
+inline constexpr std::uint8_t CHEST     = 4u;  // chest / barrel / container
+inline constexpr std::uint8_t OTHER     = 5u;
+} // namespace screen
+
 // ── Shared seqlock header (ipc::ShmRegion Header concept) ───────────────────────
 struct alignas(8) ChannelHeader {
     std::uint32_t         magic;       // gates visibility (written last by create())
@@ -154,11 +166,11 @@ struct alignas(8) RawPerception {
     static constexpr int   kMaxContainer = 27; // MP-3: a single chest/barrel of OPEN contents (honest)
     // FOV "sight" fan — a coarse depth+semantic image of what the player SEES (honest
     // line-of-sight raycasts in the look direction). Replaces the old X-ray block grid.
-    static constexpr int   kVisCols  = 11;     // horizontal samples across the FOV
-    static constexpr int   kVisRows  = 5;      // vertical samples
-    static constexpr int   kVisRays  = kVisCols * kVisRows;  // 55
-    static constexpr float kVisHalfH = 55.0f;  // ± degrees horizontal from look yaw
-    static constexpr float kVisHalfV = 35.0f;  // ± degrees vertical from look pitch
+    static constexpr int   kVisCols  = 21;     // v4: horizontal samples across the FOV (was 11)
+    static constexpr int   kVisRows  = 11;     // v4: vertical samples (was 5)
+    static constexpr int   kVisRays  = kVisCols * kVisRows;  // v4: 231 (21×11, was 55)
+    static constexpr float kVisHalfH = 55.0f;  // ± degrees horizontal from look yaw (unchanged; 5.5°/col)
+    static constexpr float kVisHalfV = 55.0f;  // v4: ± degrees vertical from look pitch (was 35.0f; 11°/row)
     static constexpr float kRayMax   = 96.0f;  // ray range ≈ render distance; == open if nothing hit
     static constexpr float kVisDiscernDist = 24.0f;  // FR-PHYRIAGER-10: within this distance the mod
                                                // fills VisRay.block_id (fine identity); beyond it you
@@ -172,7 +184,9 @@ struct alignas(8) RawPerception {
     std::uint8_t  food;              // [0..20]
     std::uint8_t  on_ground;
     std::uint8_t  in_water;
-    std::uint8_t  _pad0;
+    std::uint8_t  open_screen;       // v4 (was _pad0 @35): GUI the client shows — screen::* (0 none/
+                                     // 1 crafting/2 furnace/3 inventory/4 chest/5 other). Honest = what
+                                     // the human monitor shows (incl. orphaned/server-closed screens).
     char          biome[24];
 
     RawVitals     vitals;            // HUD / proprioception (honest self-data)
@@ -268,9 +282,10 @@ struct alignas(8) RawPerception {
 static_assert(sizeof(RawPerception::GearSlot)      == 4,  "GearSlot must be 4 bytes (u16+u8+u8)");
 static_assert(sizeof(RawPerception::Interact)      == 16, "Interact must be 16 bytes (3×f32+u8+u8+u16)");
 static_assert(sizeof(RawPerception::ContainerSlot) == 4,  "ContainerSlot must be 4 bytes (u16+u16)");
-static_assert(sizeof(RawPerception) == 1496,
-              "RawPerception must be 1496 bytes (WAVE 1b v3: +gear[5] +interactables[8] +container[27], "
-              "additive after sounds[]). The mod's SHM region + the brain memcpy this size — keep lockstep.");
+static_assert(sizeof(RawPerception) == 2904,
+              "RawPerception must be 2904 bytes (ABI v4: FOV fan v2 grew vision[] 55→231 rays = +1408; "
+              "every field after vision[] shifts +1408; open_screen reused _pad0 @35, no size change). "
+              "The mod's SHM region + the brain memcpy this size — keep lockstep.");
 static_assert(std::is_standard_layout_v<RawPerception>, "RawPerception must be standard-layout (POD seam)");
 static_assert(std::is_trivially_copyable_v<RawPerception>,
               "RawPerception must be trivially copyable for ipc::ShmRegion::try_read_consistent");
@@ -301,7 +316,12 @@ struct alignas(8) RawCommand {
     float         yaw, pitch;        // desired camera orientation
     float         move_x, move_z;    // walk-toward target (world x,z) when has_move != 0
     std::uint8_t  has_move;          // 1 = walk toward (move_x, move_z), auto yaw
-    std::uint8_t  _pad[3];
+    std::uint8_t  sneak;             // v4 @29 (was _pad[0]): bit0 = hold sneak (shift). The mod READS this
+                                     // by raw offset; the brain WRITER side is available for P2 techniques.
+    std::uint8_t  sprint;            // v4 @30 (was _pad[1]): 2-bit — 00 client heuristic (default) /
+                                     // 01 force ON / 10 veto OFF. Old brain writes 0 → v3 behaviour kept.
+    std::uint8_t  _pad_jump;         // v4 @31 (was _pad[2]): RESERVED for jump-pulse-by-seq (MOVEMENT_CATALOG
+                                     // S4e / P2). Not decoded yet — keep 0.
     char          say[64];           // brain narration of the decision → shown in MC chat; offset 32..95
     std::uint16_t craft;             // recipe::* to execute this command; 0 = none. offset 96
     std::uint8_t  inspect;           // FR-PHYRIAGER-6 INSPECT: 1 = capture a hi-res frame into
@@ -362,7 +382,13 @@ inline constexpr std::uint32_t kCommandMagic    = 0x50484344u;  // "PHCD"
 //        interactables[kMaxInteract] (MP-1b/3/5 SEEN-in-reach targets), and container[kMaxContainer]
 //        + is_container_open (MP-3 opened-chest contents). sizeof(RawPerception) 1232 → 1496. ONE
 //        coordinated relaunch (mod jar + dll + brain together); a v2/v3 mismatch fails open() by design.
-inline constexpr std::uint32_t kChannelVersion  = 3u;
+//   v4 — FOV fan v2 + open_screen + honored sneak/sprint/jump (see docs/reference/PHYRIAGER_ABI_V4.md):
+//        RawPerception.vision[] grew 55→231 rays (kVisCols 11→21, kVisRows 5→11, kVisHalfV 35→55°) so
+//        sizeof(RawPerception) 1496 → 2904 (every field after vision[] shifts +1408); _pad0 @35 became
+//        open_screen (in-place, no size change); RawCommand named _pad[3] → sneak @29 / sprint @30 /
+//        _pad_jump @31 (sizeof 112 UNCHANGED — the mod already reads them by offset; jump @9 now honored).
+//        ONE coordinated relaunch (jar + dll + brain together); a v3/v4 mismatch fails open() by design.
+inline constexpr std::uint32_t kChannelVersion  = 4u;
 
 // ── FR-PHYRIAGER-5 (slice 5a) — frame transport contract (D-16 SINGLE SOURCE) ──
 // The frame region carries a captured (or synthetic) player-view frame from the mod

@@ -5,16 +5,26 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Pass on the command line:
-#   -DPHYRIAD_DIR=G:/phyriad   -DJAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-25..."
-# PHYRIAD_DIR defaults to G:/phyriad (the live repo); override if it moves.
+#   -DPHYRIAD_DIR=G:/Phyriager   -DJAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-25..."
+# PHYRIAD_DIR defaults to the Phyriager FORK (G:/Phyriager) — its ShmChannels.hpp lives in
+# brain/include (NOT apps/voyager_agent/include). The canonical G:/phyriad tree is read-only for
+# this project; the ABI v4 header the dll must compile against is the fork's. Override if it moves.
 if(NOT DEFINED PHYRIAD_DIR)
-    set(PHYRIAD_DIR "G:/phyriad" CACHE PATH "Phyriad source root")
+    set(PHYRIAD_DIR "G:/Phyriager" CACHE PATH "Phyriager fork (or Phyriad) source root")
 endif()
 if(NOT DEFINED JAVA_HOME)
     message(FATAL_ERROR "Set -DJAVA_HOME to the JDK root (for jni.h), e.g. your JDK 25 install")
 endif()
-if(NOT EXISTS "${PHYRIAD_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR "PHYRIAD_DIR='${PHYRIAD_DIR}' is not a Phyriad checkout")
+
+# Locate voyager/ShmChannels.hpp — the fork keeps it under brain/include, the canonical Phyriad tree
+# under apps/voyager_agent/include. Pick whichever exists so the dll builds against either layout.
+if(EXISTS "${PHYRIAD_DIR}/brain/include/voyager/ShmChannels.hpp")
+    set(VOYAGER_INCLUDE_DIR "${PHYRIAD_DIR}/brain/include")            # Phyriager fork
+elseif(EXISTS "${PHYRIAD_DIR}/apps/voyager_agent/include/voyager/ShmChannels.hpp")
+    set(VOYAGER_INCLUDE_DIR "${PHYRIAD_DIR}/apps/voyager_agent/include")  # canonical Phyriad
+else()
+    message(FATAL_ERROR "PHYRIAD_DIR='${PHYRIAD_DIR}': voyager/ShmChannels.hpp not found under "
+                        "brain/include or apps/voyager_agent/include")
 endif()
 
 # ── Grifo step 3: the dll is a THIN SHM adapter ───────────────────────────────
@@ -30,7 +40,7 @@ target_compile_features(phyriager_bridge PRIVATE cxx_std_23)
 target_include_directories(phyriager_bridge PRIVATE
     "${JAVA_HOME}/include"
     "${JAVA_HOME}/include/win32"
-    "${PHYRIAD_DIR}/apps/voyager_agent/include"   # voyager/ShmChannels.hpp
+    "${VOYAGER_INCLUDE_DIR}"                       # voyager/ShmChannels.hpp (fork: brain/include)
     "${PHYRIAD_DIR}/framework/ipc/include"        # phyriad/ipc/ShmRegion.hpp
     "${PHYRIAD_DIR}/framework/schema/include"     # phyriad/schema/Error.hpp
     "${PHYRIAD_DIR}/framework/hal/include")       # phyriad/hal/MemoryOrder.hpp + Arch.hpp
@@ -39,3 +49,5 @@ target_include_directories(phyriager_bridge PRIVATE
 if(MINGW)
     target_link_options(phyriager_bridge PRIVATE -static -static-libgcc -static-libstdc++)
 endif()
+
+# Made with my soul - Swately <3

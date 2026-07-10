@@ -2,13 +2,19 @@
 // One-shot ABI dumper for the VISION_UI bridge (S1). Includes the pinned
 // perception/frame POD (voyager/ShmChannels.hpp) and prints offsetof/sizeof of
 // EVERY field the bridge reads, as a Python dict literal. Its stdout is pasted
-// verbatim into bridge.py as OFFSETS_V3 — the Python side NEVER hand-derives an
-// offset (VISION_UI_MASTER_PLAN §2 "Python SHM layout risk"). Regenerate + re-embed
-// on any perception/frame ABI bump.
+// verbatim into bridge.py as OFFSETS_V<version> (the variable name tracks kChannelVersion,
+// so a v4 header prints `OFFSETS_V4 = {`) — the Python side NEVER hand-derives an offset
+// (VISION_UI_MASTER_PLAN §2 "Python SHM layout risk"). Regenerate + re-embed on any
+// perception/frame ABI bump; keep the prior-version profile too if the bridge stays bi-version.
 //
-// Build (ad hoc; NOT wired into CMake):
+// Build (ad hoc; NOT wired into CMake) — ShmChannels.hpp pulls ipc/schema/hal headers, so the
+// framework include dirs are REQUIRED (brain/include alone fails on <phyriad/ipc/ShmRegion.hpp>):
 //   PATH: prepend C:\mingw64\bin
-//   g++ -std=c++23 -I G:\Phyriager\brain\include gen_offsets.cpp -o gen_offsets.exe
+//   g++ -std=c++23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -I G:\Phyriager\brain\include \
+//       -I G:\Phyriager\framework\ipc\include -I G:\Phyriager\framework\schema\include \
+//       -I G:\Phyriager\framework\hal\include -I G:\Phyriager\framework\transport\include \
+//       -I G:\Phyriager\framework\topology\include -I G:\Phyriager\framework\catalog\include \
+//       -I G:\Phyriager\framework\architecture\include gen_offsets.cpp -o gen_offsets.exe
 //   ./gen_offsets.exe
 //
 #include <voyager/ShmChannels.hpp>
@@ -24,7 +30,7 @@ using P = RawPerception;
 #define SZ(T)      static_cast<unsigned long>(sizeof(T))
 
 int main() {
-    std::printf("OFFSETS_V3 = {\n");
+    std::printf("OFFSETS_V%u = {\n", (unsigned)kChannelVersion);
 
     // ── identity / gates ────────────────────────────────────────────────────
     std::printf("    'magic': 0x%08X, 'version': %u,\n",

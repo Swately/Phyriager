@@ -47,8 +47,10 @@ int g_pass = 0, g_fail = 0;
 #define EXPECT(c) do { if (c) ++g_pass; else { ++g_fail; \
     std::printf("  [FAIL] %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (false)
 
-// The centre ray of the 11×5 fan (r=2,c=5) → idx = 2*11+5 = 27. Looking yaw=0/pitch=0 → +Z.
-constexpr int kCentreRay = 2 * sh::RawPerception::kVisCols + (sh::RawPerception::kVisCols / 2);
+// The centre ray of the fan (r=kVisRows/2, c=kVisCols/2). ABI v4: 21×11 → r=5,c=10 → idx = 5*21+10 = 115.
+// Looking yaw=0/pitch=0 → +Z (straight ahead). Derived from the constants so it tracks any fan-dim bump.
+constexpr int kCentreRay = (sh::RawPerception::kVisRows / 2) * sh::RawPerception::kVisCols
+                         + (sh::RawPerception::kVisCols / 2);
 
 std::uint16_t find_block_id(const BlockTable& bt, const char* name) {
     for (std::uint32_t i = 0; i < bt.count(); ++i) {

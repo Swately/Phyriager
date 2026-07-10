@@ -4,8 +4,8 @@
 // Proves the brain-side deliverables WITHOUT Minecraft (the live furnace cook is the supervisor's
 // relaunch pass):
 //   T0  ABI: sizeof(RawCommand) == 112 (the FR-SMELT command shape, unchanged). kChannelVersion is
-//       the SHARED monotonic ABI counter for BOTH regions — now 3 after WAVE 1b grew RawPerception
-//       (the command shape is still v2/112; the version just advanced past it).
+//       the SHARED monotonic ABI counter for BOTH regions — now 4 after ABI v4 grew RawPerception's
+//       fan (the command shape is still 112; v4 only NAMED its _pad[3] as sneak/sprint/_pad_jump).
 //   T1  WorldGraph DRIVE: goal iron_pickaxe with raw_iron + coal + furnace (+ sticks/table) held →
 //       the next primitive is SMELT(iron_ingot) (the handoff's gate-2 verdict).
 //   T2  Brain EMIT mapping: that verdict maps to RawCommand.smelt_item = iron_ingot id (mirror of
@@ -65,7 +65,7 @@ int main() {
 
     // ── T0: the ABI break, runtime-mirrored (the static_assert above is the build gate). ──
     check(sizeof(shm::RawCommand) == 112, "T0: sizeof(RawCommand) == 112 (v2 ABI: smelt_item @104 + tail pad)");
-    check(shm::kChannelVersion == 3u,     "T0: kChannelVersion == 3 (shared monotonic counter; WAVE 1b perception bump)");
+    check(shm::kChannelVersion == 4u,     "T0: kChannelVersion == 4 (shared monotonic counter; ABI v4 fan v2)");
 
     ItemTable  items;
     RecipeBook recipes;

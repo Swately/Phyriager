@@ -57,8 +57,8 @@ inline std::uint8_t find_food_slot(const sh::RawPerception& p, const VitalsState
 
 // Horizontal yaw offset (degrees) for vision column c in [0, kVisCols): centre column → 0°.
 inline float col_yaw_offset(int c) noexcept {
-    constexpr int   N    = sh::RawPerception::kVisCols;          // 11
-    constexpr float span = 2.0f * sh::RawPerception::kVisHalfH;  // 110°
+    constexpr int   N    = sh::RawPerception::kVisCols;          // v4: 21
+    constexpr float span = 2.0f * sh::RawPerception::kVisHalfH;  // 110° (kVisHalfH unchanged)
     if constexpr (N <= 1) return 0.0f;
     return -sh::RawPerception::kVisHalfH
          + static_cast<float>(c) * (span / static_cast<float>(N - 1));

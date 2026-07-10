@@ -81,6 +81,22 @@ void set_ray(sh::RawPerception& p, int row, int col, float dist, std::uint16_t c
     auto& y = p.vision[row * sh::RawPerception::kVisCols + col];
     y.dist = dist; y.cat = cat; y.block_id = 0u;
 }
+// The fan cell ObtainExecutor::fan_cell_toward picks for a target `fwd` blocks straight ahead (+z) at
+// feet level (eye ≈ 1.6 above feet, block centre +0.5). DERIVED from the fan constants so a kVisCols/
+// kVisRows/kVisHalfV bump can never stale the obstruction fixtures again (ABI v4: 21×11 → cell (6,10)).
+void toward_cell(int fwd, int& row, int& col) {
+    using RP = sh::RawPerception;
+    const double dy   = 0.5 - 1.6;                                     // block centre vs eye height
+    const double poff = -std::atan2(dy, static_cast<double>(fwd)) * 180.0 / 3.141592653589793;
+    col = static_cast<int>((0.0 / RP::kVisHalfH + 1.0) * (RP::kVisCols - 1) / 2.0 + 0.5);
+    row = static_cast<int>((poff / RP::kVisHalfV + 1.0) * (RP::kVisRows - 1) / 2.0 + 0.5);
+    if (col < 0) col = 0; else if (col >= RP::kVisCols) col = RP::kVisCols - 1;
+    if (row < 0) row = 0; else if (row >= RP::kVisRows) row = RP::kVisRows - 1;
+}
+// Place a first-hit obstructor/target on the fan ray toward a `fwd`-blocks-ahead target (see toward_cell).
+void set_ray_toward(sh::RawPerception& p, int fwd, float dist, std::uint16_t cat) {
+    int row = 0, col = 0; toward_cell(fwd, row, col); set_ray(p, row, col, dist, cat);
+}
 } // namespace
 
 void test_craft() {
@@ -268,24 +284,24 @@ void test_mine_aim_no_spin() {
 // ── OBSTRUCTION CLEARING (line-of-action honesty) ────────────────────────────────────────────
 // Geometry shared by (g1..g6): agent @(0,70,0) yaw=0 pitch=0 (MC forward = +z). A target cell 6
 // blocks ahead (+z) is BEYOND the 4.5 strike reach; from the eye (~1.6 up) the ray toward it maps
-// to fan cell (row 3, col 5) — pitch offset ≈ +10.4° of the ±35° fan → row ≈ 2.59 → 3.
+// to the fan's toward-cell (toward_cell(6) — ABI v4 21×11 fan: row 6, col 10 ≈ +10.4° pitch offset).
 void test_gather_clear_obstruction() {
     // (g1) a LOG trunk KNOWN in the localmap, leaves first-hit toward it → attack the LEAVES first.
     sh::RawPerception p = mk_perc();
     lm_clear(g_lm);
     lm_set(g_lm, 0, 0, 6, sh::block::LOG);              // trunk 6 ahead — known, beyond reach
-    set_ray(p, 3, 5, 2.0f, sh::block::LEAVES);          // canopy leaves block the action ray at 2 m
+    set_ray_toward(p, 6, 2.0f, sh::block::LEAVES);      // canopy leaves block the action ray at 2 m
     WorldPlan wp{}; wp.kind = Primitive::Gather; wp.gather_block_cat = sh::block::LOG;
     ObtainState st{};
     ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
     check(a.has_decision && a.attack == 1u, "(g1) log behind leaves → attacks the LEAVES obstructor first");
     check(std::strstr(a.say, "Clearing") != nullptr,     "(g1) says it is clearing the way");
-    check(a.pitch > 10.0f && a.pitch < 25.0f,            "(g1) aims down the obstructor ray (row 3 → +17.5°)");
+    check(a.pitch > 5.0f && a.pitch < 25.0f,             "(g1) aims DOWN the obstructor ray (toward-cell ≈ +11°)");
     check(a.has_move == 0u,                              "(g1) clears in place (steady aim)");
     // (g2) line CLEAR (the fan now first-hits the LOG itself, still beyond reach) → NEVER strike
     // toward the target from out of reach; defer so the approach path drives instead.
     sh::RawPerception p2 = mk_perc();
-    set_ray(p2, 3, 5, 6.0f, sh::block::LOG);
+    set_ray_toward(p2, 6, 6.0f, sh::block::LOG);
     ObtainAct a2 = obtain_execute(wp, p2, &g_lm, st, kPickaxes, kNPick);
     check(!a2.has_decision, "(g2) line clear (target visible, out of reach) → defer to approach, no strike");
     // (g3) then the LOG: the trunk within reach → the normal direct gather strike takes the target.
@@ -302,7 +318,7 @@ void test_mine_clear_obstruction() {
     add_inv(p, 1478u, 1u);                              // a wooden pickaxe
     lm_clear(g_lm);
     lm_set(g_lm, 0, 0, 6, sh::block::STONE);            // a shallow stone face known 6 ahead
-    set_ray(p, 3, 5, 2.0f, sh::block::SOLID);           // dirt is the first-hit toward it
+    set_ray_toward(p, 6, 2.0f, sh::block::SOLID);       // dirt is the first-hit toward it
     WorldPlan wp{}; wp.kind = Primitive::Mine; wp.gather_block_cat = sh::block::STONE;
     wp.want_item_id = 262u; wp.locate_y = 0;            // cobblestone (locate_y 0 = surface stone)
     ObtainState st{};
@@ -351,7 +367,7 @@ void test_clear_tool_gate() {
     sh::RawPerception p = mk_perc();                    // empty inventory
     lm_clear(g_lm);
     lm_set(g_lm, 0, 0, 6, sh::block::LOG);
-    set_ray(p, 3, 5, 2.0f, sh::block::STONE);           // a stone shelf blocks the way
+    set_ray_toward(p, 6, 2.0f, sh::block::STONE);       // a stone shelf blocks the way
     WorldPlan wp{}; wp.kind = Primitive::Gather; wp.gather_block_cat = sh::block::LOG;
     ObtainState st{};
     ObtainAct a = obtain_execute(wp, p, &g_lm, st, kPickaxes, kNPick);
@@ -363,7 +379,7 @@ void test_clear_budget() {
     sh::RawPerception p = mk_perc();
     lm_clear(g_lm);
     lm_set(g_lm, 0, 0, 6, sh::block::LOG);
-    set_ray(p, 3, 5, 2.0f, sh::block::LEAVES);
+    set_ray_toward(p, 6, 2.0f, sh::block::LEAVES);
     WorldPlan wp{}; wp.kind = Primitive::Gather; wp.gather_block_cat = sh::block::LOG;
     ObtainState st{};
     int drove = 0;

@@ -3,9 +3,9 @@
 //
 // Zero-alloc steady state (D-2): the tick path (step / descent_guard / gate eval) allocates
 // nothing. The catalog builds cold; load_cooldowns malloc's the file buffer ONCE (cold). noexcept
-// hot path (D-7). Honesty (D-13): every gate reads ONLY perceived state (RawPerception / vitals);
-// the jump field is INERT (jump@9 dead in ABI v3, [ABI] §1) — F_JUMP is applied but the mod ignores
-// it until P1, documented so no one claims a commanded jump landed.
+// hot path (D-7). Honesty (D-13): every gate reads ONLY perceived state (RawPerception / vitals).
+// ABI v4 ([ABI] §2): jump@9 is now HONORED by the mod (F_JUMP live), and the sneak@29 / sprint@30
+// writer bytes are named (F_SNEAK / F_SPRINT) — available for P2 techniques, inert unless a step sets them.
 #include "voyager/MotionScript.hpp"
 #include "voyager/EventLog.hpp"
 
@@ -144,7 +144,9 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
         out.hold_item = s.hold_item;
         out.hold_slot = s.hold_slot_bits;
     }
-    if (m & F_JUMP) out.jump = s.jump;    // INERT in ABI v3 (jump@9 dead) — applied, mod ignores
+    if (m & F_JUMP)   out.jump   = s.jump;    // HONORED since ABI v4 (jump@9 applied by the mod)
+    if (m & F_SNEAK)  out.sneak  = s.sneak;   // ABI v4 @29 (hold sneak); inert unless a step sets F_SNEAK
+    if (m & F_SPRINT) out.sprint = s.sprint;  // ABI v4 @30 (sprint mode); inert unless a step sets F_SPRINT
     // ── de-duped PULSE decision (the PLACE pattern), shared by whichever action field the step
     //    pulses. Gap = the weapon cooldown (st.p0) when set, else the channel-wall minimum of 2
     //    brain ticks ([ABI] §3 / MASTER_PLAN §1.4b: >=2 ticks between pulse emissions). ──
