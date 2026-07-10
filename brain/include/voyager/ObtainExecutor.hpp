@@ -60,6 +60,15 @@ struct ObtainState {
     // it re-arms when the cleared-toward target cell (world coords) changes.
     std::uint16_t obstruct_ticks = 0u;    // remaining per-target clearing budget (0 = unarmed/exhausted)
     std::int32_t  obstruct_tx = INT32_MIN, obstruct_ty = 0, obstruct_tz = 0;  // armed target WORLD cell
+    // IN-PLACE MINE aim COMMITMENT (spin fix). Mirrors ExploreDrive's committed-waypoint dwell
+    // (kDetourDwell): once a world target cell is chosen for an in-place mine it is HELD and aimed at
+    // ABSOLUTELY every tick until it breaks, moves out of reach, or the dwell expires. WITHOUT it the
+    // FOV fan re-picked the nearest on-target ray each tick and aimed RELATIVE to the live yaw — when the
+    // agent is enclosed in the target category (mining stone to descend) that emits yaw=p.yaw+col_offset,
+    // a rotational limit cycle that spun the agent in place, reset the client's break-progress, and froze
+    // mining (the operator-observed live stall). A fixed world cell + absolute aim is a stable fixed point.
+    std::int32_t  mine_tx = INT32_MIN, mine_ty = 0, mine_tz = 0;  // committed in-place mine target (WORLD cell)
+    std::uint16_t mine_aim_ticks = 0u;    // remaining dwell on the committed cell (0 = uncommitted)
 };
 
 // Tunables (the reach/heading scales the executor maps with). PROPOSED — see the report.
@@ -81,6 +90,10 @@ inline constexpr std::uint8_t kPickaxeCriticalPct = 8u;   // ≤ this held-picka
 inline constexpr float         kObstructScan  = 8.0f;  // localmap radius where a KNOWN target arms clearing
 inline constexpr std::uint16_t kObstructTicks = 200u;  // per-target clearing budget (~10 s @20 Hz ≈ a handful
                                                        // of cheap blocks — bounded, never strip-mine the forest)
+// IN-PLACE MINE aim COMMITMENT (spin fix): hold the committed mine cell this many ticks before letting a
+// re-pick happen (~2 s @20 Hz, mirrors ExploreDrive kDetourDwell). Long enough to break a stone block; the
+// commitment releases EARLY the instant the cell is no longer a target within reach (broken / walked off).
+inline constexpr std::uint16_t kMineAimDwell = 40u;
 // ACCESS · BUILD-TO-REACH: a committed target this many blocks ABOVE (min..max) that could not be
 // struck in place arms the build-up branch. Below min it is (nearly) in reach; above max it is too far
 // to build to cheaply (defer to descend/re-plan). kBuildHoriz bounds the horizontal search for an

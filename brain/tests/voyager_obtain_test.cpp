@@ -163,6 +163,60 @@ void test_mine_method_uniform() {
           "(d') Mine (any method) out of sight → dig-nav DOWN (lava-honesty is in the dig-A*)");
 }
 
+void test_mine_aim_no_spin() {
+    // THE LIVE STALL (2026-07-10, brain15): mining cobblestone to descend, the agent was ENCLOSED in
+    // stone at a pit floor. The OLD path re-picked the nearest FOV ray each tick and aimed RELATIVE to
+    // the live yaw (yaw = p.yaw + column_offset); as the agent turned, the nearest fan column shifted, so
+    // the emitted yaw tracked-and-re-rotated the player yaw = a rotational limit cycle (~-28°/perception
+    // update, pitch clamped 90). The crosshair never dwelt on one block → break-progress reset → the
+    // block below never broke → pos froze. FIX: commit a FIXED world cell + aim ABSOLUTELY → yaw-independent.
+    auto mk_pit = [](float yaw) {
+        sh::RawPerception p = mk_perc(); p.py = 101.0f; p.px = 1008.0f; p.pz = -1186.0f;
+        p.yaw = yaw; p.pitch = 90.0f; return p;
+    };
+    lm_clear(g_lm);
+    lm_set(g_lm, 0, -1, 0, sh::block::STONE);            // the floor block below the feet (the live case)
+    lm_set(g_lm, 1, -1, 0, sh::block::STONE);            // + surrounding pit floor/walls (all stone)
+    lm_set(g_lm, -1, -1, 0, sh::block::STONE);
+    lm_set(g_lm, 0, -1, 1, sh::block::STONE);
+    lm_set(g_lm, 0, -1, -1, sh::block::STONE);
+    WorldPlan wp{}; wp.kind = Primitive::Mine; wp.gather_block_cat = sh::block::STONE;
+    wp.tool_tier = 0u; wp.want_item_id = 262u; wp.locate_y = 0;   // make torch: mine cobblestone (dig~Y0)
+
+    // Two calls at very different player yaws, each also SEEING stone in the FOV fan (as in the live pit)
+    // — the committed absolute aim must win over the fan AND be identical regardless of the player yaw.
+    sh::RawPerception pa = mk_pit(25.0f);   add_inv(pa, 1478u, 1u); set_ray(pa, 2, 0, 1.6f, sh::block::STONE);
+    sh::RawPerception pb = mk_pit(-123.0f); add_inv(pb, 1478u, 1u); set_ray(pb, 2, 0, 1.6f, sh::block::STONE);
+    ObtainState sa{}; ObtainAct a = obtain_execute(wp, pa, &g_lm, sa, kPickaxes, kNPick);
+    ObtainState sb{}; ObtainAct b = obtain_execute(wp, pb, &g_lm, sb, kPickaxes, kNPick);
+    check(a.has_decision && a.attack == 1u, "(spin) enclosed in stone → mines in place (attack)");
+    check(a.has_move == 0u,                 "(spin) mines in place (no walk)");
+    check(a.hold_slot == obtain::kHoldBestPickaxe, "(spin) requests the best pickaxe in hand (0x40)");
+    check(std::fabs(a.yaw - b.yaw) < 1.0f && std::fabs(a.pitch - b.pitch) < 1.0f,
+          "(spin) emitted aim is INDEPENDENT of the player yaw (no rotational limit cycle)");
+    check(std::fabs(a.pitch - 90.0f) < 1.0f, "(spin) nearest cell is the floor below → aims straight down");
+    check(sa.mine_ty == static_cast<std::int32_t>(std::floor(pa.py)) - 1,
+          "(spin) commits the floor WORLD cell (feet_y - 1)");
+    check(sa.mine_aim_ticks > 0u, "(spin) holds the committed cell for a dwell (kMineAimDwell)");
+
+    // Next tick, commitment still valid → HOLDS the same cell (stable aim), the dwell budget decrements.
+    const std::uint16_t t0 = sa.mine_aim_ticks;
+    ObtainAct a2 = obtain_execute(wp, pa, &g_lm, sa, kPickaxes, kNPick);
+    check(a2.attack == 1u && std::fabs(a2.yaw - a.yaw) < 1.0f && std::fabs(a2.pitch - a.pitch) < 1.0f,
+          "(spin) holds the committed cell across ticks (aim stays put)");
+    check(sa.mine_aim_ticks == static_cast<std::uint16_t>(t0 - 1u), "(spin) dwell budget decrements while held");
+
+    // Break the floor: that cell becomes AIR → the commitment RELEASES and re-commits the next stone
+    // (the agent keeps mining/descending — it does not spin, does not freeze).
+    const std::int32_t bx = sa.mine_tx, by = sa.mine_ty, bz = sa.mine_tz;   // the cell being broken
+    lm_set(g_lm, 0, -1, 0, sh::block::AIR);
+    ObtainAct a3 = obtain_execute(wp, pa, &g_lm, sa, kPickaxes, kNPick);
+    check(a3.has_decision && a3.attack == 1u,
+          "(spin) broken floor → releases + re-commits the next stone (keeps mining, no stall)");
+    check(!(sa.mine_tx == bx && sa.mine_ty == by && sa.mine_tz == bz),
+          "(spin) re-committed cell differs from the broken one");
+}
+
 // ── OBSTRUCTION CLEARING (line-of-action honesty) ────────────────────────────────────────────
 // Geometry shared by (g1..g6): agent @(0,70,0) yaw=0 pitch=0 (MC forward = +z). A target cell 6
 // blocks ahead (+z) is BEYOND the 4.5 strike reach; from the eye (~1.6 up) the ray toward it maps
@@ -372,6 +426,7 @@ int main() {
     test_tool_guard_none();
     test_mine_descend();
     test_mine_method_uniform();
+    test_mine_aim_no_spin();
     test_gather_clear_obstruction();
     test_mine_clear_obstruction();
     test_build_to_reach_trigger();

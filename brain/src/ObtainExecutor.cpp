@@ -278,6 +278,50 @@ inline bool try_clear_obstruction(const WorldPlan& wp, const shm::RawPerception&
     return true;
 }
 
+// ── IN-PLACE MINE aim COMMITMENT (the spin fix) ─────────────────────────────────────────────────
+// Commit a FIXED world target cell for an in-place mine and aim ABSOLUTELY at it (aim_to), held for a
+// dwell — so the crosshair dwells on ONE block long enough for the client's break-progress to complete.
+// Mirrors ExploreDrive's committed-waypoint dwell (kDetourDwell), reusing nearest_lm_target + aim_to.
+//
+// WHY: the previous path (perceived_block_in_reach's FOV-fan branch) re-picked the nearest on-target ray
+// each tick and aimed RELATIVE to the live yaw (yaw = p.yaw + column_offset). When the agent is enclosed
+// in the target category (mining stone to descend), the nearest fan column shifts as the agent turns, so
+// the emitted yaw tracked-and-re-rotated the player yaw = a rotational limit cycle: the agent SPUN in
+// place, break-progress reset every tick, the block never broke, pos froze (the live stall). Aiming at a
+// fixed WORLD cell is yaw-independent — a stable fixed point — so the block breaks and the agent descends.
+//
+// Localmap-only (it needs geometry to name a stable world cell). Returns false when no world cell can be
+// committed → the caller falls back to the FOV-relative aim (only the no-localmap case, honest).
+inline bool mine_aim_locked(const shm::RawPerception& p, const shm::LocalMapPayload* lm,
+                            std::uint8_t target_cat, ObtainState& st,
+                            float& yaw, float& pitch) noexcept {
+    const std::int32_t fx = static_cast<std::int32_t>(std::floor(p.px));
+    const std::int32_t fy = static_cast<std::int32_t>(std::floor(p.py));
+    const std::int32_t fz = static_cast<std::int32_t>(std::floor(p.pz));
+    // (a) HOLD the current commitment while it is still a target cell within reach (the dwell).
+    if (st.mine_aim_ticks > 0u && st.mine_tx != INT32_MIN) {
+        const int dx = static_cast<int>(st.mine_tx - fx);
+        const int dy = static_cast<int>(st.mine_ty - fy);
+        const int dz = static_cast<int>(st.mine_tz - fz);
+        const float d2 = static_cast<float>(dx * dx + dy * dy + dz * dz);
+        if (d2 <= obtain::kReach * obtain::kReach && lm_cat(lm, dx, dy, dz) == target_cat) {
+            aim_to(static_cast<float>(dx), static_cast<float>(dy), static_cast<float>(dz), yaw, pitch);
+            --st.mine_aim_ticks;
+            return true;
+        }
+        st.mine_aim_ticks = 0u; st.mine_tx = INT32_MIN;   // broken / walked off / out of reach → release
+    }
+    // (b) COMMIT the nearest seen target world cell within reach.
+    int ox = 0, oy = 0, oz = 0;
+    if (!nearest_lm_target(lm, target_cat, obtain::kReach, ox, oy, oz)) return false;
+    if (static_cast<float>(ox * ox + oy * oy + oz * oz) > obtain::kReach * obtain::kReach) return false;
+    st.mine_tx = fx + ox; st.mine_ty = fy + oy; st.mine_tz = fz + oz;
+    st.mine_aim_ticks = obtain::kMineAimDwell;
+    aim_to(static_cast<float>(ox), static_cast<float>(oy), static_cast<float>(oz), yaw, pitch);
+    --st.mine_aim_ticks;
+    return true;
+}
+
 } // namespace
 
 ObtainAct obtain_execute(const WorldPlan& wp, const shm::RawPerception& p,
@@ -336,9 +380,15 @@ ObtainAct obtain_execute(const WorldPlan& wp, const shm::RawPerception& p,
             }
             const std::uint8_t hold = obtain::kHoldBestPickaxe;   // the mod equips the best pickaxe from anywhere
 
-            // (1) the ore is PERCEIVED within reach → mine it in place (hold the tier pickaxe).
+            // (1) the ore/stone is PERCEIVED within reach → mine it in place (hold the tier pickaxe).
+            // COMMIT a fixed world cell + aim ABSOLUTELY at it (mine_aim_locked), so the crosshair dwells
+            // on ONE block until it breaks — the old FOV-relative re-pick spun the agent in place when it
+            // was enclosed in the target category (the live stall). Falls back to the FOV aim only when no
+            // world cell can be committed (no localmap geometry).
             float yaw = 0.f, pitch = 0.f;
-            if (wp.gather_block_cat != 0u && perceived_block_in_reach(p, lm, wp.gather_block_cat, yaw, pitch)) {
+            if (wp.gather_block_cat != 0u &&
+                (mine_aim_locked(p, lm, wp.gather_block_cat, st, yaw, pitch) ||
+                 perceived_block_in_reach(p, lm, wp.gather_block_cat, yaw, pitch))) {
                 a.yaw = yaw; a.pitch = pitch; a.attack = 1u; a.hold_slot = hold;
                 a.action_value = arb::VAL_MINE; a.has_decision = true;
                 std::snprintf(a.say, sizeof(a.say), "Mining the ore (tier %u)", static_cast<unsigned>(wp.tool_tier));
