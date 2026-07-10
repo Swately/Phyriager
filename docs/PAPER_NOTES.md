@@ -43,6 +43,85 @@ No claim enters the paper draft without its verification level; benchmark number
 only from BENCHMARK_FAIRNESS-style single sources; "novel" only where the SOTA
 sweep verified absence; negative results reported (they are results).
 
+## Session log 2026-07-10 — paper-relevant material (first no-locals day)
+
+1. **Ablation-by-configuration [V1, measured this run]:** the whole session ran with
+   ZERO local LLMs (planner/VLM endpoints pointed at a dead port; every `llm`
+   telemetry event = fast connection-refused). The agent still explored, dug
+   y=116→101 on plan, mined cobblestone, and executed early craft steps — the
+   moment-to-moment competence is entirely the deterministic substrate
+   (WorldGraph → executors → recovery). Supports the central inversion vs Voyager:
+   LLM value concentrates OFFLINE (the diagnose→fix→verify growth loop), not in the
+   play loop. Run record: `telemetry/events_20260710_104007.jsonl` (brain15→16,
+   commits df1136b→c2b418e mid-run).
+2. **Rules-vs-instance knowledge — the cheat frontier made operational [V1]:**
+   operator proposal "predict the mine from the worldgen algorithm" REJECTED as
+   functional X-ray (instance knowledge of unseen blocks bypasses the gated channel;
+   also breaks comparability — MineRL BASALT bans extracting simulator info). Its
+   honest kernel adopted: worldgen RULES are wiki-class public knowledge and ship as
+   DATA in the version jar — verified first-hand: 40 `placed_feature/ore_*.json`
+   (e.g. `ore_iron_middle`: count 10/chunk, trapezoid Y∈[−24,56], peak≈16). The
+   paper can formalize the frontier as: **rules-knowledge permitted, instance-
+   knowledge only through the gated perception channel.**
+3. **Failure class: rotational limit cycle from tick-relative aim [V1, fixed
+   c2b418e]:** Mine aim was re-derived RELATIVE to live yaw each tick with no
+   world-cell commitment → enclosed-in-target scenes produced a monotonic yaw
+   staircase (−28°/update), crosshair never rested, client break progress reset
+   forever. Cure = commitment/dwell primitive (fixed world cell + absolute aim,
+   40-tick dwell) — SECOND instance of the same cure class (hazard-detour dwell,
+   249b3f7). Generalization candidate for the paper: reactive layers re-deriving
+   targets per tick need commitment/hysteresis primitives or they oscillate.
+   (Oscillation in reactive robotics is known prior art — verify citations
+   first-hand before drafting [V3].) H3 (drop starvation) adversarially REFUTED
+   from telemetry (have rose 0→6 during active descent; froze only at spin onset).
+4. **Honesty forces human-shaped behavior [V1 observed live]:** at night the
+   light-gated fan empties the walkable set → A* degenerates to a length-1 path →
+   walk-in-place freeze (the operator-reported "light freeze", root-caused at
+   LocalNav.cpp fill_step_from_path len==1). The honest fixes are exactly a
+   player's: torches (already the agent's own standing goal chain), memory of
+   terrain seen by day (SeenMap, T1-planned), shelter — never widening the channel.
+   Paper point: the honesty frontier acts as a curriculum forcer.
+5. **Actuation/decision liveness decoupling [V1]:** during a ~60 s brain-relaunch
+   window the mod kept applying the last SHM command (atk=1, pitch=90) — the agent
+   dug 20 blocks (y=101→81) with NO brain and NO human input. Doubles as accidental
+   live validation of press-edge sustained mining through the player-input channel,
+   and surfaces a safety design point for decoupled brain/body agents: the body
+   needs a dead-man on stale command seq (queued mod-batch item).
+6. **Open failure class (resolutor in flight):** sterile craft loop — 3×3 recipe
+   issued with prerequisites unexecuted (no adjacent crafting table) and no craft-
+   failure feedback → infinite re-emit. Document root + fix when closed.
+7. **Perception blind spot found by the human eye [V1]:** a crafting-table GUI
+   left stuck open (mod craft-FSM failure path) swallowed ALL player movement
+   input — and was INVISIBLE to every machine channel: frame.v1 captures pre-GUI,
+   no telemetry kind carries screen state. The operator's live observation was the
+   only sensor that could see it; first-hand confirmation required a NEW
+   supervisor-side tool (Win32 PrintWindow capture of the real window). Paper
+   points: (a) the "what a human sees" honesty bar cuts BOTH ways — our gated
+   channel was missing something a human player always sees (open-GUI state is
+   ratified TIER-A); (b) blind spots are found at the boundary between sensors —
+   motivates the open_screen perception field + screen-close-on-all-paths mod
+   fixes (batch). (c) Milestone in passing: the original standing goal (torch,
+   item 1311) completed autonomously at tick 2694594 — the goal chain survived
+   two live-fixed bugs.
+
+## Session log 2026-07-10 (cont.) — the operator exits the loop
+
+**~12:20 local: the operator formally exited the equation** ("lo que requiera mi
+confirmación ahora no lo necesita, hazlo a tu recomendación"), leaving the frozen
+VISION as the constitution and the advancement ladder as the sole objective. This
+is the autonomy north star's defining transition, dated and documented: decisions
+formerly operator-gated now resolve by the supervising LLM's own recommendation,
+each one WRITTEN (session bus + docs + commits) so the exit is auditable rather
+than silent. The delicate piece — the honesty veto — becomes SELF-ENFORCED: the
+supervisor may not amend the honesty frontier it operates under, only fulfill it.
+Ratifications made at handoff (all within already-ratified classes): sneak/sprint
+action-extension, open_screen TIER-A, fine-species TIER-B; the castVisionRay
+light-gate (closes the darkness leak = stricter honesty) sequenced after SeenMap
+so night blindness is not worsened before memory exists. Paper significance:
+the human's remaining roles (observation → escalation → ratification) were
+transferred incrementally over one session, with the last transfer explicit —
+exactly the trajectory the north star predicted, now with a timestamp.
+
 ## Central thesis (operator, 2026-07-08)
 
 The paper's frame: verify and document a Phyriad SIBLING PROJECT functioning as an
