@@ -85,6 +85,8 @@ struct SeenChunk {
     std::int32_t  cx, cz;          // chunk coord = (world >> 4) (arithmetic shift = floor div)
     std::uint32_t last_touch;      // LRU key (brain loop tick)
     std::uint32_t max_last_seen;   // for load ordering (newest chunks resident first)
+    std::uint32_t n_seen;          // P1: cells with last_seen != 0 (coverage/frontier prefilter; RAM-only
+                                   // metadata, recomputed on load/fault-in — NOT persisted, on-disk slot is cell[] only)
     std::int32_t  file_slot;       // on-disk slot index, or -1 if never persisted
     std::uint8_t  dirty;           // pending persist
     std::uint8_t  _pad[3];
@@ -116,6 +118,11 @@ public:
     static constexpr std::size_t   kHeaderBytes = 65536;               // reserved header+directory region
     static constexpr std::size_t   kDirOffset   = 128;                 // directory begins here (room for header fields)
     static constexpr std::size_t   kSlotBytes   = kChunkCells * kCellBytes;  // 786,432 = 768 KiB
+    // P1 (S5): a remembered cell older than this (in game_tick) does NOT enter the nav union.
+    // 72,000 ticks = 3 MC days (§S5): the motor case is terrain seen by day, navigated at night
+    // (≥1 day = 24,000); survival PVE terrain changes little without the agent; a memory ghost costs
+    // one re-route (live overwrites on approach + the recovery loop), not a loss. Re-calibrate by telemetry.
+    static constexpr std::uint32_t kStaleHorizonTicks = 72000u;
 
     // on-disk directory entry — fixed 20 B (the slot's identity + integrity, NOT its data)
     struct FileDirEntry {
@@ -162,6 +169,31 @@ public:
     // as a non-resident chunk — memory ≠ X-ray (§1.2). No I/O.
     [[nodiscard]] const SeenCell*  peek_cell(std::int32_t wx, std::int32_t wy, std::int32_t wz) const noexcept;
 
+    // ── P1: nav-fallback by synthesis (S5) ──────────────────────────────────────────────────────
+    // Build a UNION LocalMapPayload: copy `live`, then fill ONLY its UNKNOWN cells (live-pisa-memoria,
+    // §1.2/§6) from non-stale resident memory (pool-only `peek`, NO I/O — muro §6). Staleness is judged
+    // against live.game_tick vs the horizon; a fine-id cell degrades to its coarse category for the payload
+    // (the localmap byte cannot carry a fine id). `out` MUST be a dedicated static/BSS buffer (235 KiB).
+    // Returns the number of cells filled from memory (0 ⇒ the union added nothing → keep the live pass).
+    // The frozen A* (local_nav/local_nav_micro/local_nav_escape) is then re-run over `out` UNCHANGED.
+    [[nodiscard]] std::size_t synthesize(const shm::LocalMapPayload& live,
+                                         shm::LocalMapPayload& out) const noexcept;
+
+    // ── P1: seen/unseen frontier exploration (S6) ────────────────────────────────────────────────
+    // Find a walkable-SEEN cell that borders never-seen territory (the honest frontier — the target is
+    // ALWAYS a cell the agent actually saw, never an UNKNOWN cell). Chunk-granular prefilter (n_seen>0 with
+    // a 4-connected neighbour column that is unseen), then the walkable-seen cell in the chosen chunk nearest
+    // the unseen side within a Y band around the agent. `have_bearing` + (bx,bz) (≈unit) biases toward the
+    // goal heading; else nearest to the agent. Pool-only (`peek`), cold path. Returns false if no frontier.
+    [[nodiscard]] bool find_seen_frontier(std::int32_t ax, std::int32_t ay, std::int32_t az,
+                                          bool have_bearing, float bx, float bz,
+                                          float& out_x, float& out_z) const noexcept;
+    // Resident chunks that carry at least one seen cell (the ≥M-chunks coverage gate for frontier explore).
+    [[nodiscard]] std::size_t covered_chunks() const noexcept;
+    // Cheap seen-cell estimate = Σ n_seen over resident chunks (the ~1/min `sense.seen` telemetry; O(pool)
+    // sum of counters, NOT the exact O(pool·cells) scan of seen_cell_count()).
+    [[nodiscard]] std::size_t seen_cells_fast() const noexcept;
+
     // ── persistence (cold) ──
     bool save_dirty(std::size_t budget) noexcept;   // persist up to `budget` dirty chunks (round-robin)
     bool save_all() noexcept;                        // persist every dirty chunk
@@ -197,6 +229,7 @@ private:
     void init_fresh_chunk(int idx, std::int32_t cx, std::int32_t cz, std::uint32_t now) noexcept;
     [[nodiscard]] int  dir_find(std::int32_t cx, std::int32_t cz) const noexcept;      // dir idx or -1
     [[nodiscard]] int  dir_alloc(std::int32_t cx, std::int32_t cz) noexcept;           // first free dir slot, or -1
+    [[nodiscard]] static std::uint32_t count_seen(const SeenChunk& c) noexcept;        // recompute n_seen (cold, on load/fault-in)
 
     // ── low-level file I/O (defined in SeenMap.cpp) ──
     [[nodiscard]] bool ensure_file() noexcept;       // create with header+zero directory if missing

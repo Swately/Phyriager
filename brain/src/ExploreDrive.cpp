@@ -65,23 +65,65 @@ ExploreGoal explore_decide(const shm::RawPerception& p, ExploreState& st,
     }
 
     // ── On the surface → EXPLORE. Keep one waypoint; re-pick when reached or when a leg stalls
-    //    (likely blocked), rotating an 8-point compass so successive legs fan out.
+    //    (likely blocked). SEENMAP P1 (S6): when the glue offers a seen/unseen FRONTIER target
+    //    (frontier_has), a re-pick walks toward it — directed exploration into the unmapped rim
+    //    instead of the blind 8-point compass. No frontier ⇒ the compass fan (honest degrade). The
+    //    reach/stall/commitment machinery is UNCHANGED (the leg is still held until reached/stalled).
     const float ddx = p.px - st.wp_x, ddz = p.pz - st.wp_z;
     const bool reached = st.has_wp && (ddx * ddx + ddz * ddz < kReach * kReach);
     const bool stalled = st.has_wp && (tick - st.picked_tick > kLegTimeout);
     if (!st.has_wp || reached || stalled) {
-        // reached → small turn (keep fanning); not-reached re-pick (stall/first) → bigger turn.
-        st.heading_idx = static_cast<std::uint8_t>((st.heading_idx + (reached ? 1u : 3u)) & 7u);
-        const float ang = static_cast<float>(st.heading_idx) * (kPi / 4.0f);
-        st.wp_x = p.px + kExploreDist * std::cos(ang);
-        st.wp_z = p.pz + kExploreDist * std::sin(ang);
+        if (st.frontier_has) {
+            st.wp_x = st.frontier_x;
+            st.wp_z = st.frontier_z;
+            st.wp_frontier = true;
+        } else {
+            // reached → small turn (keep fanning); not-reached re-pick (stall/first) → bigger turn.
+            st.heading_idx = static_cast<std::uint8_t>((st.heading_idx + (reached ? 1u : 3u)) & 7u);
+            const float ang = static_cast<float>(st.heading_idx) * (kPi / 4.0f);
+            st.wp_x = p.px + kExploreDist * std::cos(ang);
+            st.wp_z = p.pz + kExploreDist * std::sin(ang);
+            st.wp_frontier = false;
+        }
         st.has_wp = true;
         st.picked_tick = tick;
     }
+    g.frontier = st.wp_frontier;   // narrate the leg by what it ACTUALLY is (set at pick time)
     g.has = true;
     g.x = st.wp_x;
     g.z = st.wp_z;
     return g;
+}
+
+// ── SEENMAP P1 (S4): scan-before-commit sweep ────────────────────────────────────────────────────
+bool scan_should_arm(const ScanState& st, const shm::RawPerception& p,
+                     std::uint32_t walk_cells, std::uint32_t walk_threshold) noexcept {
+    if (st.active) return false;                                  // already sweeping
+    if (walk_cells >= walk_threshold) return false;              // knowledge is adequate → no sweep
+    const std::uint32_t tick = static_cast<std::uint32_t>(p.game_tick);
+    if (st.last_scan != 0u && (tick - st.last_scan) < kScanCooldown) return false;  // cooldown not elapsed
+    return true;
+}
+
+bool scan_step(ScanState& st, const shm::RawPerception& p, shm::RawCommand& out) noexcept {
+    if (!st.active) return false;
+    const std::uint32_t tick    = static_cast<std::uint32_t>(p.game_tick);
+    const std::uint32_t elapsed = tick - st.start_tick;
+    if (elapsed >= kScanTicks) {                                  // sweep complete → resume commit
+        st.active = false;
+        st.last_scan = tick;
+        return false;
+    }
+    const float phase = static_cast<float>(elapsed) / static_cast<float>(kScanTicks);   // [0,1)
+    // yaw: one full 360° turn relative to the arm-time facing → the localmap fills in every direction
+    // (the freeze is a FIXED yaw, so the live walkable set only ever reflects one bearing).
+    out.yaw = st.base_yaw + 360.0f * phase;
+    // pitch: two shallow up/down cycles across the turn (MC: + = down, − = up) so the near ceiling and
+    // near floor also enter the localmap. ±35° keeps it a scan, not a stargaze.
+    out.pitch = 35.0f * std::sin(phase * (2.0f * kPi) * 2.0f);
+    out.has_move = 0u;                                            // LOOK only — do not move while sweeping
+    out.walk = 0u;
+    return true;
 }
 
 } // namespace phyriad::voyager

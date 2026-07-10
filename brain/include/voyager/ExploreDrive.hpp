@@ -36,6 +36,15 @@ struct ExploreState {
     bool          detour_active = false;
     float         detour_x = 0.0f, detour_z = 0.0f;   // committed detour waypoint (world XZ)
     std::uint32_t detour_tick = 0u;                   // game_tick the detour was armed (dwell budget)
+    // ── SEENMAP P1 (S6): seen/unseen FRONTIER target ──────────────────────────────────────────────
+    // The glue (which owns the SeenMap) refreshes these at ~1 Hz from SeenMap::find_seen_frontier when
+    // coverage clears the ≥M-chunks gate. When frontier_has, the SURFACE explore leg walks toward the
+    // frontier cell (a walkable-SEEN cell bordering the unseen) instead of the blind 8-point compass fan
+    // — reusing the SAME reach/stall re-pick + commitment machinery below. Cleared ⇒ the compass fan
+    // (honest degrade, no big-bang replacement). Fields (not a signature change) so the drive stays pure.
+    bool          frontier_has = false;
+    float         frontier_x = 0.0f, frontier_z = 0.0f;
+    bool          wp_frontier = false;   // is the CURRENTLY-held leg a frontier leg? (honest narration)
 };
 
 // A goal to drive RawCommand.has_move / move_x / move_z this tick (consumed by the B1 nav).
@@ -45,6 +54,7 @@ struct ExploreGoal {
     bool  surface_return = false; // underground: x/z is a far SEED — B1's light-frontier / recovery
                                   // dig-up climb out toward daylight (kept for narration/telemetry)
     bool  detour = false;         // this leg is a COMMITTED hazard-detour (narrate "Routing around hazard")
+    bool  frontier = false;       // SEENMAP P1: this leg walks toward the seen/unseen frontier (narration)
 };
 
 // Choose an explore / surface-return goal for an otherwise-IDLE agent. Pure, noexcept, zero-alloc
@@ -60,6 +70,42 @@ ExploreGoal explore_decide(const shm::RawPerception& p, ExploreState& st,
 // Expedition SeekBiome leg). Equivalent to explore_decide(p, st, 0, 0, false) — never arms a detour.
 inline ExploreGoal explore_decide(const shm::RawPerception& p, ExploreState& st) noexcept {
     return explore_decide(p, st, 0.0f, 0.0f, false);
+}
+
+// ── SEENMAP P1 (S4): SCAN-BEFORE-COMMIT — a deliberate 360°+up/down look sweep ────────────────────
+// When local knowledge is POOR (few walkable cells in the action radius) and the agent is about to
+// COMMIT a route/escape, first sweep the head so the FOV fan + localmap fill in EVERY direction (the
+// live freeze is a fixed yaw → the localmap only fills forward → the walkable set reads degenerate).
+// This is a dedicated mini-drive (NOT a MotionScript): a look-only sweep carries NO movement/field_mask
+// and must be trivially preemptible by the survival reflex — a small yaw/pitch FSM is simpler and honest
+// than a movement executor here. While active it drives look ONLY (has_move=0, walk=0); the caller holds
+// arbitration (arm decision + preemption). One sweep ≈ kScanTicks ticks (~2 s @20 Hz).
+struct ScanState {
+    bool          active     = false;
+    std::uint32_t start_tick = 0u;    // game_tick the sweep was armed
+    std::uint32_t last_scan  = 0u;    // game_tick the last sweep completed (cooldown anchor; 0 = never)
+    float         base_yaw   = 0.0f;  // yaw at arm time (the sweep is relative to it → full 360° coverage)
+};
+
+inline constexpr std::uint32_t kScanTicks    = 44u;   // ~2.2 s @20 Hz: one full 360° yaw + a near up/down tilt
+inline constexpr std::uint32_t kScanCooldown = 200u;  // ~10 s: min gap between sweeps (still-stuck → re-scan, not spin)
+
+// Drive one tick of the sweep. Returns true while sweeping (the caller must emit the look command and
+// NOT move / not run the B1 nav this tick); false when the sweep is complete (caller resumes commit).
+// Fills out.yaw/pitch, clears walk/has_move. Pure/noexcept. The yaw ramps a full turn; the pitch traces
+// a shallow triangle (near up → near down) so ceilings/floors near the agent also enter the localmap.
+bool scan_step(ScanState& st, const shm::RawPerception& p, shm::RawCommand& out) noexcept;
+
+// Should a sweep arm now? True when knowledge is poor (walk_cells < threshold) AND the cooldown has
+// elapsed AND no sweep is already running. `walk_cells` = the live walkable count in the action radius.
+bool scan_should_arm(const ScanState& st, const shm::RawPerception& p,
+                     std::uint32_t walk_cells, std::uint32_t walk_threshold) noexcept;
+
+// Arm a sweep NOW: latch the arm-time yaw so the 360° ramp is relative to the current facing.
+inline void scan_arm(ScanState& st, const shm::RawPerception& p) noexcept {
+    st.active     = true;
+    st.start_tick = static_cast<std::uint32_t>(p.game_tick);
+    st.base_yaw   = p.yaw;
 }
 
 } // namespace phyriad::voyager

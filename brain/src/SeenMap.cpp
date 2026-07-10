@@ -146,7 +146,15 @@ void SeenMap::init_fresh_chunk(int idx, std::int32_t cx, std::int32_t cz, std::u
     std::memset(chunks_[idx].cell, 0, kSlotBytes);
     chunks_[idx].cx = cx; chunks_[idx].cz = cz;
     chunks_[idx].max_last_seen = 0; chunks_[idx].file_slot = -1;
-    chunks_[idx].dirty = 0; chunks_[idx].last_touch = now;
+    chunks_[idx].dirty = 0; chunks_[idx].last_touch = now; chunks_[idx].n_seen = 0u;
+}
+
+// P1: recompute a chunk's seen-cell counter from its cells (cold path — load / disk fault-in). The
+// on-disk slot is cell[] only, so n_seen (RAM metadata for the frontier prefilter) is derived here.
+std::uint32_t SeenMap::count_seen(const SeenChunk& c) noexcept {
+    std::uint32_t n = 0u;
+    for (std::size_t k = 0; k < kChunkCells; ++k) if (c.cell[k].last_seen != 0u) ++n;
+    return n;
 }
 
 SeenChunk* SeenMap::touch(std::int32_t cx, std::int32_t cz, std::uint32_t now) noexcept {
@@ -167,6 +175,7 @@ SeenChunk* SeenMap::touch(std::int32_t cx, std::int32_t cz, std::uint32_t now) n
                     chunks_[idx].cx = cx; chunks_[idx].cz = cz;
                     chunks_[idx].max_last_seen = dir_[d].max_last_seen;
                     chunks_[idx].file_slot = d; chunks_[idx].dirty = 0; chunks_[idx].last_touch = now;
+                    chunks_[idx].n_seen = count_seen(chunks_[idx]);   // P1: derive coverage after fault-in
                     ++faults_; loaded = true;
                 } else {
                     std::fprintf(stderr, "[SeenMap] fault-in CRC mismatch slot %d chunk (%d,%d) — discarded\n", d, cx, cz);
@@ -254,8 +263,10 @@ void SeenMap::ingest_localmap(const shm::LocalMapPayload& m, std::uint32_t now) 
                 const std::int32_t cx = chunk_coord(wx), cz = chunk_coord(wz);
                 if (!cur || cx != curcx || cz != curcz) { cur = touch(cx, cz, now); curcx = cx; curcz = cz; }
                 SeenCell& sc = cur->cell[cell_index(wx, wy, wz)];
+                const bool was_new = (sc.last_seen == 0u);            // P1: first observation of this cell
                 upsert_coarse(sc, static_cast<std::uint8_t>(cellb & shm::localmap::kCatMask),
                               (cellb & shm::localmap::kWalkable) != 0u, m.light[lmidx], ls);
+                if (was_new) ++cur->n_seen;
                 cur->dirty = 1;
                 if (ls > cur->max_last_seen) cur->max_last_seen = ls;
             }
@@ -277,11 +288,13 @@ void SeenMap::ingest_fan(const shm::RawPerception& p, std::uint32_t now) noexcep
         const std::int32_t cx = chunk_coord(wx), cz = chunk_coord(wz);
         if (!cur || cx != curcx || cz != curcz) { cur = touch(cx, cz, now); curcx = cx; curcz = cz; }
         SeenCell& sc = cur->cell[cell_index(wx, wy, wz)];
+        const bool was_new = (sc.last_seen == 0u);            // P1: first observation of this cell
         const std::uint8_t coarse = static_cast<std::uint8_t>(ray.cat & 0xFFu);
         if (ray.dist <= RP::kVisDiscernDist && ray.block_id != 0u)
             upsert_fine(sc, ray.block_id, coarse, ls);        // fine identity the localmap can't give
         else
             upsert_fan_coarse(sc, coarse, ls);
+        if (was_new) ++cur->n_seen;
         cur->dirty = 1;
         if (ls > cur->max_last_seen) cur->max_last_seen = ls;
     }
@@ -421,6 +434,7 @@ SeenMap::StartReport SeenMap::load_from_file() noexcept {
         SeenChunk& c = chunks_[pool_next];
         c.cx = dir_[best].cx; c.cz = dir_[best].cz; c.max_last_seen = dir_[best].max_last_seen;
         c.file_slot = best; c.dirty = 0; c.last_touch = dir_[best].max_last_seen;
+        c.n_seen = count_seen(c);                              // P1: derive coverage after load
         slot_used_[pool_next] = true; index_insert(c.cx, c.cz, static_cast<int>(pool_next));
         ++n_resident_; ++rep.loaded; ++pool_next;
     }
@@ -457,6 +471,116 @@ std::size_t SeenMap::seen_cell_count() const noexcept {
             for (std::size_t c = 0; c < kChunkCells; ++c)
                 if (chunks_[i].cell[c].last_seen != 0u) ++n;
     return n;
+}
+
+std::size_t SeenMap::covered_chunks() const noexcept {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < kMaxChunks; ++i) if (slot_used_[i] && chunks_[i].n_seen != 0u) ++n;
+    return n;
+}
+std::size_t SeenMap::seen_cells_fast() const noexcept {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < kMaxChunks; ++i) if (slot_used_[i]) n += chunks_[i].n_seen;
+    return n;
+}
+
+// ── P1 (S5): synthesize a UNION payload — live-pisa-memoria; only UNKNOWN live cells fault to memory ──
+std::size_t SeenMap::synthesize(const shm::LocalMapPayload& live,
+                                shm::LocalMapPayload& out) const noexcept {
+    out = live;                                               // copy header + cells + light (235 KiB, BSS out)
+    const int R = static_cast<int>(live.active_r);
+    if (R <= 0) return 0;                                     // paused → nothing to fill
+    const int S = shm::localmap::kSide, RM = shm::localmap::kRMax;
+    const int lo = (RM - R < 0) ? 0 : RM - R;
+    const int hi = (RM + R >= S) ? S - 1 : RM + R;
+    const std::uint32_t game_now = static_cast<std::uint32_t>(live.game_tick);
+    std::size_t filled = 0;
+    std::int32_t curcx = 0, curcz = 0; const SeenChunk* cur = nullptr; bool have_cur = false;
+    for (int ly = lo; ly <= hi; ++ly) {
+        const std::int32_t wy = live.origin_y + ly;
+        if (!y_in_band(wy)) continue;
+        for (int lz = lo; lz <= hi; ++lz) {
+            const std::int32_t wz = live.origin_z + lz;
+            for (int lx = lo; lx <= hi; ++lx) {
+                const std::size_t idx = (static_cast<std::size_t>(ly) * S + lz) * S + lx;
+                if (out.cell[idx] != 0u) continue;            // live already knows it (live-pisa, §1.2)
+                const std::int32_t wx = live.origin_x + lx;
+                const std::int32_t cx = chunk_coord(wx), cz = chunk_coord(wz);
+                if (!have_cur || cx != curcx || cz != curcz) { cur = peek(cx, cz); curcx = cx; curcz = cz; have_cur = true; }
+                if (!cur) continue;                           // no resident memory for this column
+                const SeenCell& sc = cur->cell[cell_index(wx, wy, wz)];
+                if (sc.last_seen == 0u) continue;             // never seen → honest UNKNOWN (no X-ray)
+                if (game_now >= sc.last_seen && (game_now - sc.last_seen) > kStaleHorizonTicks)
+                    continue;                                 // stale beyond the horizon → out of the union (§1.3)
+                const std::uint8_t coarse = static_cast<std::uint8_t>((sc.flags >> kCoarseShift) & kCoarseMask);
+                const std::uint8_t walk   = (sc.flags & kWalkable) ? shm::localmap::kWalkable : 0u;
+                out.cell[idx]  = static_cast<std::uint8_t>((coarse & shm::localmap::kCatMask) | walk);
+                out.light[idx] = sc.light;                    // declared-stale memory light (muro §6)
+                ++filled;
+            }
+        }
+    }
+    return filled;
+}
+
+// ── P1 (S6): the honest seen/unseen frontier target ──────────────────────────────────────────────
+bool SeenMap::find_seen_frontier(std::int32_t ax, std::int32_t ay, std::int32_t az,
+                                 bool have_bearing, float bx, float bz,
+                                 float& out_x, float& out_z) const noexcept {
+    static constexpr int kN[4][2] = { {1,0}, {-1,0}, {0,1}, {0,-1} };
+    // Pass 1 (cheap, chunk-granular): pick the best FRONTIER chunk — n_seen>0 with a 4-connected
+    // neighbour column that is unseen (non-resident or resident-empty). Bias toward the goal bearing.
+    int best = -1; float best_score = 1e30f;
+    std::int32_t best_ncx = 0, best_ncz = 0;
+    for (std::size_t i = 0; i < kMaxChunks; ++i) {
+        if (!slot_used_[i] || chunks_[i].n_seen == 0u) continue;
+        const std::int32_t ccx = chunks_[i].cx, ccz = chunks_[i].cz;
+        std::int32_t ncx = 0, ncz = 0; bool frontier = false;
+        for (int d = 0; d < 4; ++d) {
+            const std::int32_t nx = ccx + kN[d][0], nz = ccz + kN[d][1];
+            const SeenChunk* nb = peek(nx, nz);
+            if (!nb || nb->n_seen == 0u) { frontier = true; ncx = nx; ncz = nz; break; }
+        }
+        if (!frontier) continue;
+        const float ccwx = static_cast<float>(ccx) * 16.0f + 8.0f;
+        const float ccwz = static_cast<float>(ccz) * 16.0f + 8.0f;
+        const float dx = ccwx - static_cast<float>(ax), dz = ccwz - static_cast<float>(az);
+        float score = dx * dx + dz * dz;                      // default: nearest to the agent
+        if (have_bearing) {
+            const float along = dx * bx + dz * bz;            // >0 = toward the goal heading
+            if (along <= 0.0f) score += 1.0e6f;               // behind the heading → heavily penalise
+            else               score -= along * 8.0f;         // reward progress along the heading
+        }
+        if (score < best_score) { best_score = score; best = static_cast<int>(i); best_ncx = ncx; best_ncz = ncz; }
+    }
+    if (best < 0) return false;
+    // Pass 2 (one chunk's cells): the walkable-SEEN cell nearest the unseen side within a Y band around
+    // the agent. NEVER an UNKNOWN cell — the frontier is stepped from what was actually seen.
+    const SeenChunk& c = chunks_[best];
+    const std::int32_t basex = c.cx * 16, basez = c.cz * 16;
+    const float tgtx = static_cast<float>(best_ncx) * 16.0f + 8.0f;
+    const float tgtz = static_cast<float>(best_ncz) * 16.0f + 8.0f;
+    const int yband = 24;
+    int ylo = ay - yband; if (ylo < kWorldYMin) ylo = kWorldYMin;
+    int yhi = ay + yband; if (yhi >= kWorldYMin + kWorldYSpan) yhi = kWorldYMin + kWorldYSpan - 1;
+    bool found = false; float fbest = 1e30f; std::int32_t fx = 0, fz = 0;
+    for (int wy = ylo; wy <= yhi; ++wy) {
+        const int iy = wy - kWorldYMin;
+        for (int iz = 0; iz < 16; ++iz)
+            for (int ix = 0; ix < 16; ++ix) {
+                const SeenCell& sc = c.cell[(static_cast<std::size_t>(iy) * 16 + iz) * 16 + ix];
+                if (sc.last_seen == 0u || !(sc.flags & kWalkable)) continue;
+                const float wx = static_cast<float>(basex + ix) + 0.5f;
+                const float wz = static_cast<float>(basez + iz) + 0.5f;
+                const float dx = wx - tgtx, dz = wz - tgtz;
+                const float d2 = dx * dx + dz * dz;
+                if (d2 < fbest) { fbest = d2; found = true; fx = basex + ix; fz = basez + iz; }
+            }
+    }
+    if (!found) return false;
+    out_x = static_cast<float>(fx) + 0.5f;
+    out_z = static_cast<float>(fz) + 0.5f;
+    return true;
 }
 
 } // namespace phyriad::voyager::seenmap

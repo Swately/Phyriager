@@ -32,6 +32,7 @@
 #include "voyager/LocalNav.hpp"           // Foundation B1a: A* path analysis + obstruction diagnosis
 #include "voyager/Recovery.hpp"           // Foundation B1b: the recovery maneuver toolkit (consumes NavResult)
 #include "voyager/ExploreDrive.hpp"       // B1 goal seam: deterministic explore / surface-return when idle
+#include "voyager/SeenMap.hpp"            // SEENMAP P1: persistent seen-voxel memory (nav-union + frontier + scan)
 #include "voyager/SurvivalVitals.hpp"     // SURVIVAL · Vitals: hunger/eat, low-health, fire-lava (decide)
 #include "voyager/Combat.hpp"             // SURVIVAL · Combat: honest hostile/creeper threat response (decide)
 #include "voyager/Shelter.hpp"            // SURVIVAL · Shelter: night dig-in / wall-up (decide)
@@ -256,6 +257,21 @@ int main() {
                     rg_ok ? "ready" : "corrupt-file -> empty", route_graph.edge_count(), world_key, state_dir);
     }
 
+    // ── SEENMAP P1: the persistent seen-voxel memory (state/seenmap_<world>.v1.bin). 192 MiB pool is a
+    // function-local static (BSS, committed lazily per touched chunk — RSS grows only as the agent
+    // explores; NOT 192 MiB up front). start() loads at boot (file-missing → empty, refuse-foreign → empty,
+    // per-slot clean-fail). Ingested ~1 Hz below, cold-saved ~5 min + on shutdown. Cold path (startup).
+    static seenmap::SeenMap seen_map;
+    {
+        const seenmap::SeenMap::StartReport sr = seen_map.start(state_dir, world_key);
+        std::printf("[brain] seenmap: %s (%zu chunks loaded, %zu slots discarded) key='%s' state='%s'\n",
+                    sr.file_missing    ? "fresh (no file yet)"
+                    : sr.refused_foreign ? "REFUSED foreign (D-16) -> empty"
+                    : sr.file_error    ? "file error -> empty"
+                                       : "loaded",
+                    sr.loaded, sr.slots_discarded, world_key, state_dir);
+    }
+
     // Holonic fleet (Stage 1): a fast rule-based Reflex holon shares this blackboard with
     // the slow LLM planner. The reflex overrides locomotion on hazards (e.g. stuck in
     // water); its threat is woven into the planner's observation so the planner is aware.
@@ -431,6 +447,8 @@ int main() {
     static NavArena   nav_arena;              // Foundation B1a: 164 KB BSS nav-graph arena (NOT stack); reused per call
     RecoveryState     rstate{};               // Foundation B1b: recovery FSM cross-tick state (persists across the loop)
     ExploreState      explore_state{};        // B1 goal seam: explore-leg + surface-return waypoint (cross-tick)
+    ScanState         scan_state{};           // SEENMAP P1 (S4): scan-before-commit look-sweep FSM (cross-tick)
+    static sh::LocalMapPayload seen_synth;    // SEENMAP P1 (S5): dedicated 235 KiB BSS buffer for the nav union payload
     // ── MOVEMENT_CATALOG P0 — the MotionScript executor as one more preemptible drive (D-12) ──
     // The catalog + cooldown table load COLD here; the tick path (motionscript::step) is zero-alloc.
     // In P0 the ONLY perception-gated auto-requester wired is the MLG fall-trigger (naturally dormant
@@ -485,6 +503,14 @@ int main() {
     constexpr int kLmPopulateEvery = 10;      // ~2 Hz: landmarks don't need 20 Hz (efficiency mandate)
     constexpr int kLmSaveEvery     = 1200;    // ~60 s: persist periodically (cold path)
     constexpr int kCurateEvery     = 120;     // INV-B: ~6 s between idle hotbar-curation pulses (cold path)
+    // ── SEENMAP P1 cadences + thresholds (§S3/§S5/§S6) ──────────────────────────────────────────────
+    constexpr int         kSeenIngestEvery      = 20;    // ~1 Hz default (configurable): fold localmap+fan into the SeenMap
+    constexpr int         kSeenSaveEvery        = 6000;  // ~5 min: cold persist of dirty chunks (budgeted, round-robin)
+    constexpr std::size_t kSeenSaveBudget       = 32;    // chunks per save pass (≈24 MiB worst case, §S2)
+    constexpr std::size_t kSeenFrontierMinChunks = 4;    // coverage gate before frontier-directed explore (else compass fan)
+    constexpr std::uint32_t kSeenScanWalk       = 10u;   // < this many walkable cells in the action radius = POOR knowledge → scan
+    constexpr int         kSeenDegenWalk        = 8;     // < this walkable in the active cube = degenerate → try the nav union
+    constexpr float       kSeenInPlaceEps       = 0.6f;  // a nav step within this (horiz) of the agent = walk-in-place
 
     // BUILD-B: explicit-target construction. PHYRIAGER_BUILD_STRUCTURE names a schema; the brain builds it
     // (gathering missing materials via the obtain system) at an anchor captured on the first build tick.
@@ -998,6 +1024,29 @@ int main() {
                 (void)route_graph.save(world_key);           // P6: persist the learned route graph (world-keyed)
             }
 
+            // ── SEENMAP P1 (S3): fold the honest localmap + FOV fan into the persistent seen-voxel memory.
+            // ~1 Hz (kSeenIngestEvery), cold path (D-2 zero-alloc ingest; may fault-in/evict). `now` = brain
+            // loop tick (LRU/last_touch); each cell's last_seen is stamped from the payload's own game_tick.
+            if (loop_n % kSeenIngestEvery == 0) {
+                if (lm_snap) seen_map.ingest_localmap(*lm_snap, static_cast<std::uint32_t>(loop_n));
+                seen_map.ingest_fan(ctx.perception, static_cast<std::uint32_t>(loop_n));
+                // ── SEENMAP P1 (S6): refresh the explore FRONTIER target once coverage clears the gate.
+                // No goal-bearing v0 (nearest frontier); the compass fan remains the honest sub-gate fallback.
+                if (seen_map.covered_chunks() >= kSeenFrontierMinChunks) {
+                    const std::int32_t fax = static_cast<std::int32_t>(std::floor(ctx.perception.px));
+                    const std::int32_t fay = static_cast<std::int32_t>(std::floor(ctx.perception.py));
+                    const std::int32_t faz = static_cast<std::int32_t>(std::floor(ctx.perception.pz));
+                    float ffx = 0.0f, ffz = 0.0f;
+                    explore_state.frontier_has =
+                        seen_map.find_seen_frontier(fax, fay, faz, false, 0.0f, 0.0f, ffx, ffz);
+                    if (explore_state.frontier_has) { explore_state.frontier_x = ffx; explore_state.frontier_z = ffz; }
+                } else {
+                    explore_state.frontier_has = false;
+                }
+            }
+            if (loop_n % kSeenSaveEvery == 0 && loop_n > 0)
+                (void)seen_map.save_dirty(kSeenSaveBudget);  // cold periodic persist (budgeted, round-robin)
+
             // FR-SMELT: the WorldGraph SMELT edge is now DRIVING (was informational). ~Every 10 ticks
             // (2 Hz — plenty to initiate a ~200-tick furnace cook), plan toward the next advancement
             // goal; when the next primitive is SMELT (furnace + input + fuel ALREADY counted-satisfied),
@@ -1421,6 +1470,42 @@ int main() {
                                  // NOT freeze the deterministic explorer, or the agent never moves).
         if (ctx.have_perception && !obtain_drove && !build_drove && !ctx.command.has_move && !ctx.command.attack
                 && plan_kind != PlanKind::Craft && !ctx.has_seen_resource) {
+            // ── SEENMAP P1 (S4): SCAN-BEFORE-COMMIT ────────────────────────────────────────────────
+            // If local knowledge is POOR (few walkable cells in the action radius), sweep the head FIRST
+            // so the localmap fills all around before committing an explore/escape leg — the freeze is a
+            // FIXED yaw, so the live walkable set only ever reflects one bearing and reads degenerate.
+            // The survival reflex below still preempts. While sweeping: LOOK only (has_move=0 gates the B1
+            // nav out); the ~1 Hz ingest above then folds the newly-revealed geometry into the SeenMap.
+            // Live walkable count in the action radius — the shared "poor knowledge / degenerate" signal
+            // for BOTH the scan gate AND the dig-up broadening below. A genuine open clearing has hundreds
+            // of walkable cells → high live_walk → neither the scan nor the dig-up broadening fires there
+            // (that walk-count guard is what keeps the can_see_sky==0 canopy false-positive from tunnelling).
+            std::uint32_t live_walk = 0u;
+            if (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) {
+                const int S = sh::localmap::kSide, RM = sh::localmap::kRMax;
+                const int R = static_cast<int>(lm_snapshot.active_r);
+                if (R > 0) {
+                    const int lo = (RM - R < 0) ? 0 : RM - R, hi = (RM + R >= S) ? S - 1 : RM + R;
+                    for (int ly = lo; ly <= hi; ++ly)
+                        for (int lz = lo; lz <= hi; ++lz)
+                            for (int lx = lo; lx <= hi; ++lx)
+                                if (lm_snapshot.cell[(static_cast<std::size_t>(ly) * S + lz) * S + lx]
+                                        & sh::localmap::kWalkable) ++live_walk;
+                }
+            }
+            bool scanning = false;
+            {
+                if (scan_should_arm(scan_state, ctx.perception, live_walk, kSeenScanWalk))
+                    scan_arm(scan_state, ctx.perception);
+                if (scan_state.active) scanning = scan_step(scan_state, ctx.perception, ctx.command);
+                if (scanning) {
+                    det_move = true; ctx.has_explore = false;   // deliberate LOOK: exempt from the ODC halt, B1 nav gated
+                    ctx.action_value = arb::VAL_EXPLORE;
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s", "Scanning surroundings");
+                    ++ctx.command.seq; ctx.command_dirty = true;
+                }
+            }
+            if (!scanning) {
             // Hazard-detour inputs (addendum: the "Routing around hazard" ↔ "Exploring for resources"
             // flap = NO commitment on the detour). The perception cortex already routes AROUND peril;
             // feed its bearing + a peril-ahead signal so this deterministic leg COMMITS to a detour and
@@ -1444,7 +1529,15 @@ int main() {
                 if (eg.surface_return && ctx.perception.vitals.can_see_sky == 0
                         && localmap_open && localmap_r.try_read_consistent(&lm_snapshot))
                     surface_enclosed = lmwire::agent_enclosed(lm_snapshot, ctx.perception);
-                if (eg.surface_return && ctx.perception.vitals.can_see_sky == 0 && surface_enclosed
+                // SEENMAP P1: agent_enclosed() FALSE-NEGATIVES on a tiny dead pocket (a couple of walkable
+                // cells count as "a cardinal exit" though they lead nowhere → walk-in-place forever). A
+                // degenerate walkable set (live_walk < kSeenScanWalk) is the more honest "boxed" signal —
+                // and it is guarded by the same walk-count that keeps an OPEN canopy clearing (high
+                // live_walk) from ever tunnelling. Either signal → dig a stairway up toward the surface
+                // (the proven run_dig_nav path: pick tier + aim + reveal-look), which the union/frontier
+                // walk fallbacks cannot do (they route toward the goal through STONE and clamp in place).
+                const bool poor_knowledge = (live_walk < kSeenScanWalk);
+                if (eg.surface_return && ctx.perception.vitals.can_see_sky == 0 && (surface_enclosed || poor_knowledge)
                         && run_dig_nav(static_cast<std::int32_t>(ctx.perception.py) + 64,
                                        arb::VAL_EXPLORE, "Digging a stairway up")) {
                     det_move = true; obtain_drove = true;   // the dig-nav drives + gates B1 nav below
@@ -1458,11 +1551,13 @@ int main() {
                     std::snprintf(ctx.command.say, sizeof(ctx.command.say), "%s",
                                   (eg.surface_return && surface_enclosed) ? "Heading back to the surface"
                                   : eg.detour                             ? "Routing around hazard"
+                                  : eg.frontier                           ? "Exploring toward the frontier"
                                                                           : "Exploring for resources");
                     ++ctx.command.seq;
                     ctx.command_dirty = true;
                 }
             }
+            }  // if (!scanning) — SEENMAP P1 scan-before-commit gate
         }
 
         // ── Foundation B1: intelligent locomotion (the supervisor seam) ─────────────────────────
@@ -1476,9 +1571,58 @@ int main() {
         if (ctx.have_perception && !obtain_drove && !digging_up && ctx.command.has_move && localmap_open
                 && localmap_r.try_read_consistent(&lm_snapshot)) {
             const float gx = ctx.command.move_x, gz = ctx.command.move_z;   // the planner's nav target
-            const NavResult nr = local_nav(lm_snapshot,
-                                           ctx.perception.px, ctx.perception.py, ctx.perception.pz,
-                                           gx, ctx.perception.py, gz, nav_arena);
+            NavResult nr = local_nav(lm_snapshot,
+                                     ctx.perception.px, ctx.perception.py, ctx.perception.pz,
+                                     gx, ctx.perception.py, gz, nav_arena);
+            // ── SEENMAP P1 (S5): NAV-FALLBACK BY SYNTHESIS. When the LIVE walkable set degenerates — a
+            // tiny walkable count in the active cube, or a has_path step that is walk-in-place — re-run the
+            // SAME frozen A* over a UNION payload (live-pisa-memoria; non-stale remembered terrain fills the
+            // live UNKNOWNs). Two lexicographic passes: live first, union ONLY if live degenerates (§6). The
+            // hot path (local_nav) is UNCHANGED — the union is just a synthesized LocalMapPayload argument.
+            bool nav_used_union = false;
+            {
+                const float sdx = nr.step_x - ctx.perception.px, sdz = nr.step_z - ctx.perception.pz;
+                const bool inplace = nr.has_path && !nr.dig_step
+                                   && (sdx * sdx + sdz * sdz) < (kSeenInPlaceEps * kSeenInPlaceEps);
+                std::uint32_t nav_walk = 0u;
+                {
+                    const int S = sh::localmap::kSide, RM = sh::localmap::kRMax;
+                    const int R = static_cast<int>(lm_snapshot.active_r);
+                    if (R > 0) {
+                        const int lo = (RM - R < 0) ? 0 : RM - R, hi = (RM + R >= S) ? S - 1 : RM + R;
+                        for (int ly = lo; ly <= hi; ++ly)
+                            for (int lz = lo; lz <= hi; ++lz)
+                                for (int lx = lo; lx <= hi; ++lx)
+                                    if (lm_snapshot.cell[(static_cast<std::size_t>(ly) * S + lz) * S + lx]
+                                            & sh::localmap::kWalkable) ++nav_walk;
+                    }
+                }
+                if (!nr.has_path || inplace || nav_walk < static_cast<std::uint32_t>(kSeenDegenWalk)) {
+                    const std::size_t filled = seen_map.synthesize(lm_snapshot, seen_synth);
+                    if (filled > 0) {
+                        // Walk-only re-run (main-nav pick tier = 0): the union restores a remembered WALK
+                        // route toward the goal when one exists (the terrain the agent walked in through).
+                        // A dig-out route is the dig-up drive's job (below) — kept off the frozen hot path.
+                        const NavResult unr = local_nav(seen_synth,
+                                                        ctx.perception.px, ctx.perception.py, ctx.perception.pz,
+                                                        gx, ctx.perception.py, gz, nav_arena);
+                        const float udx = unr.step_x - ctx.perception.px, udz = unr.step_z - ctx.perception.pz;
+                        const bool u_inplace = unr.has_path && !unr.dig_step
+                                             && (udx * udx + udz * udz) < (kSeenInPlaceEps * kSeenInPlaceEps);
+                        if (unr.has_path && !u_inplace) { nr = unr; nav_used_union = true; }
+                    }
+                }
+                if (nav_used_union) {
+                    static std::uint64_t s_last_union_log = 0u;
+                    if (ctx.perception.game_tick - s_last_union_log >= 20u) {
+                        std::fprintf(stderr, "[brain] SEENMAP nav-union freed the step -> (%.1f,%.1f) "
+                                     "(live walkable degenerate; %zu seen cells)\n",
+                                     static_cast<double>(nr.step_x), static_cast<double>(nr.step_z),
+                                     seen_map.seen_cells_fast());
+                        s_last_union_log = ctx.perception.game_tick;
+                    }
+                }
+            }
             // ── OLA-2 telemetry: "nav" — A* nav health at the B1 explore seam. Emit on a class change
             // (has_path / obstruction / dig_step) or ~1 Hz. pl = has_path?1:0 — the local_nav seam yields
             // a SINGLE next-step lookahead (no full path length), so pl is the lookahead depth: 1 while a
@@ -2203,7 +2347,7 @@ int main() {
 
         // ── OLA-2 telemetry: "sense" — perception health (~1/min). fan = fraction of the FOV fan with a
         // valid (non-degenerate) depth reading; walk = walkable-cell count from the live localmap (cells
-        // with the kWalkable stand-here bit); seen = 0 (no SeenMap source yet — honestly omitted); fage /
+        // with the kWalkable stand-here bit); seen = SEENMAP P1 persistent seen-voxel count (Σ n_seen); fage /
         // lage = frame.v1 / localmap.v1 staleness in ms, derived from the game-tick lag × 50 ms/tick
         // (no wall clock needed). A collapsed grifo shows as a large lage / a frozen fan.
         if (ctx.have_perception
@@ -2224,7 +2368,9 @@ int main() {
             const std::uint32_t fage = (frame_tap.is_open() && tel_frame_tick != 0u
                                         && ctx.perception.game_tick >= tel_frame_tick)
                                      ? static_cast<std::uint32_t>((ctx.perception.game_tick - tel_frame_tick) * 50u) : 0u;
-            event_log.sense(ctx.perception.game_tick, fan, walk, /*seen*/0u, fage, lage);
+            // SEENMAP P1: seen = the persistent seen-voxel count (Σ n_seen over resident chunks — cheap).
+            const std::uint32_t seen_ct = static_cast<std::uint32_t>(seen_map.seen_cells_fast());
+            event_log.sense(ctx.perception.game_tick, fan, walk, seen_ct, fage, lage);
         }
 
         // ── S2 ProgressReader (~1 Hz call, self-throttled to >=2 s real reads): poll the read-only save
@@ -2376,6 +2522,9 @@ int main() {
         std::printf("[brain] landmark place-book saved (%d known) to %s\n", landmarks.size(), lm_path);
     if (route_graph.save(world_key))   // P6: persist the learned route graph on exit (survives restart)
         std::printf("[brain] route-graph saved (%d edges) key='%s'\n", route_graph.edge_count(), world_key);
+    seen_map.shutdown();               // SEENMAP P1: cold-save every dirty seen chunk on clean exit (survives restart)
+    std::printf("[brain] seenmap saved (%zu chunks resident, %zu seen cells) to %s\n",
+                seen_map.resident_count(), seen_map.seen_cells_fast(), seen_map.file_path());
     event_log.close();   // P4: flush + close the telemetry log (the static dtor also would; explicit here)
     std::printf("[brain] wrote %llu command(s). Bye.\n",
                 static_cast<unsigned long long>(commands_written));

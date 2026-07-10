@@ -155,6 +155,56 @@ static void test_hazard_detour_commitment() {
     check(!gr.detour, "T7d: reaching the detour waypoint releases the commitment (resume explore)");
 }
 
+// ── SEENMAP P1 (S6): frontier-directed surface explore ────────────────────────────────────────
+static void test_frontier_directed_explore() {
+    std::puts("--- T8: SEENMAP P1 — surface explore walks toward the seen/unseen FRONTIER when offered ---");
+    ExploreState st{};
+    st.frontier_has = true; st.frontier_x = 120.5f; st.frontier_z = -40.5f;   // glue-supplied frontier target
+    const sh::RawPerception p = mk_perc(0.0f, 0.0f, 0.0f, /*can_see_sky=*/1, /*tick=*/10);
+    const ExploreGoal g = explore_decide(p, st);
+    check(g.has && g.frontier, "T8a: the leg is a FRONTIER leg (not the blind compass fan)");
+    check(g.x == 120.5f && g.z == -40.5f, "T8b: the waypoint IS the frontier target, verbatim");
+    check(st.wp_frontier, "T8c: the held leg is recorded as a frontier leg (honest narration)");
+
+    // No frontier offered → honest degrade to the compass fan (leg ~kExploreDist away, NOT the frontier).
+    ExploreState st2{}; st2.frontier_has = false;
+    const ExploreGoal g2 = explore_decide(p, st2);
+    check(g2.has && !g2.frontier, "T8d: no frontier → compass-fan leg (degrade, not a frontier leg)");
+    check(std::fabs(dist(g2.x, g2.z, 0.0f, 0.0f) - 24.0f) < 0.5f, "T8e: the fallback leg is ~kExploreDist");
+}
+
+// ── SEENMAP P1 (S4): scan-before-commit sweep ─────────────────────────────────────────────────
+static void test_scan_before_commit() {
+    std::puts("--- T9: SEENMAP P1 — scan-before-commit arms on poor knowledge and sweeps LOOK-only ---");
+    ScanState sc{};
+    sh::RawPerception p = mk_perc(0.0f, 0.0f, /*yaw=*/17.0f, /*can_see_sky=*/1, /*tick=*/1000);
+
+    check(!scan_should_arm(sc, p, /*walk_cells=*/40u, /*threshold=*/10u), "T9a: adequate knowledge (40≥10) → no sweep");
+    check(scan_should_arm(sc, p, /*walk_cells=*/2u, /*threshold=*/10u),  "T9b: POOR knowledge (2<10) + cooldown clear → arm");
+
+    scan_arm(sc, p);
+    check(sc.active && std::fabs(sc.base_yaw - 17.0f) < 1e-4f, "T9c: armed → active, arm-time yaw latched");
+    check(!scan_should_arm(sc, p, 2u, 10u), "T9d: already active → will not re-arm");
+
+    // Sweep: LOOK only (has_move/walk cleared), yaw ramps a full turn; runs for kScanTicks then completes.
+    bool looked_only = true; int swept = 0; bool completed = false;
+    for (std::uint32_t t = 1; t <= kScanTicks + 4u; ++t) {
+        sh::RawCommand out{}; out.has_move = 1u; out.walk = 1u;   // pretend a prior move was set
+        sh::RawPerception pt = mk_perc(0.0f, 0.0f, 17.0f, 1, 1000u + t);
+        const bool sweeping = scan_step(sc, pt, out);
+        if (sweeping) { ++swept; if (out.has_move != 0u || out.walk != 0u) looked_only = false; }
+        else { completed = true; break; }
+    }
+    check(looked_only, "T9e: every sweeping tick is LOOK-only (has_move=0, walk=0)");
+    check(swept >= static_cast<int>(kScanTicks) - 1, "T9f: the sweep runs ~kScanTicks ticks");
+    check(completed && !sc.active, "T9g: the sweep completes and disarms");
+    check(sc.last_scan != 0u, "T9h: completion stamps last_scan (cooldown anchor)");
+
+    // Immediately after completing, the cooldown blocks a re-arm even with still-poor knowledge.
+    sh::RawPerception pafter = mk_perc(0.0f, 0.0f, 17.0f, 1, 1000u + kScanTicks + 5u);
+    check(!scan_should_arm(sc, pafter, 2u, 10u), "T9i: cooldown blocks an immediate re-scan (no spin)");
+}
+
 int main() {
     test_surface_return();
     test_surface_explore_pick();
@@ -162,6 +212,8 @@ int main() {
     test_repick_on_stall();
     test_no_thrash();
     test_hazard_detour_commitment();
+    test_frontier_directed_explore();
+    test_scan_before_commit();
     test_zero_alloc();
     std::printf("\n%s — %d failure(s)\n", failures == 0 ? "ALL PASS" : "FAILURES", failures);
     return failures == 0 ? 0 : 1;

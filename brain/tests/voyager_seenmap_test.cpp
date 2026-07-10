@@ -14,6 +14,7 @@
 // on the resident steady-state path); (h) the two Python-generated ASCII-art fixtures loaded
 // and consumed (§S4 polyglot mandate). Pure data-structure tests — no MockWorld, no Ollama.
 #include "voyager/SeenMap.hpp"
+#include "voyager/LocalNav.hpp"   // P1 (T9): re-run the FROZEN A* over the synthesized union payload
 
 #include <cmath>
 #include <cstdint>
@@ -52,6 +53,9 @@ seenmap::SeenMap* g_map = nullptr;
 
 // A reusable localmap payload scratch (235 KiB — BSS, not stack).
 LocalMapPayload   g_pl;
+// P1 (T9): a second scratch payload for the synthesized union + a nav arena (164 KiB — BSS).
+LocalMapPayload   g_union;
+phyriad::voyager::NavArena g_nav_arena;
 
 std::uint8_t mk(std::uint8_t cat, bool walkable) {
     return static_cast<std::uint8_t>(cat | (walkable ? lm::kWalkable : 0u));
@@ -398,8 +402,109 @@ static void test_python_fixtures() {
     }
 }
 
+// ── T9: NAV-FALLBACK BY SYNTHESIS (P1/S5) — the walk-in-place fix, end-to-end over the FROZEN A* ──
+static float horiz(float ax, float az, float bx, float bz) {
+    const float dx = ax - bx, dz = az - bz; return std::sqrt(dx * dx + dz * dz);
+}
+static void test_nav_union() {
+    std::puts("--- T9: nav-union — a degenerate live pocket + remembered corridor ⇒ the A* finds a route out ---");
+    // MEMORY: the remembered corridor fixture (walkable +x corridor over a floor; agent at the mouth).
+    if (!load_fixture("seen_corridor", g_pl)) { check(false, "T9 fixture seen_corridor"); return; }
+    const std::int32_t ox = g_pl.origin_x, oy = g_pl.origin_y, oz = g_pl.origin_z;  // (100,60,100)
+    const std::int32_t axi = ox + lm::kRMax, ayi = oy + lm::kRMax, azi = oz + lm::kRMax;  // agent world (124,84,124)
+    const std::uint64_t mem_tick = g_pl.game_tick;                                        // 5000
+    const std::string dir = temp_dir("nav_union");
+    g_map->start(dir.c_str(), "nav_union", seenmap::SeenMap::kMaxChunks);
+    g_map->ingest_localmap(g_pl, /*now*/1);
+    check(g_map->seen_cell_count() == 14, "T9a: the remembered corridor ingested (14 cells: 7 corridor + 7 floor)");
+
+    phyriad::voyager::local_nav_set_pick_tier(0);   // bare hand → no dig edges; only walkable cells count
+    const float ax = static_cast<float>(axi) + 0.5f, az = static_cast<float>(azi) + 0.5f;
+    const float ay = static_cast<float>(ayi);
+    const float gx = static_cast<float>(axi + 8), gz = az;   // goal 8 blocks east along the corridor line
+
+    // LIVE (degenerate): only the agent cell walkable over a floor — the walk=2 pocket (rest UNKNOWN).
+    clear_payload(g_pl, ox, oy, oz, /*R*/12, /*tick*/mem_tick + 100);
+    set_local(g_pl, lm::kRMax, lm::kRMax,     lm::kRMax, mk(blk::AIR,   true),  15);  // agent stand cell
+    set_local(g_pl, lm::kRMax, lm::kRMax - 1, lm::kRMax, mk(blk::SOLID, false),  0);  // floor below
+    const phyriad::voyager::NavResult live_nr =
+        phyriad::voyager::local_nav(g_pl, ax, ay, az, gx, ay, gz, g_nav_arena);
+    const bool live_degenerate = !live_nr.has_path
+                               || horiz(live_nr.step_x, live_nr.step_z, ax, az) < 0.6f;
+    check(live_degenerate, "T9b: LIVE nav is degenerate — no path OR walk-in-place step (the frozen freeze)");
+
+    // UNION: synthesize live-pisa-memoria → the corridor is restored in the UNKNOWNs → the A* advances.
+    const std::size_t filled = g_map->synthesize(g_pl, g_union);
+    check(filled >= 10, "T9c: the union filled the live UNKNOWNs from memory (≥10 corridor/floor cells)");
+    const phyriad::voyager::NavResult uni_nr =
+        phyriad::voyager::local_nav(g_union, ax, ay, az, gx, ay, gz, g_nav_arena);
+    check(uni_nr.has_path && uni_nr.step_x > ax + 0.4f,
+          "T9d: over the UNION the A* has a path and the next step ADVANCES east (out of the pocket)");
+
+    // STALENESS: the same memory beyond the horizon does NOT enter the union (honest §1.3).
+    clear_payload(g_pl, ox, oy, oz, /*R*/12, /*tick*/mem_tick + seenmap::SeenMap::kStaleHorizonTicks + 100);
+    set_local(g_pl, lm::kRMax, lm::kRMax,     lm::kRMax, mk(blk::AIR,   true),  15);
+    set_local(g_pl, lm::kRMax, lm::kRMax - 1, lm::kRMax, mk(blk::SOLID, false),  0);
+    const std::size_t filled_stale = g_map->synthesize(g_pl, g_union);
+    check(filled_stale == 0, "T9e: memory older than kStaleHorizonTicks is REFUSED by the union (0 cells filled)");
+}
+
+// ── T10: seen/unseen FRONTIER target (P1/S6) ──────────────────────────────────────────────────
+static void test_frontier() {
+    std::puts("--- T10: frontier — target is a walkable-SEEN cell bordering the unseen, never an UNKNOWN cell ---");
+    const std::string dir = temp_dir("frontier");
+    g_map->start(dir.c_str(), "frontier", seenmap::SeenMap::kMaxChunks);
+
+    float fx = 0.0f, fz = 0.0f;
+    check(!g_map->find_seen_frontier(0, 88, 0, false, 0.0f, 0.0f, fx, fz), "T10a: empty store → no frontier");
+
+    // Ingest a walkable 7×7 patch confined to chunk (0,0): origin (−24,64,−24) → agent world (0,88,0);
+    // walkable cells lx,lz 24..30 → world x,z 0..6 (all inside chunk 0,0); neighbours stay unseen.
+    clear_payload(g_pl, -24, 64, -24, /*R*/8, /*tick*/5000);
+    for (int lx = lm::kRMax; lx <= lm::kRMax + 6; ++lx)
+        for (int lz = lm::kRMax; lz <= lm::kRMax + 6; ++lz) {
+            set_local(g_pl, lx, lm::kRMax,     lz, mk(blk::AIR,   true),  15);   // walkable plane
+            set_local(g_pl, lx, lm::kRMax - 1, lz, mk(blk::SOLID, false),  0);   // floor
+        }
+    g_map->ingest_localmap(g_pl, /*now*/1);
+    check(g_map->covered_chunks() >= 1, "T10b: coverage registered (≥1 chunk with seen cells)");
+    check(g_map->seen_cells_fast() == g_map->seen_cell_count(), "T10c: n_seen counter matches the exact scan");
+
+    const bool got = g_map->find_seen_frontier(0, 88, 0, false, 0.0f, 0.0f, fx, fz);
+    check(got, "T10d: a frontier target is found (chunk 0,0 borders unseen neighbours)");
+    const seenmap::SeenCell* tgt = g_map->peek_cell(static_cast<std::int32_t>(std::floor(fx)), 88,
+                                                    static_cast<std::int32_t>(std::floor(fz)));
+    check(tgt != nullptr, "T10e: the frontier target is a SEEN cell (peek_cell non-null — never UNKNOWN)");
+    check(walkable(tgt), "T10f: the frontier target is WALKABLE (stepped from what was seen, not the void)");
+}
+
+// ── T11: live-ingest persistence round-trip (n_seen survives save/reload) ─────────────────────
+static void test_live_ingest_roundtrip() {
+    std::puts("--- T11: live-ingest round-trip — ingest → save → reload, seen count + coverage survive ---");
+    const std::string dir = temp_dir("live_rt");
+    g_map->start(dir.c_str(), "live_rt", seenmap::SeenMap::kMaxChunks);
+
+    clear_payload(g_pl, 200, 60, 200, /*R*/6, /*tick*/7777);
+    for (int lx = lm::kRMax - 3; lx <= lm::kRMax + 3; ++lx) {
+        set_local(g_pl, lx, lm::kRMax,     lm::kRMax, mk(blk::AIR,   true), 12);
+        set_local(g_pl, lx, lm::kRMax - 1, lm::kRMax, mk(blk::SOLID, false), 0);
+    }
+    g_map->ingest_localmap(g_pl, /*now*/1);
+    const std::size_t seen_before  = g_map->seen_cells_fast();
+    const std::size_t cover_before = g_map->covered_chunks();
+    check(seen_before == g_map->seen_cell_count() && seen_before == 14, "T11a: 14 cells ingested (7 walk + 7 floor)");
+    check(g_map->save_all(), "T11b: save_all() persists the dirty chunk(s)");
+
+    g_map->start(dir.c_str(), "live_rt", seenmap::SeenMap::kMaxChunks);   // reload from disk
+    check(g_map->seen_cell_count() == seen_before, "T11c: exact seen-cell count survives the round-trip");
+    check(g_map->seen_cells_fast() == seen_before, "T11d: n_seen counter RECOMPUTED correctly on load");
+    check(g_map->covered_chunks() == cover_before, "T11e: chunk coverage recomputed on load");
+    const seenmap::SeenCell* c = g_map->peek_cell(200 + lm::kRMax, 60 + lm::kRMax, 200 + lm::kRMax);
+    check(c && walkable(c) && c->last_seen == 7777, "T11f: a walkable cell round-trips (walkable + last_seen)");
+}
+
 int main() {
-    std::puts("=== voyager_seenmap_test (SEENMAP P0 — store · merge · persist · budget) ===");
+    std::puts("=== voyager_seenmap_test (SEENMAP P0/P1 — store · merge · persist · union · frontier · scan) ===");
     g_map = new seenmap::SeenMap();   // ONE 192 MiB store, allocated outside every counting window
 
     test_merge_honesty();
@@ -409,6 +514,9 @@ int main() {
     test_persistence_roundtrip();
     test_corruption_and_refuse();
     test_python_fixtures();
+    test_nav_union();                 // P1/S5
+    test_frontier();                  // P1/S6
+    test_live_ingest_roundtrip();     // P1/S3 persistence of the live ingest
     test_budget();                    // last (commits the full 192 MiB pool)
 
     delete g_map; g_map = nullptr;

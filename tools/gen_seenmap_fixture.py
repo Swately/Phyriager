@@ -166,9 +166,29 @@ def scene_pillar():
     return layers
 
 
+def scene_corridor():
+    """SEENMAP P1 (S5) — the 'remembered terrain around a pocket'. A straight walkable AIR corridor
+    at the agent plane (ly=24) running along +x from lx=24..30 over a SOLID floor (ly=23). Everything
+    else UNKNOWN. Ingested as MEMORY; a degenerate live snapshot (only the agent cell walkable) is then
+    synthesized against it → the union restores the corridor so the frozen A* finds a route out (the
+    walk-in-place fix). Agent stands at local (24,24,24) = corridor mouth."""
+    layers = {}
+    floor = list('?' * K_SIDE)
+    walk  = list('?' * K_SIDE)
+    for lx in range(24, 31):        # lx 24..30 inclusive = 7 cells
+        walk[lx]  = '.'             # walkable AIR corridor at the agent plane
+        floor[lx] = '#'             # SOLID floor one below
+    layer24 = ['?' * K_SIDE for _ in range(K_SIDE)]; layer24[24] = ''.join(walk)   # corridor at lz=24
+    layer23 = ['?' * K_SIDE for _ in range(K_SIDE)]; layer23[24] = ''.join(floor)  # floor at lz=24
+    layers[24] = layer24
+    layers[23] = layer23
+    return layers
+
+
 BUILTIN = {
-    'seen_room':   dict(scene=scene_room,   origin=(76, 46, 176), active_r=12, game_tick=5000),
-    'seen_pillar': dict(scene=scene_pillar, origin=(-40, -6, 300), active_r=12, game_tick=9000),
+    'seen_room':     dict(scene=scene_room,     origin=(76, 46, 176), active_r=12, game_tick=5000),
+    'seen_pillar':   dict(scene=scene_pillar,   origin=(-40, -6, 300), active_r=12, game_tick=9000),
+    'seen_corridor': dict(scene=scene_corridor, origin=(100, 60, 100), active_r=12, game_tick=5000),
 }
 
 
