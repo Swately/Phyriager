@@ -11,6 +11,7 @@
 //   (f) anti-thrash: a single cow holds the same Hunt target across ticks
 //   (g) registry: kFoodGoals exports {FoodStock, cooked_beef, N}
 //   (z) ZERO-ALLOC: huntcook_decide makes 0 heap allocations (D-2)
+#include "voyager/ItemIds.hpp"
 #include "voyager/HuntCook.hpp"
 #include "voyager/ShmChannels.hpp"
 
@@ -134,9 +135,9 @@ void test_anti_thrash() {
 
 void test_registry() {
     check(kFoodGoalsCount == 1, "(g) kFoodGoals exports one standing goal");
-    check(kFoodGoals[0].kind == MaintainKind::FoodStock, "(g) goal kind == FoodStock");
-    check(kFoodGoals[0].item == kCookedBeef,             "(g) goal item == cooked_beef (representative)");
-    check(kFoodGoals[0].min_count == hc::kFoodStockMin,  "(g) goal min_count == kFoodStockMin");
+    check(food_goals()[0].kind == MaintainKind::FoodStock, "(g) goal kind == FoodStock");
+    check(food_goals()[0].item == kCookedBeef,             "(g) goal item == cooked_beef (representative)");
+    check(food_goals()[0].min_count == hc::kFoodStockMin,  "(g) goal min_count == kFoodStockMin");
 }
 
 void test_zero_alloc() {
@@ -158,6 +159,9 @@ void test_zero_alloc() {
 }
 
 int main() {
+    // G-12: symbolic item ids resolve BY NAME at runtime, so a test that reads them must
+    // resolve first — otherwise every id is kUnresolved and the assertions below are vacuous.
+    item_ids::resolve_from_default_table();
     std::puts("=== voyager_huntcook_test (LOOPS · MP-1a — food via hunt & cook) ===");
     test_cook();
     test_hunt();

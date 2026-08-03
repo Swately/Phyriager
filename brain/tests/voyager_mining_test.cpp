@@ -12,6 +12,7 @@
 // returning-latch hysteresis; lm == nullptr → still descends/branches toward the facing. Zero-alloc
 // verified by a global operator-new counter (D-2, measured not assumed). No Ollama, no SHM, no
 // Minecraft — pure data-structure tests.
+#include "voyager/ItemIds.hpp"
 #include "voyager/Mining.hpp"
 #include "voyager/ShmChannels.hpp"
 
@@ -43,7 +44,7 @@ void check(bool cond, const char* what) {
 }
 
 // Stand-in item ids (real item_table_26.1.2.json indices for the campaign; filler is any non-zero id).
-constexpr std::uint16_t kDiamond = 428u;   // mine_item::DIAMOND
+const std::uint16_t kDiamond = item_ids::id_by_name("diamond");   // mine_item::DIAMOND
 constexpr std::uint16_t kFiller  = 999u;   // arbitrary non-diamond inventory junk (cobblestone-ish)
 
 // Perception with the player at (0,py,0), a given yaw, nothing held (held_cat 0 → tool-low never fires).
@@ -186,7 +187,7 @@ static void test_depth_and_mapping() {
     check(mine_product_item(MineOre::Diamond) == 428u,   "diamond product item == 428");
     // The exported registry carries the three handoff ores.
     check(kMineGoalsCount == 3,                          "kMineGoals has 3 standing goals");
-    check(kMineGoals[0].kind == MaintainKind::ProcessRaw,"kMineGoals are ProcessRaw goals");
+    check(mine_goals()[0].kind == MaintainKind::ProcessRaw,"kMineGoals are ProcessRaw goals");
 }
 
 // ── returning-latch hysteresis: keep ascending until surfaced AND emptied ────────────────────────
@@ -249,6 +250,9 @@ static void test_zero_alloc() {
 }
 
 int main() {
+    // G-12: symbolic item ids resolve BY NAME at runtime, so a test that reads them must
+    // resolve first — otherwise every id is kUnresolved and the assertions below are vacuous.
+    item_ids::resolve_from_default_table();
     std::puts("=== voyager_mining_test (LOOPS · MP-4 — mining & resource descent) ===");
 
     test_descend_to_band();

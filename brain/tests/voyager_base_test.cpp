@@ -9,9 +9,10 @@
 //   (d) open chest holds torches, low on torches → Withdraw
 //   (e) inventory roomy, lit base                → None
 // plus: base_sync() reuses LandmarkMemory (LmKind::Base) to fill BaseState; fullness hysteresis; the
-// exported kBaseGoals[] registry is well-formed. Zero-alloc by a global operator-new counter (D-2).
+// exported base_goals()[] registry is well-formed. Zero-alloc by a global operator-new counter (D-2).
 //
 // W1b dependency: reads interactables[] (CHEST) + is_container_open/container[] — fixtures populate them.
+#include "voyager/ItemIds.hpp"
 #include "voyager/Base.hpp"
 #include "voyager/ShmChannels.hpp"
 #include "voyager/LandmarkMemory.hpp"
@@ -40,11 +41,11 @@ void check(bool cond, const char* what) {
 }
 
 // Fine item-table ids (mirror Base.cpp / item_table_26.1.2.json).
-constexpr std::uint16_t kCobble   = 262u;   // dump
-constexpr std::uint16_t kTorch    = 1311u;
-constexpr std::uint16_t kChest    = 229u;
-constexpr std::uint16_t kIronPick = 660u;   // a tool to KEEP
-constexpr std::uint16_t kBread    = 152u;   // food to KEEP
+const std::uint16_t kCobble   = item_ids::id_by_name("cobblestone");   // dump
+const std::uint16_t kTorch    = item_ids::id_by_name("torch");
+const std::uint16_t kChest    = item_ids::id_by_name("chest");
+const std::uint16_t kIronPick = item_ids::id_by_name("iron_pickaxe");   // a tool to KEEP
+const std::uint16_t kBread    = item_ids::id_by_name("bread");   // food to KEEP
 
 sh::RawPerception make_perception() {
     sh::RawPerception p{};
@@ -218,11 +219,11 @@ static void test_base_sync() {
 
 // ── exported registry is well-formed (the supervisor concatenates it) ────────────────────────────
 static void test_registry() {
-    std::puts("--- kBaseGoals[] registry ---");
+    std::puts("--- base_goals()[] registry ---");
     check(kBaseGoalCount == 4,                          "registry: 4 standing goals");
     bool table = false, furnace = false, chest = false, light = false;
     for (int i = 0; i < kBaseGoalCount; ++i) {
-        const auto& g = kBaseGoals[i];
+        const auto& g = base_goals()[i];
         if (g.kind == MaintainKind::BaseInfra && g.item == 320u)  table = true;
         if (g.kind == MaintainKind::BaseInfra && g.item == 534u)  furnace = true;
         if (g.kind == MaintainKind::BaseInfra && g.item == 229u)  chest = true;
@@ -257,6 +258,9 @@ static void test_zero_alloc() {
 }
 
 int main() {
+    // G-12: symbolic item ids resolve BY NAME at runtime, so a test that reads them must
+    // resolve first — otherwise every id is kUnresolved and the assertions below are vacuous.
+    item_ids::resolve_from_default_table();
     std::puts("=== voyager_base_test (MP-3 · BASE/STORAGE — chests, home, lighting) ===");
 
     test_deposit();

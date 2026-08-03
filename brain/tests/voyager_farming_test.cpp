@@ -14,6 +14,7 @@
 //   (+) hold_slot maps to the REAL hotbar slot (seed parked at slot 4 → hold_slot == 4)
 //   (g) registry: kFarmGoals exports {FoodStock, carrot, kCropFoodMin}
 //   (z) ZERO-ALLOC: farm_decide makes 0 heap allocations (D-2)
+#include "voyager/ItemIds.hpp"
 #include "voyager/Farming.hpp"
 #include "voyager/ShmChannels.hpp"
 
@@ -188,10 +189,10 @@ void test_holdslot_mapping() {
 
 void test_registry() {
     check(kFarmGoalsCount == 1,                          "(g) kFarmGoals exports one standing goal");
-    check(kFarmGoals[0].kind == MaintainKind::FoodStock, "(g) goal kind == FoodStock");
-    check(kFarmGoals[0].item == farm::kRepCropFood && kFarmGoals[0].item == kCarrot,
+    check(farm_goals()[0].kind == MaintainKind::FoodStock, "(g) goal kind == FoodStock");
+    check(farm_goals()[0].item == farm::kRepCropFood && farm_goals()[0].item == kCarrot,
                                                           "(g) goal item == carrot (representative crop food)");
-    check(kFarmGoals[0].min_count == farm::kCropFoodMin, "(g) goal min_count == kCropFoodMin");
+    check(farm_goals()[0].min_count == farm::kCropFoodMin, "(g) goal min_count == kCropFoodMin");
 }
 
 void test_zero_alloc() {
@@ -216,6 +217,9 @@ void test_zero_alloc() {
 }
 
 int main() {
+    // G-12: symbolic item ids resolve BY NAME at runtime, so a test that reads them must
+    // resolve first — otherwise every id is kUnresolved and the assertions below are vacuous.
+    item_ids::resolve_from_default_table();
     std::puts("=== voyager_farming_test (LOOPS · MP-1b — food via agriculture & husbandry) ===");
     test_harvest();
     test_plant();

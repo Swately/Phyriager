@@ -17,6 +17,7 @@
 // own HUD/inventory only — no world scan. Zero heap (D-2), noexcept (D-7), fixed-cap loops (D-4).
 // Scope: the maintained held durables are the pickaxe + sword (+ the 4 armour slots) per kEquipGoals;
 // other held tools (axe/shovel/hoe) follow the planner's normal flow, not this wear loop.
+#include "voyager/ItemIds.hpp"
 #include "voyager/Equipment.hpp"
 
 namespace phyriad::voyager {
@@ -184,3 +185,18 @@ EquipDecision equipment_decide(const sh::RawPerception& p, EquipState& st) noexc
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3
+
+// ── Standing-goal registry (G-12): built at runtime, ids resolved by name. ────────────────────
+namespace phyriad::voyager {
+const MaintenanceGoal* equip_goals() noexcept {
+    static const MaintenanceGoal g[] = {
+        { MaintainKind::Tool,   item_ids::ids().iron_pickaxe,    1u, 25u, 35.0f },
+        { MaintainKind::Weapon, item_ids::ids().iron_sword,      1u, 25u, 30.0f },
+        { MaintainKind::Armor,  item_ids::ids().iron_chestplate, 1u, 20u, 27.0f },
+        { MaintainKind::Armor,  item_ids::ids().iron_helmet,     1u, 20u, 26.0f },
+        { MaintainKind::Armor,  item_ids::ids().iron_leggings,   1u, 20u, 26.0f },
+        { MaintainKind::Armor,  item_ids::ids().iron_boots,      1u, 20u, 25.0f },
+    };
+    return g;
+}
+}  // namespace phyriad::voyager

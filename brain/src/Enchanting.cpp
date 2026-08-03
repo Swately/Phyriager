@@ -18,6 +18,7 @@
 // (gap #2 in the header) — it lives in EnchantState, which the agent legitimately knows (it did the
 // enchant). Zero heap (D-2), noexcept (D-7), fixed-cap loops over the 5 gear slots / kMaxInteract /
 // kMaxInv (D-4).
+#include "voyager/ItemIds.hpp"
 #include "voyager/Enchanting.hpp"
 
 namespace phyriad::voyager {
@@ -183,3 +184,18 @@ EnchantDecision enchant_decide(const sh::RawPerception& p, EnchantState& st) noe
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3
+
+// ── Standing-goal registry (G-12): built at runtime, ids resolved by name. ────────────────────
+namespace phyriad::voyager {
+const MaintenanceGoal* enchant_goals() noexcept {
+    static const MaintenanceGoal g[] = {
+        { MaintainKind::Tool,   item_ids::ids().diamond_pickaxe,    1u, 0u, 20.0f },  // MENDING tool
+        { MaintainKind::Weapon, item_ids::ids().diamond_sword,      1u, 0u, 18.0f },  // MENDING weapon
+        { MaintainKind::Armor,  item_ids::ids().diamond_chestplate, 1u, 0u, 16.0f },
+        { MaintainKind::Armor,  item_ids::ids().diamond_helmet,     1u, 0u, 15.0f },
+        { MaintainKind::Armor,  item_ids::ids().diamond_leggings,   1u, 0u, 15.0f },
+        { MaintainKind::Armor,  item_ids::ids().diamond_boots,      1u, 0u, 14.0f },
+    };
+    return g;
+}
+}  // namespace phyriad::voyager

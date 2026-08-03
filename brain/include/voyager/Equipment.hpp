@@ -104,15 +104,10 @@ struct EquipState {
 // an iron pickaxe + iron sword (durability >= 25%) and the four iron armour pieces (>= 20%). `item`
 // is the canonical tier to keep; the planner re-routes to a lower tier if iron is unreachable.
 // Ids are item_table_26.1.2.json indices (the SINGLE SOURCE the mod fills inv[].item_id from).
-inline constexpr MaintenanceGoal kEquipGoals[] = {
-    { MaintainKind::Tool,   660u /*iron_pickaxe*/,    1u, 25u, 35.0f },
-    { MaintainKind::Weapon, 663u /*iron_sword*/,      1u, 25u, 30.0f },
-    { MaintainKind::Armor,  649u /*iron_chestplate*/, 1u, 20u, 27.0f },
-    { MaintainKind::Armor,  652u /*iron_helmet*/,     1u, 20u, 26.0f },
-    { MaintainKind::Armor,  656u /*iron_leggings*/,   1u, 20u, 26.0f },
-    { MaintainKind::Armor,  647u /*iron_boots*/,      1u, 20u, 25.0f },
-};
-inline constexpr int kEquipGoalCount = static_cast<int>(sizeof(kEquipGoals) / sizeof(kEquipGoals[0]));
+// Built on first call, AFTER item_ids::resolve() — no longer a constexpr array because the
+// item ids are resolved by name at startup rather than compiled in (logbook G-12).
+[[nodiscard]] const MaintenanceGoal* equip_goals() noexcept;
+inline constexpr int kEquipGoalCount = 6;
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3

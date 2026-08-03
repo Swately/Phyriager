@@ -79,13 +79,10 @@ void base_sync(BaseState& st, const LandmarkMemory& mem, float fx, float fy, flo
 // ── EXPORTED standing-goal registry (master-plan §1a; the supervisor concatenates it). Keep the base
 // stations present + the area lit. Ids are item_table_26.1.2.json indices (the SINGLE SOURCE the mod
 // fills inv[].item_id from).
-inline constexpr MaintenanceGoal kBaseGoals[] = {
-    { MaintainKind::BaseInfra, 320u  /*crafting_table*/, 1u, 0u, 22.0f },
-    { MaintainKind::BaseInfra, 534u  /*furnace*/,        1u, 0u, 22.0f },
-    { MaintainKind::BaseInfra, 229u  /*chest*/,          1u, 0u, 21.0f },
-    { MaintainKind::Light,     1311u /*torch*/, base_th::kTorchStock, 0u, 20.0f }, // keep torches stocked
-};
-inline constexpr int kBaseGoalCount = static_cast<int>(sizeof(kBaseGoals) / sizeof(kBaseGoals[0]));
+// Built on first call, AFTER item_ids::resolve() — no longer a constexpr array because the
+// item ids are resolved by name at startup rather than compiled in (logbook G-12).
+[[nodiscard]] const MaintenanceGoal* base_goals() noexcept;
+inline constexpr int kBaseGoalCount = 4;
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3

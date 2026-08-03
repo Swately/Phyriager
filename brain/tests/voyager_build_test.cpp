@@ -10,6 +10,7 @@
 //   (e) zero-alloc across multiple build_step calls
 //
 // No Ollama, no SHM, no Minecraft — pure data-structure tests.
+#include "voyager/ItemIds.hpp"
 #include "voyager/BuildPlanner.hpp"
 #include "voyager/Structures.hpp"
 #include "voyager/ShmChannels.hpp"
@@ -389,6 +390,9 @@ static void test_registry_schemas() {
 }
 
 int main() {
+    // G-12: symbolic item ids resolve BY NAME at runtime, so a test that reads them must
+    // resolve first — otherwise every id is kUnresolved and the assertions below are vacuous.
+    item_ids::resolve_from_default_table();
     std::puts("=== voyager_build_test (BUILD-A: BuildPlanner + Structures) ===");
 
     test_registry_schemas();

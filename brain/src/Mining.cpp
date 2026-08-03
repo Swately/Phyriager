@@ -19,6 +19,7 @@
 // only toward cells that are NOT a PERCEIVED lava/water hazard; UNKNOWN cells are not danger (we reveal
 // them as we tunnel; the per-tick re-check catches a hazard the instant it is seen). Zero heap (D-2),
 // noexcept (D-7), fixed-cap loops over the 4 cardinals / kMaxInv (D-4).
+#include "voyager/ItemIds.hpp"
 #include "voyager/Mining.hpp"
 
 #include <cmath>
@@ -175,18 +176,21 @@ std::uint16_t mine_product_item(MineOre ore) noexcept {
 }
 
 MineOre mine_ore_for_item(std::uint16_t item_id) noexcept {
-    switch (item_id) {
-        case mine_item::COAL:       return MineOre::Coal;
-        case mine_item::RAW_IRON:                              // raw + smelted both feed the iron goal
-        case mine_item::IRON_INGOT: return MineOre::Iron;
-        case mine_item::RAW_COPPER: return MineOre::Copper;
-        case mine_item::RAW_GOLD:   return MineOre::Gold;
-        case mine_item::REDSTONE:   return MineOre::Redstone;
-        case mine_item::LAPIS:      return MineOre::Lapis;
-        case mine_item::DIAMOND:    return MineOre::Diamond;
-        case mine_item::EMERALD:    return MineOre::Emerald;
-        default:                    return MineOre::None;
-    }
+    // An if-chain rather than a switch: since G-12 the ids are resolved by name at startup, so they
+    // are no longer compile-time constants and cannot be `case` labels. Same ordering, same result.
+    // Guard against the unresolved state: id 0 must never match a campaign, or every unresolved
+    // lookup would silently answer "Coal".
+    if (item_id == item_ids::kUnresolved)   return MineOre::None;
+    if (item_id == mine_item::COAL)         return MineOre::Coal;
+    if (item_id == mine_item::RAW_IRON ||
+        item_id == mine_item::IRON_INGOT)   return MineOre::Iron;   // raw + smelted both feed the iron goal
+    if (item_id == mine_item::RAW_COPPER)   return MineOre::Copper;
+    if (item_id == mine_item::RAW_GOLD)     return MineOre::Gold;
+    if (item_id == mine_item::REDSTONE)     return MineOre::Redstone;
+    if (item_id == mine_item::LAPIS)        return MineOre::Lapis;
+    if (item_id == mine_item::DIAMOND)      return MineOre::Diamond;
+    if (item_id == mine_item::EMERALD)      return MineOre::Emerald;
+    return MineOre::None;
 }
 
 MineDecision mining_decide(const sh::RawPerception& p, const sh::LocalMapPayload* lm,
@@ -269,3 +273,18 @@ MineDecision mining_decide(const sh::RawPerception& p, const sh::LocalMapPayload
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3
+
+// ── Standing-goal registry (G-12) ─────────────────────────────────────────────────────────────
+// Was an `inline constexpr MaintenanceGoal kMineGoals[]` in the header. The item ids inside it are
+// now resolved by name at startup, so the array is built on first call instead of at compile time.
+// Callers must invoke it AFTER item_ids::resolve(); before that the ids read kUnresolved.
+namespace phyriad::voyager {
+const MaintenanceGoal* mine_goals() noexcept {
+    static const MaintenanceGoal g[] = {
+        { MaintainKind::ProcessRaw, mine_item::COAL,     16u, 0u, mine_prio::COAL    },  // smelting fuel buffer
+        { MaintainKind::ProcessRaw, mine_item::RAW_IRON,  8u, 0u, mine_prio::IRON    },  // iron for MP-2 gear / MP-5
+        { MaintainKind::ProcessRaw, mine_item::DIAMOND,   3u, 0u, mine_prio::DIAMOND },  // top-tier tools / enchant
+    };
+    return g;
+}
+}  // namespace phyriad::voyager

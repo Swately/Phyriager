@@ -6,6 +6,7 @@
 // AND a SEEN non-baby passive animal is within range, target the nearest (few-tick lock). (3) else
 // None. Zero heap, noexcept (D-2/D-7): only scalars + a sqrt scan over the fixed entity/inv arrays.
 // Honesty (§0): hunt only SEEN animals, only toward the deficit, never babies; cook is a real furnace.
+#include "voyager/ItemIds.hpp"
 #include "voyager/HuntCook.hpp"
 
 #include <cmath>
@@ -161,3 +162,13 @@ HuntCookDecision huntcook_decide(const shm::RawPerception& p, HuntCookState& st)
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3
+
+// ── Standing-goal registry (G-12): built at runtime, ids resolved by name. ────────────────────
+namespace phyriad::voyager {
+const MaintenanceGoal* food_goals() noexcept {
+    static const MaintenanceGoal g[] = {
+        { MaintainKind::FoodStock, huntcook::kRepCookedFood, huntcook::kFoodStockMin, 0u, huntcook::GOAL_PRIORITY },
+    };
+    return g;
+}
+}  // namespace phyriad::voyager

@@ -16,6 +16,7 @@
 // Phase C (real WorldGraph, skipped if data absent) — plan_backward_cost + the risk WeightFn:
 //   (h) goal raw_iron, stone pickaxe held, NO armour → wp.method == MineBranch (safe)
 //   (i) same goal, FULL armour + water bucket        → wp.method == MineDigDown (fast) — the risk flip
+#include "voyager/ItemIds.hpp"
 #include "voyager/ProjectPaths.hpp"   // PHYRIAGER_DATA_VERSION — one place for the data version
 #include "voyager/ObtainExecutor.hpp"
 #include "voyager/WorldGraph.hpp"
@@ -483,6 +484,9 @@ void test_risk_pick() {
 }
 
 int main() {
+    // G-12: symbolic item ids resolve BY NAME at runtime, so a test that reads them must
+    // resolve first — otherwise every id is kUnresolved and the assertions below are vacuous.
+    item_ids::resolve_from_default_table();
     std::puts("=== voyager_obtain_test (OBTAIN — Phase B executor + Phase C risk pick) ===");
     test_craft();
     test_craft_verify_escalation();

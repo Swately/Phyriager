@@ -7,6 +7,7 @@
 // when no baby is already growing + their food is held; (5) None. Zero heap, noexcept (D-2/D-7): only
 // scalars + fixed-cap scans over interactables[]/entities[]/inv[]. Honesty (§0): act only on what is
 // PERCEIVED via the W1b fields, only when the required tool/seed/food is held; nothing conjured.
+#include "voyager/ItemIds.hpp"
 #include "voyager/Farming.hpp"
 
 namespace phyriad::voyager {
@@ -221,3 +222,13 @@ FarmDecision farm_decide(const shm::RawPerception& p, FarmState& st) noexcept {
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3
+
+// ── Standing-goal registry (G-12): built at runtime, ids resolved by name. ────────────────────
+namespace phyriad::voyager {
+const MaintenanceGoal* farm_goals() noexcept {
+    static const MaintenanceGoal g[] = {
+        { MaintainKind::FoodStock, farm::kRepCropFood, farm::kCropFoodMin, 0u, farm::GOAL_PRIORITY },
+    };
+    return g;
+}
+}  // namespace phyriad::voyager

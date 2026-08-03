@@ -13,7 +13,8 @@
 // the DataTap backend swaps to the cross-process SHM backend. Requires qwen3:14b on
 // Ollama (localhost:11434). Ctrl+C joins the async worker and unmaps the regions.
 #include "voyager/ShmChannels.hpp"
-#include "voyager/ProjectPaths.hpp"   // paths::* — every default derives from the executable
+#include "voyager/ProjectPaths.hpp"
+#include "voyager/ItemIds.hpp"          // G-12: symbolic ids resolved by name   // paths::* — every default derives from the executable
 #include "voyager/ShmDataTap.hpp"
 #include "voyager/ReflexHolon.hpp"
 #include "voyager/VerifierHolon.hpp"
@@ -338,6 +339,13 @@ int main() {
         std::printf("[brain] item-table: %s (%u items); recipe-book: %s (%u recipes)\n",
                     it_ok ? "loaded" : "absent", static_cast<unsigned>(item_tbl.count()),
                     rc_ok ? "loaded" : "absent", static_cast<unsigned>(recipe_book.count()));
+
+        // G-12: resolve every symbolic item id BY NAME, now that the table is loaded. Must happen
+        // before any standing-goal registry or structure schema is read — they read these ids.
+        // Unresolved ids stay 0 rather than becoming a plausible-but-wrong item from another version.
+        const int id_miss = item_ids::resolve(item_tbl);
+        std::printf("[brain] item-ids: %s (%d symbolic ids, %d unresolved)\n",
+                    id_miss == 0 ? "resolved" : "INCOMPLETE", item_ids::count(), id_miss);
     }
     RecipePlanner recipe_planner;
     const bool planner_ok = recipe_planner.build(item_tbl, recipe_book);
@@ -377,12 +385,12 @@ int main() {
         const auto add_reg = [&](const MaintenanceGoal* r, int rn) noexcept {
             for (int i = 0; i < rn && n_all_goals < 64; ++i) all_goals[n_all_goals++] = r[i];
         };
-        add_reg(kFoodGoals,    kFoodGoalsCount);   // MP-1a — keep cooked-food stock
-        add_reg(kFarmGoals,    kFarmGoalsCount);   // MP-1b — renewable crop food
-        add_reg(kEquipGoals,   kEquipGoalCount);   // MP-2  — keep pickaxe/sword/armour (durability)
-        add_reg(kMineGoals,    kMineGoalsCount);   // MP-4  — keep an ore/ingot stock
-        add_reg(kBaseGoals,    kBaseGoalCount);    // MP-3  — base infra + torch stock
-        add_reg(kEnchantGoals, kEnchantGoalCount); // MP-5  — keep key gear enchanted/mended
+        add_reg(food_goals(),    kFoodGoalsCount);   // MP-1a — keep cooked-food stock
+        add_reg(farm_goals(),    kFarmGoalsCount);   // MP-1b — renewable crop food
+        add_reg(equip_goals(),   kEquipGoalCount);   // MP-2  — keep pickaxe/sword/armour (durability)
+        add_reg(mine_goals(),    kMineGoalsCount);   // MP-4  — keep an ore/ingot stock
+        add_reg(base_goals(),    kBaseGoalCount);    // MP-3  — base infra + torch stock
+        add_reg(enchant_goals(), kEnchantGoalCount); // MP-5  — keep key gear enchanted/mended
         // Expedition + Shelter are reactive (no standing item goal).
     }
     // Anti-strand: ALWAYS keep a SPARE stone_pickaxe (2 total). A pickaxe breaking deep underground

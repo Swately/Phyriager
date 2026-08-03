@@ -10,6 +10,7 @@
 //   (e) all key gear enchanted + repaired                          → None
 // plus: enchanted_book + anvil → AnvilCombine (deterministic Mending path); the tier→material hooks;
 // zero-alloc verified by a global operator-new counter (D-2, measured). No Ollama / SHM / Minecraft.
+#include "voyager/ItemIds.hpp"
 #include "voyager/Enchanting.hpp"
 #include "voyager/ShmChannels.hpp"
 
@@ -40,10 +41,10 @@ void check(bool cond, const char* what) {
 }
 
 // item ids (item_table_26.1.2.json indices).
-constexpr std::uint16_t kDiamondPick = 439u;
-constexpr std::uint16_t kDiamondSword= 442u;
-constexpr std::uint16_t kDiamond     = 428u;   // diamond-tier repair material
-constexpr std::uint16_t kLapis       = 692u;
+const std::uint16_t kDiamondPick = item_ids::id_by_name("diamond_pickaxe");
+const std::uint16_t kDiamondSword= item_ids::id_by_name("diamond_sword");
+const std::uint16_t kDiamond     = item_ids::id_by_name("diamond");   // diamond-tier repair material
+const std::uint16_t kLapis       = item_ids::id_by_name("lapis_lazuli");
 constexpr std::uint16_t kEnchBook    = 470u;   // enchanted_book
 
 sh::RawPerception make_p(int xp_level) {
@@ -186,7 +187,7 @@ static void test_tier_hooks() {
     check(repair_material_for(kDiamondSword) == kDiamond,      "diamond gear → diamond material");
     check(repair_material_for(660u) == ench_item::IRON_INGOT,  "iron gear → iron_ingot material");
     check(kEnchantGoalCount == 6,                              "kEnchantGoals has 6 standing goals");
-    check(kEnchantGoals[0].kind == MaintainKind::Tool,         "kEnchantGoals[0] is the (Mending) tool goal");
+    check(enchant_goals()[0].kind == MaintainKind::Tool,         "enchant_goals()[0] is the (Mending) tool goal");
 }
 
 // ── zero-alloc: no heap across every branch (D-2, measured) ──────────────────────────────────────
@@ -213,6 +214,9 @@ static void test_zero_alloc() {
 }
 
 int main() {
+    // G-12: symbolic item ids resolve BY NAME at runtime, so a test that reads them must
+    // resolve first — otherwise every id is kUnresolved and the assertions below are vacuous.
+    item_ids::resolve_from_default_table();
     std::puts("=== voyager_enchant_test (LOOPS · MP-5 — XP, enchanting & repair) ===");
 
     test_build_station();

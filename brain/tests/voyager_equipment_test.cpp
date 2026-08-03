@@ -9,10 +9,11 @@
 //   (d) stone pickaxe but iron now craftable        → TierUp
 //   (e) full durable gear worn                      → None
 // plus: per-slot armour wear (gear[]) → CraftReplace; low-durability hysteresis latch; the exported
-// kEquipGoals[] registry is well-formed. Zero-alloc by a global operator-new counter (D-2, measured).
+// equip_goals()[] registry is well-formed. Zero-alloc by a global operator-new counter (D-2, measured).
 //
 // W1b `gear[]` LANDED — fixtures populate RawPerception.gear[] (mainhand + worn armour), which the
 // module reads as its honest per-slot durability/worn source.
+#include "voyager/ItemIds.hpp"
 #include "voyager/Equipment.hpp"
 #include "voyager/ShmChannels.hpp"
 
@@ -44,11 +45,11 @@ void check(bool cond, const char* what) {
 constexpr std::uint16_t kPickStone = 1255u;
 constexpr std::uint16_t kPickIron  = 660u;
 constexpr std::uint16_t kSwordIron = 663u;
-constexpr std::uint16_t kIronIngot = 655u;
-constexpr std::uint16_t kIronHelm  = 652u;
-constexpr std::uint16_t kIronChest = 649u;
+const std::uint16_t kIronIngot = item_ids::id_by_name("iron_ingot");
+const std::uint16_t kIronHelm  = item_ids::id_by_name("iron_helmet");
+const std::uint16_t kIronChest = item_ids::id_by_name("iron_chestplate");
 constexpr std::uint16_t kIronLegs  = 656u;
-constexpr std::uint16_t kIronBoots = 647u;
+const std::uint16_t kIronBoots = item_ids::id_by_name("iron_boots");
 
 sh::RawPerception make_perception() {
     sh::RawPerception p{};
@@ -192,15 +193,15 @@ static void test_hysteresis() {
 
 // ── exported registry is well-formed (the supervisor concatenates it) ────────────────────────────
 static void test_registry() {
-    std::puts("--- kEquipGoals[] registry ---");
+    std::puts("--- equip_goals()[] registry ---");
     check(kEquipGoalCount == 6,                            "registry: 6 standing goals");
-    check(kEquipGoals[0].kind == MaintainKind::Tool && kEquipGoals[0].item == kPickIron
-          && kEquipGoals[0].min_durability_pct == 25u,    "registry: iron pickaxe @25% is goal 0");
-    check(kEquipGoals[1].kind == MaintainKind::Weapon && kEquipGoals[1].item == kSwordIron,
+    check(equip_goals()[0].kind == MaintainKind::Tool && equip_goals()[0].item == kPickIron
+          && equip_goals()[0].min_durability_pct == 25u,    "registry: iron pickaxe @25% is goal 0");
+    check(equip_goals()[1].kind == MaintainKind::Weapon && equip_goals()[1].item == kSwordIron,
                                                           "registry: iron sword is goal 1");
     bool armour_ok = false;
     for (int i = 0; i < kEquipGoalCount; ++i)
-        if (kEquipGoals[i].kind == MaintainKind::Armor && kEquipGoals[i].min_durability_pct == 20u)
+        if (equip_goals()[i].kind == MaintainKind::Armor && equip_goals()[i].min_durability_pct == 20u)
             armour_ok = true;
     check(armour_ok,                                       "registry: armour goals at 20% durability");
 }
@@ -231,6 +232,9 @@ static void test_zero_alloc() {
 }
 
 int main() {
+    // G-12: symbolic item ids resolve BY NAME at runtime, so a test that reads them must
+    // resolve first — otherwise every id is kUnresolved and the assertions below are vacuous.
+    item_ids::resolve_from_default_table();
     std::puts("=== voyager_equipment_test (MP-2 · EQUIPMENT — durability/craft-replace/equip/tier) ===");
 
     test_missing_pickaxe();

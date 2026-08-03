@@ -51,6 +51,10 @@ add_library(phyriad_voyager_agent_lib STATIC
     # (2026-08-02: replaced 36 hardcoded `G:/Phyriager/...` defaults across 17 files).
     src/ProjectPaths.cpp
 
+    # Symbolic item ids resolved BY NAME from the loaded table (G-12: they used to be
+    # compiled-in numbers, and the 26.2 harvest moved 84% of them).
+    src/ItemIds.cpp
+
     # S2 — action tools (CapabilityTag::GAME_ACTION)
     src/tools/place_block.cpp
     src/tools/break_block.cpp

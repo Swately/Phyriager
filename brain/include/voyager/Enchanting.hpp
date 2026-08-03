@@ -31,6 +31,7 @@
 // Dogmas: D-2 zero-alloc per tick (pure, no heap — measured in the test); D-4 fixed-cap loops over the
 // 5 gear slots / kMaxInteract / kMaxInv; D-7 noexcept; D-8 POD decision struct.
 #pragma once
+#include "voyager/ItemIds.hpp"   // ids resolved by name (G-12)
 #include "voyager/ShmChannels.hpp"   // shm::RawPerception (vitals.xp_level + gear[] + interactables[] + inv[])
 
 #include <cstdint>
@@ -114,15 +115,15 @@ inline constexpr std::uint16_t kLapisPerEnchant= 1u;   // a table enchant consum
 // Canonical item ids (index into apps/voyager_agent/data/item_table_26.1.2.json — the SINGLE SOURCE the
 // mod fills inv[].item_id / gear[].item_id from). Stations, consumables, and the repair materials.
 namespace ench_item {
-inline constexpr std::uint16_t ENCHANTING_TABLE = 472u;
-inline constexpr std::uint16_t ANVIL            = 31u;
-inline constexpr std::uint16_t BOOKSHELF        = 145u;
-inline constexpr std::uint16_t LAPIS            = 692u;  // lapis_lazuli
-inline constexpr std::uint16_t BOOK             = 144u;
-inline constexpr std::uint16_t ENCHANTED_BOOK   = 470u;
-inline constexpr std::uint16_t DIAMOND          = 428u;  // diamond-tier repair material
-inline constexpr std::uint16_t IRON_INGOT       = 655u;  // iron-tier repair material
-inline constexpr std::uint16_t NETHERITE_INGOT  = 875u;  // netherite-tier repair material
+inline const std::uint16_t& ENCHANTING_TABLE = item_ids::ids().enchanting_table;
+inline const std::uint16_t& ANVIL            = item_ids::ids().anvil;
+inline const std::uint16_t& BOOKSHELF        = item_ids::ids().bookshelf;
+inline const std::uint16_t& LAPIS            = item_ids::ids().lapis_lazuli;
+inline const std::uint16_t& BOOK             = item_ids::ids().book;
+inline const std::uint16_t& ENCHANTED_BOOK   = item_ids::ids().enchanted_book;
+inline const std::uint16_t& DIAMOND          = item_ids::ids().diamond;          // diamond-tier repair material
+inline const std::uint16_t& IRON_INGOT       = item_ids::ids().iron_ingot;       // iron-tier repair material
+inline const std::uint16_t& NETHERITE_INGOT  = item_ids::ids().netherite_ingot;  // netherite-tier repair material
 } // namespace ench_item
 
 // The enchant-worthy gear tiers (you don't enchant wood/stone/gold here — low value/durability).
@@ -142,15 +143,10 @@ enum class GearTier : std::uint8_t { Other = 0, Iron, Diamond, Netherite };
 // tier (Equipment keeps you in working IRON; this loop upgrades to enchanted DIAMOND). The ENCHANTED
 // vs plain satisfaction is refined by EnchantState (gap #2), and the selector treats them below
 // Equipment's must-have gear. Ids are item_table_26.1.2.json indices. ──────────────────────────────
-inline constexpr MaintenanceGoal kEnchantGoals[] = {
-    { MaintainKind::Tool,   439u /*diamond_pickaxe*/,    1u, 0u, 20.0f },  // MENDING tool — closes MP-2's loop
-    { MaintainKind::Weapon, 442u /*diamond_sword*/,      1u, 0u, 18.0f },  // MENDING weapon
-    { MaintainKind::Armor,  432u /*diamond_chestplate*/, 1u, 0u, 16.0f },  // MENDING/Protection armour (chest first)
-    { MaintainKind::Armor,  433u /*diamond_helmet*/,     1u, 0u, 15.0f },
-    { MaintainKind::Armor,  436u /*diamond_leggings*/,   1u, 0u, 15.0f },
-    { MaintainKind::Armor,  431u /*diamond_boots*/,      1u, 0u, 14.0f },
-};
-inline constexpr int kEnchantGoalCount = static_cast<int>(sizeof(kEnchantGoals) / sizeof(kEnchantGoals[0]));
+// Built on first call, AFTER item_ids::resolve() — no longer a constexpr array because the
+// item ids are resolved by name at startup rather than compiled in (logbook G-12).
+[[nodiscard]] const MaintenanceGoal* enchant_goals() noexcept;
+inline constexpr int kEnchantGoalCount = 6;
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3

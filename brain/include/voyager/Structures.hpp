@@ -10,18 +10,23 @@
 // NO §9 footer needed — this is a pure DATA header (the BuildPlanner.hpp/.cpp carry it).
 #pragma once
 #include "voyager/BuildPlanner.hpp"
+#include "voyager/ItemIds.hpp"   // ids resolved by name, never compiled in (G-12)
 
 namespace phyriad::voyager {
 
-// ── Block-id constants (item_table_26.1.2.json "index" — the SINGLE SOURCE the mod fills from) ─
+// ── Item ids used when PLACING (you place from an item, which is why these resolve against the
+//    item table despite the historical `blk_id` name). Resolved BY NAME at startup — see
+//    ItemIds.hpp and logbook G-12: these were compiled-in numbers until 2026-08-03, and the
+//    26.2 harvest moved every one of them. Each is a reference into the registry, so it reads
+//    kUnresolved (0) before item_ids::resolve() and the live id afterwards. ─────────────────
 namespace blk_id {
-inline constexpr std::uint16_t OBSIDIAN    = 905u;
-inline constexpr std::uint16_t COBBLE      = 262u;
-inline constexpr std::uint16_t DIRT        = 447u;
-inline constexpr std::uint16_t FLINT_STEEL = 522u;
-inline constexpr std::uint16_t STONE       = 1247u;
-inline constexpr std::uint16_t OAK_LOG     = 894u;
-inline constexpr std::uint16_t TORCH       = 1311u;
+inline const std::uint16_t& OBSIDIAN    = item_ids::ids().obsidian;
+inline const std::uint16_t& COBBLE      = item_ids::ids().cobblestone;
+inline const std::uint16_t& DIRT        = item_ids::ids().dirt;
+inline const std::uint16_t& FLINT_STEEL = item_ids::ids().flint_and_steel;
+inline const std::uint16_t& STONE       = item_ids::ids().stone;
+inline const std::uint16_t& OAK_LOG     = item_ids::ids().oak_log;
+inline const std::uint16_t& TORCH       = item_ids::ids().torch;
 } // namespace blk_id
 
 // ── Structure registry entries (singletons, BSS) ─────────────────────────────────────────────

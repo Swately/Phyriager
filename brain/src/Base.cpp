@@ -15,6 +15,7 @@
 // is_container_open + container[] (OPEN chest contents), vitals.light_level. The base SITE comes from
 // the placebook via base_sync() (LmKind::Base). Honest §0: no through-wall/unopened reads, no world
 // scan. Zero heap (D-2), noexcept (D-7), fixed-cap loops (D-4).
+#include "voyager/ItemIds.hpp"
 #include "voyager/Base.hpp"
 
 namespace phyriad::voyager {
@@ -186,3 +187,16 @@ BaseDecision base_decide(const sh::RawPerception& p, BaseState& st) noexcept {
 
 } // namespace phyriad::voyager
 // Made with my soul - Swately <3
+
+// ── Standing-goal registry (G-12): built at runtime, ids resolved by name. ────────────────────
+namespace phyriad::voyager {
+const MaintenanceGoal* base_goals() noexcept {
+    static const MaintenanceGoal g[] = {
+        { MaintainKind::BaseInfra, item_ids::ids().crafting_table, 1u, 0u, 22.0f },
+        { MaintainKind::BaseInfra, item_ids::ids().furnace,        1u, 0u, 22.0f },
+        { MaintainKind::BaseInfra, item_ids::ids().chest,          1u, 0u, 21.0f },
+        { MaintainKind::Light,     item_ids::ids().torch, base_th::kTorchStock, 0u, 20.0f }, // keep torches stocked
+    };
+    return g;
+}
+}  // namespace phyriad::voyager

@@ -11,6 +11,7 @@
 //
 // No Ollama, no SHM, no Minecraft — pure data-structure tests. The WorldGraph is built once from
 // the shipped data tables for the goal-relevance check (cold path; not measured for zero-alloc).
+#include "voyager/ItemIds.hpp"
 #include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/InventoryUtility.hpp"
 #include "voyager/WorldGraph.hpp"
@@ -43,18 +44,18 @@ void check(bool cond, const char* msg) {
 }
 
 // Canonical item_table_26.1.2.json IDs (public game data).
-constexpr std::uint16_t kRawIron     = 1096u;
-constexpr std::uint16_t kRawCopper   = 1092u;
-constexpr std::uint16_t kIronPickaxe = 660u;
-constexpr std::uint16_t kStonePick   = 1255u;
-constexpr std::uint16_t kCoal        = 253u;
-constexpr std::uint16_t kTorch       = 1311u;
-constexpr std::uint16_t kCobble      = 262u;
-constexpr std::uint16_t kDirt        = 447u;
-constexpr std::uint16_t kGravel      = 577u;
-constexpr std::uint16_t kDiorite     = 443u;
-constexpr std::uint16_t kBread       = 152u;
-constexpr std::uint16_t kCookedBeef  = 277u;
+const std::uint16_t kRawIron     = item_ids::id_by_name("raw_iron");
+const std::uint16_t kRawCopper   = item_ids::id_by_name("raw_copper");
+const std::uint16_t kIronPickaxe = item_ids::id_by_name("iron_pickaxe");
+const std::uint16_t kStonePick   = item_ids::id_by_name("stone_pickaxe");
+const std::uint16_t kCoal        = item_ids::id_by_name("coal");
+const std::uint16_t kTorch       = item_ids::id_by_name("torch");
+const std::uint16_t kCobble      = item_ids::id_by_name("cobblestone");
+const std::uint16_t kDirt        = item_ids::id_by_name("dirt");
+const std::uint16_t kGravel      = item_ids::id_by_name("gravel");
+const std::uint16_t kDiorite     = item_ids::id_by_name("diorite");
+const std::uint16_t kBread       = item_ids::id_by_name("bread");
+const std::uint16_t kCookedBeef  = item_ids::id_by_name("cooked_beef");
 
 sh::RawPerception make_perc() {
     sh::RawPerception p{};

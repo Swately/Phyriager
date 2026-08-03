@@ -24,6 +24,7 @@
 // Dogmas: noexcept + ZERO heap (D-2 — the test asserts operator-new == 0), fixed-cap loops over
 // kMaxInteract / kMaxEnt / kMaxInv (D-4), POD decision struct (D-8). No per-tick alloc, no std::sort.
 #pragma once
+#include "voyager/ItemIds.hpp"   // ids resolved by name (G-12)
 #include <cstdint>
 #include "voyager/ShmChannels.hpp"        // interactables[] (kind/state/dx..), Ent.flags, inv[].item_id
 #include "voyager/MaintenanceGoals.hpp"   // §1a spine — INCLUDE only (the supervisor owns this file)
@@ -62,17 +63,16 @@ inline constexpr std::uint8_t  kMatureAge    = 7u;     // §1d CROP state == age
 inline constexpr float         kSoilRange    = 6.0f;   // act on tillable soil / crops within this range (blocks)
 inline constexpr float         kBreedRange   = 10.0f;  // breed animals seen within this range (blocks)
 inline constexpr std::uint16_t kCropFoodMin  = 8u;     // keep >= this many crop-derived food (the FoodStock N)
-inline constexpr std::uint16_t kRepCropFood  = 198u;   // carrot — representative renewable crop food (edible)
+inline const std::uint16_t& kRepCropFood = item_ids::ids().carrot;   // carrot — representative renewable crop food (edible)
 } // namespace farm
 
 // EXPORTED registry (§1a / §2): this loop's standing goal — keep >= kCropFoodMin renewable crop food.
 // The supervisor concatenates every loop's registry into the global table fed to select_maintenance_goal.
 // (item = a representative crop food; the supervisor may instead count the FoodStock CATEGORY — see report.
 // Livestock "breeding-pair upkeep" has no MaintainKind, so it is driven by farm_decide's Breed act, not here.)
-inline constexpr MaintenanceGoal kFarmGoals[] = {
-    { MaintainKind::FoodStock, farm::kRepCropFood, farm::kCropFoodMin, 0u, farm::GOAL_PRIORITY },
-};
-inline constexpr int kFarmGoalsCount = static_cast<int>(sizeof(kFarmGoals) / sizeof(kFarmGoals[0]));
+// Built on first call, AFTER item_ids::resolve() (logbook G-12).
+[[nodiscard]] const MaintenanceGoal* farm_goals() noexcept;
+inline constexpr int kFarmGoalsCount = 1;
 
 // Pure, noexcept, zero-alloc. Reads ONLY interactables[] (SEEN soil/crops) + entities[] (SEEN animals)
 // + own inventory — never a block/mob radar. Priority: Harvest > Plant > Till > Breed > None.

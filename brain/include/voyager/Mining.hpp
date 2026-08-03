@@ -21,6 +21,7 @@
 // Dogmas: noexcept + ZERO heap (D-2 — the test asserts operator-new == 0), fixed-cap loops over the
 // 4 cardinals / kMaxInv (D-4), POD decision struct (D-8). No per-tick allocation, no std::sort.
 #pragma once
+#include "voyager/ItemIds.hpp"   // ids resolved by name (G-12)
 #include <cstdint>
 #include "voyager/ShmChannels.hpp"      // shm::RawPerception (HUD/inv) + shm::LocalMapPayload + block::*
 
@@ -116,15 +117,15 @@ inline constexpr float COAL = 96.f, COPPER = 48.f, IRON = 16.f, LAPIS = 0.f,
 // ItemTable loads). The MINED product of each campaign: iron/copper/gold drop raw_*, the rest drop
 // the item directly. Used by the EXPORTED registry + mine_ore_for_item() (the supervisor's wiring hook).
 namespace mine_item {
-inline constexpr std::uint16_t COAL      = 253u;   // coal
-inline constexpr std::uint16_t RAW_IRON  = 1096u;  // raw_iron
-inline constexpr std::uint16_t IRON_INGOT= 655u;   // iron_ingot (the smelted form — also counts as iron)
-inline constexpr std::uint16_t RAW_COPPER= 1092u;  // raw_copper
-inline constexpr std::uint16_t RAW_GOLD  = 1094u;  // raw_gold
-inline constexpr std::uint16_t REDSTONE  = 1126u;  // redstone
-inline constexpr std::uint16_t LAPIS     = 692u;   // lapis_lazuli
-inline constexpr std::uint16_t DIAMOND   = 428u;   // diamond
-inline constexpr std::uint16_t EMERALD   = 467u;   // emerald
+inline const std::uint16_t& COAL       = item_ids::ids().coal;
+inline const std::uint16_t& RAW_IRON   = item_ids::ids().raw_iron;
+inline const std::uint16_t& IRON_INGOT = item_ids::ids().iron_ingot;   // smelted form — also counts as iron
+inline const std::uint16_t& RAW_COPPER = item_ids::ids().raw_copper;
+inline const std::uint16_t& RAW_GOLD   = item_ids::ids().raw_gold;
+inline const std::uint16_t& REDSTONE   = item_ids::ids().redstone;
+inline const std::uint16_t& LAPIS      = item_ids::ids().lapis_lazuli;
+inline const std::uint16_t& DIAMOND    = item_ids::ids().diamond;
+inline const std::uint16_t& EMERALD    = item_ids::ids().emerald;
 } // namespace mine_item
 
 // §1a selection ranks (pre-arbiter goal priority; NOT arb::URG_*). Bootstrapping order: fuel (coal) ≥
@@ -137,12 +138,10 @@ inline constexpr float COAL = 28.f, IRON = 27.f, DIAMOND = 26.f;
 // EXPORTED registry (§1a / §2): this loop's standing goals — keep an ore/ingot stock. The supervisor
 // concatenates every loop's registry into the global table fed to select_maintenance_goal, then maps
 // the chosen goal's item → a MineOre campaign for decide(). Stock N values are PROPOSED (see report).
-inline constexpr MaintenanceGoal kMineGoals[] = {
-    { MaintainKind::ProcessRaw, mine_item::COAL,     16u, 0u, mine_prio::COAL    },  // smelting fuel buffer
-    { MaintainKind::ProcessRaw, mine_item::RAW_IRON,  8u, 0u, mine_prio::IRON    },  // iron for MP-2 gear / MP-5
-    { MaintainKind::ProcessRaw, mine_item::DIAMOND,   3u, 0u, mine_prio::DIAMOND },  // top-tier tools / enchant
-};
-inline constexpr int kMineGoalsCount = static_cast<int>(sizeof(kMineGoals) / sizeof(kMineGoals[0]));
+// Built on first call, AFTER item_ids::resolve() — it cannot be a constexpr array any more
+// because the item ids are now resolved at startup rather than compiled in (G-12).
+[[nodiscard]] const MaintenanceGoal* mine_goals() noexcept;
+inline constexpr int kMineGoalsCount = 3;
 
 // The optimal Y band for a campaign ore (the resource_depth knowledge). Pure, noexcept.
 [[nodiscard]] float mine_target_y(MineOre ore) noexcept;

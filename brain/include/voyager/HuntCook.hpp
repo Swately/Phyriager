@@ -17,6 +17,7 @@
 // Dogmas: noexcept + ZERO heap (D-2 — the test asserts operator-new == 0), fixed-cap loops over
 // kMaxEnt / kMaxInv (D-4), POD decision struct (D-8). No per-tick allocation, no std::sort.
 #pragma once
+#include "voyager/ItemIds.hpp"   // ids resolved by name (G-12)
 #include <cstdint>
 #include "voyager/ShmChannels.hpp"      // shm::RawPerception (entities/inv/caps/food), ent::PASSIVE
 
@@ -78,16 +79,15 @@ inline constexpr float         kHuntRange     = 12.0f;  // only hunt a SEEN pass
 inline constexpr float         kLockTol       = 4.0f;   // a candidate within this of the locked bearing = same animal
 inline constexpr std::uint8_t  kCommitTicks   = 8u;     // hold a hunt target this many ticks (anti-thrash)
 inline constexpr std::uint8_t  kEntFlagBaby   = 0x2u;   // §1d PINNED: Ent.flags bit1 = baby (mod fills post-W1b)
-inline constexpr std::uint16_t kRepCookedFood = 277u;   // cooked_beef — the representative cooked-food goal item
+inline const std::uint16_t& kRepCookedFood = item_ids::ids().cooked_beef;   // cooked_beef — the representative cooked-food goal item
 } // namespace huntcook
 
 // EXPORTED registry (§1a / §2): this loop's standing goal — keep >= kFoodStockMin cooked food. The
 // supervisor concatenates every loop's registry into the global table fed to select_maintenance_goal.
 // (item = a concrete cooked food; the supervisor may instead count the FoodStock CATEGORY — see report.)
-inline constexpr MaintenanceGoal kFoodGoals[] = {
-    { MaintainKind::FoodStock, huntcook::kRepCookedFood, huntcook::kFoodStockMin, 0u, huntcook::GOAL_PRIORITY },
-};
-inline constexpr int kFoodGoalsCount = static_cast<int>(sizeof(kFoodGoals) / sizeof(kFoodGoals[0]));
+// Built on first call, AFTER item_ids::resolve() (logbook G-12).
+[[nodiscard]] const MaintenanceGoal* food_goals() noexcept;
+inline constexpr int kFoodGoalsCount = 1;
 
 // Pure, noexcept, zero-alloc. Reads ONLY entities[] (seen) + own inventory/caps — never a mob radar.
 [[nodiscard]] HuntCookDecision huntcook_decide(const shm::RawPerception& p, HuntCookState& st) noexcept;
