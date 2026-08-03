@@ -1,4 +1,26 @@
-# Phyriager — session handoff / checkpoint (2026-05-30)
+# Phyriager — session handoff / checkpoint (2026-05-30) — HISTORICAL
+
+> **⚠ THIS DOCUMENT IS A DATED SNAPSHOT, NOT CURRENT STATE (banner added 2026-08-02).**
+>
+> It records where the project stood between 2026-05-30 and 2026-06-03 and is kept because
+> it is the honest record of that stretch — the negative-coordinate truncation bug, the
+> night-survival arc, the reasoning behind decisions that still shape the code. **Do not
+> follow its instructions.** Much of what it describes has since been superseded:
+>
+> - **Architecture.** It assumes singleplayer with an integrated server. Phyriager is moving
+>   to a network client that connects to a dedicated server like any other player.
+> - **Game version.** It targets MC 26.1.2. The target is now **26.2**.
+> - **Paths.** Every `G:/phyriad`, `G:/Phyriager` and `F:/phyriager` path in it is dead. The
+>   code no longer contains absolute paths at all — everything derives from the running
+>   executable (`brain/include/voyager/ProjectPaths.hpp`).
+> - **Compute.** The split-GPU topology and the local Ollama models it describes no longer
+>   apply; the LLM layer goes through `tools/llm_router.py`.
+> - **Identity.** The "surpass Voyager" / paper framing is retired.
+>
+> **For current state read, in this order:** [`VISION.md`](VISION.md) (the governing
+> contract) → [`../README.md`](../README.md) → [`planning/SERVERBOT_MASTER_PLAN.md`](planning/SERVERBOT_MASTER_PLAN.md)
+> (the live plan and its gates) → [`PHYRIAGER_LOGBOOK.md`](PHYRIAGER_LOGBOOK.md) (what is
+> measured versus assumed).
 
 A self-contained snapshot for continuing the work in a fresh session. Read this
 first, then `PHYRIAGER_CANON.md` (the identity/pillar layer — what each Phyriager

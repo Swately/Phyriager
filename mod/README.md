@@ -1,40 +1,62 @@
-# phyriager_mod — the Minecraft (Fabric) side of Phyriager
+# mod/ — the Minecraft (Fabric) side of Phyriager
 
-The Fabric mod (Mojmap, MC 26.1.2) + native C++ bridge forming the **grifo** data tap between
-Minecraft and the Phyriad brain (`apps/voyager_agent`): the mod is a THIN data tap (writes
-perception / `localmap.v2`, reads the brain's commands); all reasoning lives in the brain.
+The Fabric mod (Mojmap, **MC 26.2**) plus a native C++ bridge. Together they are the *tap*
+between Minecraft and the external brain: the mod publishes gated perception and applies
+the brain's command as real player input. **It owns no decision logic** — every judgement
+lives in the brain (`../brain/`), which runs as a separate process.
 
-**Self-contained in this repo (2026-06-02).** This replaces the former `F:/phyriager` working
-copy — everything builds from here now; `F:/phyriager` can be retired.
+The two sides talk over shared memory with a versioned ABI that refuses to attach on
+drift, so the brain can be rebuilt and restarted without touching the running game.
+
+## Requirements
+
+- **JDK 25** (`fabric.mod.json` requires `java >=25`; the mixins declare `JAVA_25`)
+- For the native bridge: **CMake**, **Ninja**, and a **C++23** compiler (MinGW-w64 g++ or MSVC)
 
 ## Build
 
-**Native bridge dll** (needs MinGW g++ + JDK for jni.h):
+Paths below are relative to this directory; nothing needs absolute paths any more.
+
+**The mod jar** — the Gradle wrapper fetches its own Gradle:
+
+```bash
+JAVA_HOME=/path/to/jdk-25 ./gradlew build
+# -> build/libs/phyriager-1.0.0.jar
 ```
-cmake -S phyriager_mod/native -B phyriager_mod/native/build -G Ninja \
-  -DPHYRIAD_DIR=G:/phyriad \
-  -DJAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-25.0.3.9-hotspot" \
+
+**The native bridge** — `PHYRIAD_DIR` defaults to this repository, so a normal clone needs
+no `-D` beyond the JDK (which supplies `jni.h`):
+
+```bash
+cmake -S native -B native/build -G Ninja \
+  -DJAVA_HOME="/path/to/jdk-25" \
   -DCMAKE_CXX_COMPILER=g++
-cmake --build phyriager_mod/native/build
-# -> phyriager_mod/native/build/libphyriager_bridge.dll  (the path Voyager.java loads)
+cmake --build native/build
+# -> native/build/libphyriager_bridge.dll  (.so on POSIX)
 ```
 
-**Mod jar** (Fabric/loom):
-```
-cd phyriager_mod && JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-25.0.3.9-hotspot" ./gradlew build
-# -> phyriager_mod/build/libs/phyriager-1.0.0.jar
-```
+Override the source root only when building against a tree elsewhere:
+`-DPHYRIAD_DIR=/path/to/root`.
 
-**Deploy:** copy the jar to the Prism instance's `.minecraft/mods/`, relaunch MC. (The brain —
-`apps/voyager_agent` `phyriager_brain.exe` — + Ollama run separately.)
+## Deploy
 
-## Paths
-- DLL: `G:/phyriad/phyriager_mod/native/build/libphyriager_bridge.dll` (override with
-  `-Dphyriager.bridge.dll=...`).
-- Game-knowledge data (block/item tables, fuels): `apps/voyager_agent/data/` — the brain's shared
-  data; the mod reads it (and writes `fuels_<ver>.json` there on server start).
+Copy the jar into your launcher instance's `mods/` folder alongside **Fabric API
+0.156.0+26.2** (or newer for 26.2) and relaunch. The mod loads the bridge library from
+its default build location; override with `-Dphyriager.bridge.dll=<path>`.
 
-## Notes
-- Build artifacts (`build/`, `native/build/`, `.gradle` loom cache, `run/`) are git-ignored.
-- No §9 footers here (carried from the original separate-repo convention); the §9/INVENTORY
-  policy for the mod is a pending reorg decision for the sole dev.
+The brain and the LLM router are started separately — see the [root README](../README.md).
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `src/main/` | Perception gathering, command application, crafting, the JNI bridge binding |
+| `src/client/` | Real player input (key presses), frame capture, the hearing mixin |
+| `native/` | The C++ shared-memory adapter compiled into the bridge library |
+
+## Status, honestly
+
+The 26.2 port **compiles**; it has not been validated in a running game. Mixin targets
+resolve at load time, not at compile time, so a green build is not evidence that the
+hearing mixin still finds its target. See [`../docs/planning/SERVERBOT_MASTER_PLAN.md`](../docs/planning/SERVERBOT_MASTER_PLAN.md)
+for what is verified and what is not.
