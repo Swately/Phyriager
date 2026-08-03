@@ -94,7 +94,10 @@ static void test_T2_load_provenance() {
               "T2a: baked LOG→WOOD holds without the file");
         return;
     }
-    check(dk.source_count() == 1085u, "T2a: provenance — _count == 1085 loot tables");
+    // VERSION-PINNED PROVENANCE. This is a content fact about the harvested jar, not a logic
+    // invariant, so it legitimately changes with the game version and MUST be re-measured (never
+    // guessed) on a bump. Measured: 26.1.2 -> 1085, 26.2 -> 1113 loot tables.
+    check(dk.source_count() == 1113u, "T2a: provenance — _count == 1113 loot tables (26.2)");
     check(dk.expected_drops(bc::LOG, 0).item_cat == ic::WOOD,
           "T2b: refined LOG→WOOD 1.0 from the file");
     check(dk.expected_drops(bc::STONE, cp::PICKAXE).item_cat == ic::STONE,

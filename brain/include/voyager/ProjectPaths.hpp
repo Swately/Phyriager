@@ -81,7 +81,7 @@ const char* temp_fixture(const char* relative) noexcept;    // <fixtures_dir>/<r
 // consistent, so nothing detects it. The mitigation DR1 requires is a hard startup refusal
 // when this version does not match the connected server's; centralising the string here is
 // the precondition for that check, not the check itself. Do NOT read this as the game version.
-#define PHYRIAGER_DATA_VERSION "26.1.2"
+#define PHYRIAGER_DATA_VERSION "26.2"
 
 // Same value, for runtime use (formatting, comparisons, the future DR1 assertion).
 inline constexpr const char* kDataVersion = PHYRIAGER_DATA_VERSION;

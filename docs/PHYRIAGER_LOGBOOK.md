@@ -322,6 +322,30 @@ conflate them** (§7 bar). A feature is not *done* until validated live.
   (option C), gated on need, not speculation (D-12).
 - **D·4 — OBSERVE→DECIDE→COMMIT over continuous drift.** A deliberate look-decide-commit rhythm so the
   analysis is fresh and acted upon. Evidence: G-5.
+- **D·9 — Stable ids: the index belongs to us, not to the jar (2026-08-03).** The harvested tables
+  numbered entries by ALPHABETICAL POSITION, so 26.2 inserting the Sulfur Caves set moved 84 % of all
+  ids (E-6) and every number written anywhere silently changed meaning. The reflex fix was to stop
+  writing numbers — resolve everything by name (G-12) — and that machinery was built and kept. But
+  converting every site turned out to be ~274 literals across 37 files, because bare numbers inside
+  arrays and logic are invisible to any scan and indistinguishable from quantities.
+  **The decision: fix the numbering instead of the numbers.** The id is an index into OUR table;
+  nothing requires it to be the jar's enumeration order. A durable `name -> id` registry
+  (`brain/data/id_registry.v1.json`, seeded from the 26.1.2 baseline every existing literal came
+  from) means a known name keeps its id forever and new names are appended after the highest in use.
+  A version bump then only ADDS ids. Measured after the change: **0 of 1506 item ids and 0 of 1170
+  block ids moved** (from 1271 and 981); `torch` is 1311 in both versions; the 31 new 26.2 items sit
+  at the tail. Retired names keep their id reserved permanently — reusing one would silently rename
+  an object, which is the exact failure being prevented.
+  **Rejected:** renumbering per version and converting all ~274 sites (days of per-site judgement,
+  and the next version moves everything again except what was converted); leaving the ids unstable
+  and gating on a version assert (DR1's design — correct for table lookups, blind to compile-time
+  constants, as G-12 showed).
+  **Made structural, not procedural:** `tools/stable_ids.py` is invoked BY the extractors, so a
+  harvest is stable by construction rather than by someone remembering a second command.
+  **Cost paid in passing:** the first re-stamp wrote the JSON with `sort_keys=True`, which reordered
+  `i, mine, tier, drops` and broke the hand-rolled C++ scanner's tier parse. Caught by the suite, not
+  by review. Lesson recorded in the file: a data format includes its key order when the reader is a
+  scanner.
 - **D·5 — Assistant on a server, not a solo agent in a private world (2026-08-02).** Phyriager becomes an
   openly-declared bot that plays on a dedicated server alongside the operator and accepts natural-language
   tasks from authorized players. Rejected: (a) keeping singleplayer-integrated-server — verified dead for

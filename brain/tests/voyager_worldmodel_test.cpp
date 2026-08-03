@@ -262,11 +262,15 @@ int main() {
     // NOTE (honest mapping): the 51 distinct 26.1.2 criteria triggers map onto the 9 GoalKinds; the
     // long tail (tame_animal, item_used_on_block, villager_trade, slept_in_bed, feats like fall_from_
     // height/lightning_strike, avoid_vibration…) honestly falls through to GoalKind::Interact rather
-    // than inventing a kind. No advancement is dropped — the 125 count is asserted below.
+    // than inventing a kind. No advancement is dropped — the count is asserted below (version-pinned).
     {
         const std::uint16_t gc = wg.goal_count();
-        std::printf("  T10 goal_count = %u (expect 125 visible advancements)\n", gc);
-        check(gc == 125u, "T10a: all 125 visible advancements (NOT under recipes/) load as goal nodes");
+        // VERSION-PINNED: the advancement set is game content, so this number moves with the
+        // version and must be RE-MEASURED on a bump, never guessed. Measured 26.1.2 -> 125,
+        // 26.2 -> 126; the 26.2 figure independently matches docs/ADVANCEMENTS_DAG.md, which
+        // counted 126 from the wiki before the harvest existed.
+        std::printf("  T10 goal_count = %u (expect 126 visible advancements, 26.2)\n", gc);
+        check(gc == 126u, "T10a: all 126 visible advancements (NOT under recipes/) load as goal nodes");
         int all_have_spec = 1, total_specs = 0;
         for (std::uint16_t gi = 0; gi < gc; ++gi) {
             GoalSpec sp[64]; const std::uint8_t ns = wg.goal_specs(gi, sp, 64);

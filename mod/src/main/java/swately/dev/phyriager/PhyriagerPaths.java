@@ -41,7 +41,7 @@ public final class PhyriagerPaths {
      * so their indices coincide, and a mismatch means one side names a different block than the
      * other while both look internally consistent.
      */
-    public static final String DATA_VERSION = "26.1.2";
+    public static final String DATA_VERSION = "26.2";
 
     private static Path root;
     private static boolean resolved;

@@ -30,7 +30,7 @@ __all__ = [
 # as of 2026-08-02 the game target is 26.2 but the tables on disk are still the 26.1.2
 # harvest. Keep this in step with PHYRIAGER_DATA_VERSION in ProjectPaths.hpp — SERVERBOT
 # phase P2 re-runs the extractors and flips both.
-DATA_VERSION = "26.1.2"
+DATA_VERSION = "26.2"
 
 
 def root() -> Path:

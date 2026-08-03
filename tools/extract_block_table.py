@@ -66,6 +66,29 @@ def main():
         if b in table:
             print(f"  {b:13s} {table[b]}")
 
+
+def _stamp_stable_ids(out_path, kind, entries_key):
+    """Re-number the freshly written table from the DURABLE id registry.
+
+    Not optional and not a separate step anyone has to remember: alphabetical numbering moved 84 %
+    of all ids on the 26.1.2 -> 26.2 bump (logbook E-6), silently repointing every id written into
+    the brain, the mod, the tests and the persisted state. Running it here means a harvest is
+    stable by construction rather than by discipline.
+    """
+    import sys, pathlib as _p
+    sys.path.insert(0, str(_p.Path(__file__).resolve().parent.parent))
+    try:
+        import stable_ids
+    except ImportError:                      # harvest/ is one level deeper
+        sys.path.insert(0, str(_p.Path(__file__).resolve().parent))
+        import stable_ids
+    reg = stable_ids.load_registry()
+    rep = stable_ids.restamp(_p.Path(out_path), kind, reg, entries_key)
+    stable_ids.save_registry(reg)
+    print(f"[stable-ids] {rep['names']} names, index length {rep['index_len']} "
+          f"(durable registry; ids never move)")
+
 if __name__ == "__main__":
     main()
+    _stamp_stable_ids(sys.argv[3], "blocks", "blocks")
 # Made with my soul - Swately <3
