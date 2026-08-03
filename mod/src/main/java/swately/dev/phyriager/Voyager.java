@@ -8,6 +8,7 @@ package swately.dev.phyriager;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import static swately.dev.phyriager.PhyriagerPaths.DATA_VERSION;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -103,8 +104,9 @@ import java.util.UUID;
 public final class Voyager {
     private Voyager() {}
 
-    static final String DLL = System.getProperty("phyriager.bridge.dll",
-            "G:/phyriad/phyriager_mod/native/build/libphyriager_bridge.dll");
+    // Derived from the project root, with the platform's own library naming; override with
+    // -Dphyriager.bridge.dll=… (see PhyriagerPaths for the resolution order).
+    static final String DLL = PhyriagerPaths.bridgeLibrary();
 
     static long handle = 0L;
     static UUID playerId = null;
@@ -151,7 +153,7 @@ public final class Voyager {
     // Loaded once at register() (cold path). Path overridable by -Dphyriager.blocktable=…
     // (same pattern as the DLL property). Empty → block_id always 0 (graceful, coarse cat stays).
     static final String BLOCK_TABLE = System.getProperty("phyriager.blocktable",
-            "G:/phyriad/apps/voyager_agent/data/block_table_26.1.2.json");
+            PhyriagerPaths.dataDir().resolve("block_table_" + DATA_VERSION + ".json").toString());
     static final Map<String, Integer> blockTable = new HashMap<>(2048);
 
     // FR-PHYRIAGER-11: canonical item table — the SINGLE SOURCE the mod + brain both load so
@@ -160,7 +162,7 @@ public final class Voyager {
     // brain's craft_item index → Item). Empty/unloaded → item_id = 0 and craft-by-result disabled
     // (graceful degrade; the coarse item_cat is unaffected).
     static final String ITEM_TABLE = System.getProperty("phyriager.itemtable",
-            "G:/phyriad/apps/voyager_agent/data/item_table_26.1.2.json");
+            PhyriagerPaths.dataDir().resolve("item_table_" + DATA_VERSION + ".json").toString());
     static final Map<String, Integer> itemTable = new HashMap<>(2048);
     static final List<String>         itemNames = new ArrayList<>(2048);
 
@@ -228,7 +230,7 @@ public final class Voyager {
     // ── FR-WORLDMODEL A.2 — one-shot fuel-table dump (the game's COMPLETE FuelValues) ──
     // Written once per server start to the brain's data dir; overridable by -Dphyriager.fuelsout=…
     static final String FUELS_OUT = System.getProperty("phyriager.fuelsout",
-            "G:/phyriad/apps/voyager_agent/data/fuels_26.1.2.json");
+            PhyriagerPaths.dataDir().resolve("fuels_" + DATA_VERSION + ".json").toString());
     static volatile boolean fuelsDumped = false;
 
     // ── Shared agent → input state (written here, read on the client tick) ───────

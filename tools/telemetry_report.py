@@ -11,13 +11,14 @@
 #   python tools/telemetry_report.py [events_<stamp>.jsonl]
 #   python tools/telemetry_report.py --summary          # skip the per-event timeline
 #   (no path) -> the newest events_*.jsonl under PHYRIAGER_TELEMETRY_DIR or G:/Phyriager/telemetry
+import phyriager_paths
 import json
 import os
 import sys
 import glob
 from collections import defaultdict, Counter
 
-DEFAULT_DIR = os.environ.get("PHYRIAGER_TELEMETRY_DIR", "G:/Phyriager/telemetry")
+DEFAULT_DIR = str(phyriager_paths.telemetry_dir())
 
 
 def newest_log():

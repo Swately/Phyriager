@@ -3,7 +3,7 @@
 //
 // A demo is a SPECIFICATION + TEST ORACLE, never an input-replay track. While recording, the mod
 // writes ONE per-tick row of the OPERATOR's OWN play (his own inputs + proprioception + block events)
-// to G:/Phyriager/demos/<name>.jsonl. Nothing is fed back into the agent — this is a tooling dump in
+// to <root>/demos/<name>.jsonl. Nothing is fed back into the agent — this is a tooling dump in
 // the same class as {@link Voyager#dumpFuels} (a version-exact, honest snapshot written to disk for
 // later analysis); it widens NO perception channel the brain sees.
 //
@@ -56,7 +56,8 @@ public final class DemoRecorder {
     private DemoRecorder() {}
 
     // Output directory (overridable, same pattern as Voyager's table dumps).
-    static final String DEMO_DIR = System.getProperty("phyriager.demodir", "G:/Phyriager/demos");
+    static final String DEMO_DIR = System.getProperty("phyriager.demodir",
+            PhyriagerPaths.resolve("demos").toString());
 
     private static volatile boolean recording = false;
     private static BufferedWriter   writer     = null;

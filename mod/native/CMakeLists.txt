@@ -4,13 +4,13 @@ project(phyriager_native LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Pass on the command line:
-#   -DPHYRIAD_DIR=G:/Phyriager   -DJAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-25..."
-# PHYRIAD_DIR defaults to the Phyriager FORK (G:/Phyriager) — its ShmChannels.hpp lives in
-# brain/include (NOT apps/voyager_agent/include). The canonical G:/phyriad tree is read-only for
-# this project; the ABI v4 header the dll must compile against is the fork's. Override if it moves.
+# PHYRIAD_DIR is the source root holding voyager/ShmChannels.hpp — the ABI header this dll must
+# compile against. It DEFAULTS to this repository (this file lives at <root>/mod/native), so a
+# normal clone needs no -D at all; override only when building against a tree somewhere else:
+#   -DPHYRIAD_DIR=/path/to/root   -DJAVA_HOME="/path/to/jdk-25"   (JAVA_HOME is required, for jni.h)
 if(NOT DEFINED PHYRIAD_DIR)
-    set(PHYRIAD_DIR "G:/Phyriager" CACHE PATH "Phyriager fork (or Phyriad) source root")
+    get_filename_component(PHYRIAGER_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+    set(PHYRIAD_DIR "${PHYRIAGER_REPO_ROOT}" CACHE PATH "Source root holding voyager/ShmChannels.hpp")
 endif()
 if(NOT DEFINED JAVA_HOME)
     message(FATAL_ERROR "Set -DJAVA_HOME to the JDK root (for jni.h), e.g. your JDK 25 install")
@@ -31,7 +31,7 @@ endif()
 # The agent now lives in the external phyriager_brain.exe; this dll only moves DATA
 # across the two grifo regions. Deps are HEADER-ONLY (ShmChannels + ipc/ShmRegion +
 # their schema/hal header deps) — NO Phyriad sub-build, NO phyriad_voyager_agent_lib,
-# NO Ollama/winhttp. See G:/phyriad/docs/planning/PHYRIAGER_GRIFO_HANDOFF.md.
+# NO Ollama/winhttp.
 #
 # (src/voyager_jni.cpp is the SUPERSEDED in-process agent path, kept for reference;
 #  it is no longer built.)

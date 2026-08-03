@@ -51,6 +51,7 @@ Env:
   ANTHROPIC_BASE_URL      Anthropic API base (default https://api.anthropic.com; tests override)
 """
 
+import phyriager_paths
 from __future__ import annotations
 
 import http.client
@@ -590,7 +591,7 @@ def build_router_from_env() -> Router:
         local_base=os.environ.get("ROUTER_LOCAL", "http://localhost:11435"),
         api_key=os.environ.get("ANTHROPIC_API_KEY"),
         budget_usd_hour=float(os.environ.get("ROUTER_BUDGET_USD_HOUR", "0.50")),
-        log_path=os.environ.get("ROUTER_LOG", "G:/Phyriager/telemetry/router_log.jsonl"),
+        log_path=os.environ.get("ROUTER_LOG", str(phyriager_paths.telemetry_dir() / "router_log.jsonl")),
         anthropic_base=os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
     )
 

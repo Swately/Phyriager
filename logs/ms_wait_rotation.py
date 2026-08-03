@@ -4,7 +4,7 @@
 # ~200 ms with tiny translation, exports the (prev~200ms, cur) pair. Stops at N pairs.
 import os, sys, json, struct, time
 
-sys.path.insert(0, r"G:\Phyriager\tools\vision_ui")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "vision_ui"))
 import bridge  # noqa: E402
 
 OUTDIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ms_rot_pairs")

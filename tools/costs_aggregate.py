@@ -27,14 +27,15 @@
 #   (no path) -> every events_*.jsonl under PHYRIAGER_TELEMETRY_DIR or G:/Phyriager/telemetry
 #   --out  : output directory for costs_measured.v1.json (default: G:/Phyriager/state)
 #   --min-n: drop rows with fewer than N attempts (default 1; the C++ side applies its own threshold)
+import phyriager_paths
 import json
 import os
 import sys
 import glob
 from collections import deque
 
-DEFAULT_TELEMETRY_DIR = os.environ.get("PHYRIAGER_TELEMETRY_DIR", "G:/Phyriager/telemetry")
-DEFAULT_OUT_DIR = "G:/Phyriager/state"
+DEFAULT_TELEMETRY_DIR = str(phyriager_paths.telemetry_dir())
+DEFAULT_OUT_DIR = str(phyriager_paths.state_dir())
 OUT_NAME = "costs_measured.v1.json"
 
 

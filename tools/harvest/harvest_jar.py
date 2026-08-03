@@ -21,6 +21,7 @@
 #   python harvest_jar.py                     # auto-locate the jar from the Prism instance
 #   python harvest_jar.py --jar <path/to/client.jar>
 #   python harvest_jar.py --out-dir <dir>      # default: <repo>/brain/data
+import os
 import argparse
 import json
 import sys
@@ -31,10 +32,25 @@ from pathlib import Path
 # Locating the jar (no guessing — read the instance's own manifest for the exact version)
 # ---------------------------------------------------------------------------------------------
 
-DEFAULT_INSTANCE_DIR = Path(
-    r"C:\Users\Swately\AppData\Roaming\PrismLauncher\instances\Fabulously Optimized(1)"
-)
-DEFAULT_LIBRARIES_DIR = Path(r"C:\Users\Swately\AppData\Roaming\PrismLauncher\libraries")
+# Launcher locations are per-machine, so they are resolved for the CURRENT user rather than
+# hardcoded. (They used to name this author's own Prism installation and instance, which is
+# meaningless to anyone else and leaks a username into a public repository.)
+#   $PHYRIAGER_MC_INSTANCE_DIR   the launcher instance to harvest from  — required, no sane default
+#   $PHYRIAGER_MC_LIBRARIES_DIR  the launcher's shared libraries folder — defaults per platform
+def _prism_data_dir() -> Path:
+    """Prism Launcher's data directory for the current user, per platform."""
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming")
+        return Path(base) / "PrismLauncher"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "PrismLauncher"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "PrismLauncher"
+
+
+DEFAULT_INSTANCE_DIR = Path(os.environ.get("PHYRIAGER_MC_INSTANCE_DIR", "")) \
+    if os.environ.get("PHYRIAGER_MC_INSTANCE_DIR") else None
+DEFAULT_LIBRARIES_DIR = Path(os.environ["PHYRIAGER_MC_LIBRARIES_DIR"]) \
+    if os.environ.get("PHYRIAGER_MC_LIBRARIES_DIR") else _prism_data_dir() / "libraries"
 REPO_ROOT = Path(__file__).resolve().parents[2]          # tools/harvest/.. .. -> repo root
 DEFAULT_OUT_DIR = REPO_ROOT / "brain" / "data"
 
@@ -503,8 +519,10 @@ def main():
     ap.add_argument("--jar", type=str, default=None,
                      help="path to the Minecraft client jar (default: auto-locate from the "
                           "Prism instance's mmc-pack.json)")
-    ap.add_argument("--instance-dir", type=str, default=str(DEFAULT_INSTANCE_DIR),
-                     help="PrismLauncher instance dir (used only for auto-locate)")
+    ap.add_argument("--instance-dir", type=str,
+                     default=str(DEFAULT_INSTANCE_DIR) if DEFAULT_INSTANCE_DIR else None,
+                     help="launcher instance dir, used only for auto-locate "
+                          "(or set $PHYRIAGER_MC_INSTANCE_DIR); not needed when --jar is given")
     ap.add_argument("--libraries-dir", type=str, default=str(DEFAULT_LIBRARIES_DIR),
                      help="PrismLauncher libraries dir (used only for auto-locate)")
     ap.add_argument("--out-dir", type=str, default=str(DEFAULT_OUT_DIR),
@@ -515,6 +533,12 @@ def main():
         jar_path = Path(args.jar)
         print(f"[locate] using explicit --jar: {jar_path}")
     else:
+        if not args.instance_dir:
+            raise SystemExit(
+                "[locate] no instance to auto-locate from. Either pass --jar <client.jar> "
+                "directly, or point at your launcher instance with --instance-dir <dir> or "
+                "$PHYRIAGER_MC_INSTANCE_DIR. There is deliberately no default: the instance "
+                "path is specific to your machine and your launcher.")
         jar_path = locate_jar(Path(args.instance_dir), Path(args.libraries_dir))
 
     out_dir = Path(args.out_dir)

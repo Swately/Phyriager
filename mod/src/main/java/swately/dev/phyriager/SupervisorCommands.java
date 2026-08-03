@@ -57,7 +57,7 @@ public final class SupervisorCommands {
     static final int RESULT_CAP = 300;
 
     // ── Config: base dir via -Dphyriager_supervisor.path=… or $PHYRIAGER_SUPERVISOR_PATH,
-    //    defaulting to G:/Phyriager/supervisor/. Resolved once at class init (cold path). ──
+    //    defaulting to <root>/supervisor. Resolved once at class init (cold path). ──
     static final Path DIR      = resolveBase();
     static final Path ENABLE   = DIR.resolve("SUPERVISOR_MODE.enabled");
     static final Path COMMANDS = DIR.resolve("COMMANDS.jsonl");
@@ -76,7 +76,7 @@ public final class SupervisorCommands {
     static Path resolveBase() {
         String p = System.getProperty("phyriager_supervisor.path");
         if (p == null || p.isBlank()) p = System.getenv("PHYRIAGER_SUPERVISOR_PATH");
-        if (p == null || p.isBlank()) p = "G:/Phyriager/supervisor/";
+        if (p == null || p.isBlank()) return PhyriagerPaths.supervisorDir();
         return Path.of(p);
     }
 

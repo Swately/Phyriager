@@ -19,6 +19,7 @@ run deletes that marker, which kills the channel. See docs/PERCEPTION_CONTRACT.m
 
 Made with my soul - Swately <3
 """
+import phyriager_paths
 import argparse
 import json
 import os
@@ -26,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-DEFAULT_DIR = os.environ.get("PHYRIAGER_SUPERVISOR_PATH", "G:/Phyriager/supervisor/")
+DEFAULT_DIR = str(phyriager_paths.supervisor_dir())
 
 
 def _max_id(path: Path) -> int:

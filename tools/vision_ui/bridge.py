@@ -22,6 +22,9 @@
 #                    [--mind FILE] [--digest FILE]
 #
 import argparse
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+import phyriager_paths
 import ctypes
 import json
 import math
@@ -1146,13 +1149,13 @@ class Server(ThreadingHTTPServer):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Phyriager VISION_UI bridge (read-only supervision).")
     ap.add_argument('--port', type=int, default=8877)
-    ap.add_argument('--telemetry-dir', default='G:/Phyriager/telemetry',
+    ap.add_argument('--telemetry-dir', default=str(phyriager_paths.telemetry_dir()),
                     help="dir of events_*.jsonl (newest is tailed)")
     ap.add_argument('--state-dir', default=os.path.dirname(os.path.abspath(__file__)),
                     help="static-serve root: index.html + sibling assets (default: this file's dir)")
-    ap.add_argument('--mind', default='G:/Phyriager/tools/mindview/phyriager_mind.json',
+    ap.add_argument('--mind', default=str(phyriager_paths.root() / 'tools' / 'mindview' / 'phyriager_mind.json'),
                     help="brain mind.json snapshot to pass through")
-    ap.add_argument('--digest', default='G:/Phyriager/supervisor/DIGEST.json',
+    ap.add_argument('--digest', default=str(phyriager_paths.supervisor_dir() / 'DIGEST.json'),
                     help="supervisor DIGEST.json to pass through (absent ⇒ degrade)")
     args = ap.parse_args(argv)
 

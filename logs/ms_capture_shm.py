@@ -4,7 +4,7 @@
 # the bridge's own reader classes (OpenFileMapping FILE_MAP_READ — never creates a region).
 import os, sys, json, struct, time
 
-VU = r"G:\Phyriager\tools\vision_ui"
+VU = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "vision_ui")
 sys.path.insert(0, VU)
 import bridge  # noqa: E402  (definitions only; __main__ guarded)
 

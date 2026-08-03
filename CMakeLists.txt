@@ -1,5 +1,4 @@
-# G:\Phyriager\CMakeLists.txt
-# Phyriager — top-level build orchestrator for the standalone fork.
+# CMakeLists.txt — Phyriager top-level build orchestrator.
 #
 # Adds the vendored Phyriad pillars (framework/) in dependency order so every
 # target exists before the brain's CMakeLists runs — its standalone dep-fallback
