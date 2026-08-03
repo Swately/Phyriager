@@ -171,6 +171,24 @@ conflate them** (§7 bar). A feature is not *done* until validated live.
   OBSERVE→DECIDE→COMMIT FSM changes the conditions (no continuous drift; INSPECT fires deliberately, not
   413×) → may not recur; watch the next long run. Lesson: *a degenerate field run (95 % livelocked) is
   itself the bug to fix first; the crash is downstream of it.*
+- **G-11 — A dead path was hiding a real planner bug (2026-08-02).** `voyager_obtain_test`'s
+  Phase-C risk-pick block defaulted its data dir to `G:/phyriad/apps/voyager_agent/data` — the
+  PRE-FORK canonical tree, which has not existed for this project since the fork and certainly not
+  since the 2026-08-02 disk move. The block is written to skip when data is absent
+  (`"[Phase C] data absent — skipping"`), so it **skipped on every run and the test reported green**.
+  Repointing the default to the derived data dir made it execute for the first time, and it failed
+  immediately. **Root cause of the un-hidden failure (measured, not inferred):** for a fresh agent
+  (stone pickaxe, no armour, no water bucket) the planner returns `kind=Mine` — correct — but
+  `method=1` (`ObtainMethod::Craft`) where the test requires `4` (`MineBranch`, the safe slow branch
+  mine). `kind=Mine` with `method=Craft` is internally incoherent. The equipped case is correct
+  (`method=5`, `MineDigDown`), so the risk-pick sets the fast branch properly and fails to set the
+  safe one. **Status: OPEN — deliberately not patched here.** Making the assertion pass without
+  diagnosing why `method` is `Craft` would re-hide it; the fix is behavioural and needs its own gate.
+  **Lesson (the general one, worth more than the bug): a test that skips is not a test that passes.**
+  A skip-on-missing-input guard plus a stale absolute path is a green light wired to nothing. Any
+  test that can silently skip SHOULD report the skip as loudly as a failure, or the suite's pass
+  count is a fiction. This is `G-2`'s lesson again in a new costume — green tests that check state
+  logic do not prove the feature ran at all.
 - **G-10 — Verifier fires before the drop is collected (RECLASSIFIED 2026-06-01; was MIS-FRAMED as
   "chop-precision").** **Correction (operator ground truth):** Phyriager DOES chop the log, pick up the
   drop, and craft the table over a full horizon. The single `FAIL:no-change — re-acquiring` the
@@ -223,6 +241,25 @@ conflate them** (§7 bar). A feature is not *done* until validated live.
 
 ---
 
+- **C-9 — Paths derive from the executable; the data version has one home (2026-08-02).** Replaced
+  every hardcoded absolute path in the brain with `voyager/ProjectPaths.{hpp,cpp}`: `paths::root()`
+  resolves once via `$PHYRIAGER_ROOT` → walking up from the running executable for the `brain/data`
+  marker → the CWD as a **declared** fallback (`root_resolved()` reports which). The existing
+  environment contract is preserved exactly — `PHYRIAGER_DATA_DIR` / `_STATE_DIR` / `_TELEMETRY_DIR`
+  still win; only the *fallback* changed, from a dead drive letter to a derived path.
+  **Counts (computed, not estimated):** 36 `G:/Phyriager/...` occurrences across 17 files, plus 8
+  further absolute paths the first sweep missed because they used the lowercase pre-fork spelling
+  `G:/phyriad/apps/voyager_agent/...`. Also removed two personal defaults that would have shipped in
+  a public repository: the author's Prism instance save path and their Minecraft account UUID —
+  both are now environment-only, and their absence prints an explicit "save read-back OFF" line
+  instead of silently reading someone else's world. Separately, the 29 versioned data-file literals
+  now build from a single `PHYRIAGER_DATA_VERSION`, which is the **data** version (`26.1.2`, the
+  tables actually on disk), NOT the game version (`26.2`) — conflating the two is risk DR1, and P2
+  flips the constant when the extractors re-run.
+  **Validation:** `ctest` 81/85 → **84/85**. `voyager_progress_test`, `voyager_placebook_test`,
+  `voyager_placebook_c2_test` and `voyager_seenmap_test` all went green. The remaining failure is
+  **G-11**, a real planner bug this change un-hid rather than caused. Build green with GCC 16.1.0.
+
 ## §D — Decisions
 
 - **D·1 — Resolution per activity.** SCOUT 384×216 (continuous, ~1.2 s) / INSPECT 768×432 (deliberate,
@@ -234,6 +271,40 @@ conflate them** (§7 bar). A feature is not *done* until validated live.
   (option C), gated on need, not speculation (D-12).
 - **D·4 — OBSERVE→DECIDE→COMMIT over continuous drift.** A deliberate look-decide-commit rhythm so the
   analysis is fresh and acted upon. Evidence: G-5.
+- **D·5 — Assistant on a server, not a solo agent in a private world (2026-08-02).** Phyriager becomes an
+  openly-declared bot that plays on a dedicated server alongside the operator and accepts natural-language
+  tasks from authorized players. Rejected: (a) keeping singleplayer-integrated-server — verified dead for
+  this goal, because `PhyriagerClient` reads JVM statics on `Voyager` (`active`, `cmdSeq`, `cmdSneak`,
+  `holdSlotReq`), so client and server logic cannot be split across machines; (b) a server-side fake player
+  (Carpet-style) — it moves actuation out of the real player-input channel and breaks the actuation gate.
+  Why the chosen path: a connected client is subject to the same information channel and the same input path
+  as a human, so the network protocol *enforces* the honesty frontier the mod previously had to simulate.
+  Cost measured before deciding: the perception layer is overwhelmingly common `Level`/`Player` API
+  (`getBlockState` ×14, `clip` ×3, `getInventory` ×22, `blockPosition` ×11 …) and ports by type change; the
+  real rewrite is concentrated in the craft/menu layer (`RecipeManager` ×9, `quickMoveStack` ×10,
+  `closeContainer` ×6, `openMenu` ×2), where the existing multi-tick craft FSM already has the shape a
+  network round-trip needs. Evidence: VISION §1, §8.
+- **D·6 — The "no one to deceive" justification is void; "openly a bot" replaces it (2026-08-02).** The
+  frozen VISION legitimised superhuman reaction with *"this is singleplayer PVE — there is no one to
+  deceive"*. That premise dies on a shared world. The permission survives on a new basis: Phyriager never
+  presents itself as human, and PVE-only means its reaction speed confers no advantage over a person. The
+  clause is explicitly conditional — if Phyriager ever competes with a human it must be re-decided.
+  Rejected: imposing human-plausible reaction limits (real option, deferred — it costs capability to solve a
+  problem that openness already solves). Evidence: VISION §4.
+- **D·7 — Chat is untrusted input, split into two privileges (2026-08-02).** Observe (all players, feeds
+  perception) vs Instruct (UUID allowlist only, may become a task). Keyed on UUID because display names are
+  spoofable in offline mode. Rationale: chat reaches an LLM planner with full actuation, which makes it an
+  injection surface under PLAN_TIER §1.1.3. Rejected: trusting names; trusting any player; treating chat as
+  ordinary observation with no privilege split. Evidence: VISION §5.
+- **D·8 — Target Minecraft 26.2; the version bump is a data migration, not just a port (2026-08-02).**
+  Verified: Fabric API supports 26.2 since `0.153.0+26.2` (2026-06-22), latest `0.156.0+26.2` (2026-07-28);
+  toolchain moves to Loom 1.17 / Gradle 9.5.1 / Loader ≥0.19.3 (from 1.16-SNAPSHOT / 9.4.1 / 0.19.2). The
+  hidden cost is that `block_id`/`item_id` are indices into per-version extracted tables (19 files pinned
+  `_26.1.2`), so re-extraction moves every index. Disposition: `seenmap_Phyriager.v1.bin` and
+  `routes_Phyriager.v1.json` are world-specific and moot on a new server world — archive, do not migrate.
+  `lessons.jsonl` (18 entries) is prose with no numeric IDs — it carries over intact. Rejected: staying on
+  26.1.2 (the client rewrite would have to be done twice). Classified Tier-2 under PLAN_TIER §1.1.3
+  (security) and §1.1.4 (migration / format change).
 
 ---
 

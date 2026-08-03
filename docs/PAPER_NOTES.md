@@ -160,7 +160,24 @@ exactly the trajectory the north star predicted, now with a timestamp.
    resume pending weather, v5 sensor package design-gated on v4 behavior
    verification.
 
-## Central thesis (operator, 2026-07-08)
+## Central thesis (operator, 2026-07-08) — SUPERSEDED 2026-08-02
+
+> **Supersedence note (2026-08-02).** The operator released the epistemological-compiler
+> framing as mis-scoped: making Phyriager function *as* a compiler of verified knowledge
+> was a higher bar than the project needs, and it distorted the goal. Phyriager is now an
+> openly-declared **bot assistant on a Minecraft server** — see `VISION.md` §1 and §9,
+> which is the governing contract. **Engineering retained, justification dropped:** the FR
+> gate, the catalog, the N1/N2/N3 growth cycle and the game-as-oracle discipline are
+> unchanged and remain the paper's raw material. What is retired is the *label* and the
+> claim built on it. The paragraph below is kept as the dated record of what was believed
+> on 2026-07-08, not as a live thesis.
+>
+> The paper's frame, if one is written, now rests on what survived adversarial checking in
+> `RESEARCH_SYNTHESIS.md`: the full-advancement-set scoping, the honesty frontier as a
+> mechanical contract, the offline FR growth cycle, and the tiered router with measured
+> envelopes. The new material this pivot adds — a network client where the *protocol*
+> enforces the perception frontier, and a chat trust boundary — is stronger evidence for
+> the honesty claim than the singleplayer arrangement it replaces.
 
 The paper's frame: verify and document a Phyriad SIBLING PROJECT functioning as an
 **epistemological compiler** — or the honest attempt at one: a rule-space (dogmas,

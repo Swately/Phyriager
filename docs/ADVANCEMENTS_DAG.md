@@ -5,14 +5,19 @@ supervisor spot-checked. **Total: 126 advancements** [CONFIRMADO — double WebF
 of minecraft.wiki + internal sum 16+23+9+47+31]. Tabs: Minecraft 16 · Nether 23 ·
 The End 9 · Adventure 47 · Husbandry 31.
 
-> **⚠ VERSION CORRECTION (P1 recon, 2026-07-08, first-hand):** the RUNNING
-> instance is **26.1.2** (mmc-pack.json + level.dat DataVersion 4790, verified) —
-> NOT the 26.2 this wiki-sourced table describes. Known delta risk: 26.2 folded
-> the Sulfur Caves biome into Adventuring Time. **The authoritative goal set for
-> the mission is the JAR HARVEST of the running version (P0 output,
-> `advancements_full_<ver>.json`) — single source of truth (D-16). This document
-> remains the human-readable reference/classification; where they disagree, the
-> harvest wins.**
+> **✔ VERSION CORRECTION RESOLVED (2026-08-02).** The mission target moved to
+> **26.2** (`VISION.md` §8), which is the version this wiki-sourced table already
+> describes — so the mismatch below is closed in the table's favour, and the
+> Sulfur-Caves / Adventuring-Time delta is no longer a divergence risk but simply
+> the target's content. **The single source of truth is unchanged (D-16): the JAR
+> HARVEST of the running version (`advancements_full_<ver>.json`). That harvest
+> MUST be re-run against the 26.2 jar** — the current `data/advancements_26.1.2.json`
+> is stale and MUST NOT be used to plan the curriculum. This document remains the
+> human-readable reference/classification; where they disagree, the harvest wins.
+>
+> *Historical record (P1 recon, 2026-07-08, first-hand): the running instance was
+> **26.1.2** (mmc-pack.json + level.dat DataVersion 4790, verified) — NOT the 26.2
+> this table describes. Kept as the dated record of why the warning existed.*
 
 **Why this doc exists:** the advancements DAG is Phyriager's curriculum — the
 game-designed progression ladder with a perfect oracle (the game emits each

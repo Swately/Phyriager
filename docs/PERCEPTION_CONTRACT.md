@@ -15,8 +15,19 @@ channel is ALLOWED to carry.
 
 **Cheat = widening the information channel. Nothing else.** The mod delivers gated
 perception; the brain computes anything, at any speed, over that limited
-information (singleplayer PVE — superhuman reaction is legitimate). Actions enter
-only through the player-input channel; the game itself gates actuation.
+information. Actions enter only through the player-input channel; the game itself
+gates actuation.
+
+> **Amendment 2026-08-02.** The parenthetical that used to stand here — *"singleplayer
+> PVE — superhuman reaction is legitimate"* — is **void**: Phyriager now plays on a
+> shared server. The permission it granted survives on a new basis (Phyriager is openly
+> a bot and never presents itself as human; PVE-only means its speed confers no
+> advantage over a person), and the governing statement is `VISION.md` §4. Two further
+> amendments land there and not here: **chat is perception** (§4), and a connected
+> network client makes the protocol *enforce* the perception frontier this document
+> previously had to specify by hand — every field below stays valid, but its
+> availability is now additionally bounded by what the server actually sends the client,
+> which is a tightening, never a widening.
 
 Fairness framing (researched): the applicable bar is the academic human-equivalence
 norm (MineRL no-privileged-peeking; MineDojo explicitly restricts its long-range
@@ -321,6 +332,22 @@ All three publish under ONE seqlock write window per snapshot (`begin_write`/RAI
 
 **Status: build-phase tooling, operator-authorized 2026-07-08. This section documents a
 channel that is DELIBERATELY OUTSIDE the perception/actuation contract above.**
+
+> **Amendment 2026-08-02 — OPEN DECISION, do not assume it carries over.** This channel
+> was designed for a *singleplayer* game and is implemented against the integrated
+> server's own dispatcher (`createCommandSourceStack()` → `performPrefixedCommand`, permission
+> level 4). Under the network-client architecture (`VISION.md` §8) the agent's mod runs in a
+> **client** JVM, which has no such dispatcher — so **the channel breaks by construction**,
+> and with it the only path that bypassed the honesty model. That is a tightening and should
+> be treated as a feature.
+>
+> It can only come back by installing a mod component on the dedicated server, which would
+> make a permission-level-4 bypass reachable inside a world other people play in. Whether to
+> do that — and if so, gated how — is an **operator decision that has not been made**. Until
+> it is, the build-phase supervisor channel MUST be considered **unavailable** in the
+> server deployment, and any plan that relies on `/tp`-style unsticking MUST name a
+> replacement that stays inside the player-input channel. Tracked as a security risk in the
+> 26.2 migration RISK_REGISTER.
 
 The **supervisor command channel** lets an *external supervisor* (a human operator or a
 supervising LLM) inject vanilla Minecraft **server commands** — `/tp`, `/kill`,

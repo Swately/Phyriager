@@ -1,0 +1,149 @@
+# SERVERBOT_MASTER_PLAN — Phyriager as a network-client assistant on Minecraft 26.2
+
+**Plan tier:** **Tier 2** (PLAN_TIER §1.1.3 *security* — chat is an untrusted-input and
+injection path into a planner with full actuation; §1.1.4 *data-loss / irreversibility* —
+the version bump is a schema+index migration that invalidates persisted state).
+**Status:** `designed` — nothing in this plan has been built or measured.
+**Companions (mutually binding):** [`SERVERBOT_IMPLEMENTATION_STRATEGIES.md`](SERVERBOT_IMPLEMENTATION_STRATEGIES.md) ·
+[`SERVERBOT_RISK_REGISTER.md`](SERVERBOT_RISK_REGISTER.md).
+**Governing contract:** [`../VISION.md`](../VISION.md) — where this plan and VISION disagree, VISION wins.
+**Normativity:** MUST / MUST NOT / SHOULD / MAY per RFC 2119.
+**Date:** 2026-08-02.
+
+---
+
+## §1 — Why this change exists
+
+Two operator decisions of 2026-08-02 collapse into one piece of work, because they touch
+the same layer and doing them separately means porting twice:
+
+1. **Phyriager becomes an openly-declared assistant on a shared server** — it connects as
+   a normal client, plays alongside the operator, and accepts natural-language tasks in
+   chat (VISION §1, §3).
+2. **The target game version moves 26.1.2 → 26.2.**
+
+The current arrangement cannot deliver (1) by configuration. Verified first-hand:
+`PhyriagerClient.onClientTick` reads **JVM statics on `Voyager`** (`active`, `cmdSeq`,
+`cmdSneak`, `holdSlotReq`, `openScreen`) to decide which keys to press, while
+`Voyager.applyCommand` — the decoder that sets them — runs on `ServerTickEvents.END_SERVER_TICK`
+against a `ServerPlayer`. Both halves only coexist inside one JVM, i.e. singleplayer with an
+integrated server. Split them across a network and the command channel is severed.
+
+## §2 — The walls (what this change MUST NOT do)
+
+W1. **MUST NOT widen the information channel.** Every field the agent perceives after this
+change must be a field a connected player's client legitimately receives.
+
+W2. **MUST NOT move actuation out of the player-input channel.** No `setblock`, no
+teleport, no give, no server-console command as an agent action.
+
+W3. **MUST NOT introduce PvP capability** (VISION §2 — permanent scope wall).
+
+W4. **MUST NOT let chat authority cross the contract wall** (VISION §5.2). No tier, T4
+included, can authorize a violation of VISION.
+
+W5. **MUST NOT delete invested work.** Superseded state and data are archived with their
+version suffix, never removed.
+
+W6. **MUST NOT claim a phase complete on a green build.** "Builds" ≠ "tests pass" ≠
+"validated live". Each gate below names which of the three it is.
+
+## §3 — Architecture: before → after
+
+| | Today (26.1.2) | After (26.2) |
+|---|---|---|
+| Deployment | Singleplayer, integrated server, one JVM | Dedicated Fabric server + the agent as a connected **client** |
+| Perception source | `ServerLevel` / `ServerPlayer` (sees everything; honesty simulated by ray gates) | `ClientLevel` / `LocalPlayer` (**protocol-enforced** — only what the server sends) |
+| Command path | `applyCommand` → JVM statics → client key presses | `applyCommand` → local statics → client key presses (**same JVM, now the client's**) |
+| Crafting | Server-side `RecipeManager` + `openMenu` + `quickMoveStack` | Client-side menu driving with server round-trips |
+| Chat | Out only, 64 B, `sendSystemMessage` (visible to self only) | **In and out**, real server chat, tiered authority |
+| LLM | Local Ollama (planner + VLM) | Cloud via `tools/llm_router.py`; **no local models** (VISION §8) |
+| Supervisor `/tp` channel | Level-4 dispatcher, available | **Structurally unavailable** on a client (see RISK SR3) |
+
+The **brain is not re-architected**. The SHM grifo, `WorldGraph`, `LocalNav`, `SeenMap`,
+the executors, the drives and the verifier are unchanged in design; they see the same ABI.
+The change is concentrated in the mod and in two new capabilities (chat in, task intake).
+
+## §4 — Phases and gates
+
+Each phase states its **gate** and which honesty bucket the gate grants. A phase MUST NOT
+be reported complete on a weaker bucket than its gate names.
+
+### P0 — Toolchain and target (blocking prerequisite)
+Bring the build environment to 26.2 and prove it produces artifacts.
+**Gate:** the unmodified mod skeleton builds against 26.2 and the brain links.
+**Grants:** `builds`. **Not** a behavioural claim of any kind.
+
+### P1 — Version port, still singleplayer
+Port the mod to 26.2 API **without** changing architecture, so version breakage is isolated
+from architecture breakage. This ordering is deliberate: debugging both at once was the
+observed failure mode of past arcs (logbook DISCIPLINE NOTE, 2026-06-03).
+**Gate:** the agent runs in singleplayer 26.2 with parity behaviour to the last 26.1.2 run.
+**Grants:** `validated live` for the port, scoped to parity only.
+
+### P2 — Data re-harvest and state disposition
+Re-run all extractors against the 26.2 jar; archive world-specific state.
+**Gate:** every `*_26.2.json` regenerated by its own extractor and diffed against 26.1.2
+with the delta explained, not merely observed.
+**Grants:** `measured` for the data layer.
+
+### P3 — Client-side perception port
+Move perception from `ServerLevel`/`ServerPlayer` to `Level`/`Player`, then to a real
+network client.
+**Gate:** on a dedicated server, the agent's perception digest matches ground truth for a
+scripted scene, **and** the render-distance bound on the localmap is measured, not assumed.
+**Grants:** `validated live`.
+
+### P4 — Crafting on a network client
+Rebuild the craft path on client-side menu driving.
+**Gate:** the full early ladder (planks → table → pickaxe → furnace → smelt) completes on a
+dedicated server, observed, with the menu visibly opening.
+**Grants:** `validated live`.
+
+### P5 — Chat in, authority ladder, task intake
+Capture chat, apply the tier ladder, turn an authorized request into a planner goal.
+**Gate:** the RISK_REGISTER's security rows are all `mitigated`; a T0 player's instruction
+is demonstrably ignored; an authorized task runs end-to-end and survives a survival
+preemption with a narrated pause.
+**Grants:** `validated live`. This phase MUST NOT ship with any `open` security risk.
+
+### P6 — Chat out and the need→ask loop
+Real server chat output, sized for conversation, plus the ask-for-what-it-lacks capability.
+**Gate:** an unsatisfiable need produces a specific, correct request in chat — and the
+agent resumes when given the item.
+**Grants:** `validated live`.
+
+### P7 — Cost measurement (independent of P3–P6)
+Put the router in the path and produce the first real `router_log.jsonl`.
+**Gate:** measured $/hour and escalation fraction from a real run, reported with the
+prompt-cache state declared.
+**Grants:** `measured`. Today the router is `tested`, never run against the API.
+
+### P8 — Migration to the server host (optional, deferred)
+Move the agent's client onto the 1050 Ti box. Deliberately last: nothing above needs it.
+
+## §5 — Sequencing rationale
+
+P1 before P3 isolates *version* breakage from *architecture* breakage. P2 before P3 because
+perception indices come from the harvested tables. P5 before P6 because reading chat safely
+must precede speaking on its basis. P7 is orthogonal and MAY run as soon as P1 is green —
+it is the cheapest answer to the open cost question and needs no architecture work.
+
+## §6 — Explicitly out of scope
+
+- Any PvP capability (W3, permanent).
+- Re-enabling the supervisor command channel on the dedicated server (open operator
+  decision — see RISK SR3; until decided it stays unavailable).
+- Porting the brain or `tools/vision_ui/bridge.py` to Linux — only P8 needs it.
+- Local model hosting. No available GPU fits one (VISION §8).
+- Migrating `seenmap_*.bin` / `routes_*.json` across versions: they are world-specific and
+  moot on a new world. Archive, do not migrate.
+
+## §7 — What this plan does not claim
+
+It does not claim the 26.2 API deltas are fully enumerated: they are **[V2]** — read in
+primary sources but through a summarizer, not against the jar. Every one of them MUST be
+re-verified with `javap` against the real 26.2 artifact before an edit rests on it. It does
+not claim any effort estimate; none was measured. It does not claim the client-side
+perception port preserves behaviour — that is P3's gate to establish, and the render-distance
+bound is a known open unknown.

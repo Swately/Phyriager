@@ -1,9 +1,20 @@
 # PHYRIAGER_CANON.md — Phyriager subsystem canons
 
-Phyriager is a **holon born of Phyriad**: an autonomous, HONEST Minecraft agent
-(MC 26.1.2 Fabric, Mojmap) built entirely on Phyriad's dogmas and protocols. Its
-fleet is itself a holarchy, so it earns its own identity layer — this file — the
-exact analog of Phyriad's [`CANON.md`](../../../CANON.md), scoped to Phyriager.
+Phyriager is an autonomous, HONEST Minecraft agent (**MC 26.2** Fabric, Mojmap)
+built on Phyriad's dogmas and protocols. It earns its own identity layer — this
+file — the analog of Phyriad's `CANON.md`, scoped to Phyriager.
+
+> **Amendment 2026-08-02.** Two things in this opener were stale and are corrected
+> above. (1) *"a holon born of Phyriad … its fleet is itself a holarchy"* — the
+> holonic framing was RELEASED on 2026-07-08 (`VISION.md`): engineering retained,
+> justification dropped. Code identifiers (`ReflexHolon`, `AgentBlackboard`, …) stay
+> as-is; renaming flips no gate. (2) The version target moved **26.1.2 → 26.2**;
+> version-pinned statements in the pillar canons below have NOT been re-verified
+> against the 26.2 jar and MUST be treated as stale until they are.
+>
+> The governing document for the mission, the honesty frontier and the chat trust
+> boundary is [`VISION.md`](VISION.md). Where this file and VISION disagree, VISION
+> wins; where this file and the code disagree, the canon wins and the code is the bug.
 
 It exists so a contributor (human, weak AI, strong AI) can answer two questions
 without reading source:
