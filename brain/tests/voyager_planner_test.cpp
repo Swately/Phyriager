@@ -12,6 +12,7 @@
 //   T5 — honest no-plan: an unreachable goal (bedrock — no recipe, not gatherable) → NoPlan.
 //
 // No Ollama, no SHM transport, no Minecraft — pure logic over RawPerception PODs + the data files.
+#include "voyager/ProjectPaths.hpp"   // PHYRIAGER_DATA_VERSION — one place for the data version
 #include "voyager/ItemTable.hpp"
 #include "voyager/RecipeBook.hpp"
 #include "voyager/RecipePlanner.hpp"
@@ -63,8 +64,8 @@ int main() {
     RecipeBook book;
     const char* it_env = std::getenv("PHYRIAGER_ITEMTABLE_JSON");
     const char* rc_env = std::getenv("PHYRIAGER_RECIPES_JSON");
-    const char* it_path = it_env ? it_env : "G:/phyriad/apps/voyager_agent/data/item_table_26.1.2.json";
-    const char* rc_path = rc_env ? rc_env : "G:/phyriad/apps/voyager_agent/data/recipes_26.1.2.json";
+    const char* it_path = it_env ? it_env : paths::temp_data_file("item_table");
+    const char* rc_path = rc_env ? rc_env : paths::temp_data_file("recipes");
 
     const bool it_ok = items.load(it_path);
     if (!it_ok) {

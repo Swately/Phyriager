@@ -14,6 +14,7 @@
 //   T10 the sensible sustain path: with the live inventory + an unmet torch/iron registry, the
 //       maintenance selector returns a real goal and its WorldGraph plan is an actionable furnace/iron
 //       chain (Mine/Smelt/Craft), never Done.
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/MaintenanceGoals.hpp"
 #include "voyager/ShmChannels.hpp"
 #include "voyager/ItemTable.hpp"
@@ -60,10 +61,10 @@ void progression_frontier_tests() {
     ItemTable  items;
     RecipeBook recipes;
     const char* dir = std::getenv("PHYRIAGER_DATA_DIR");
-    if (!dir) dir = "G:/Phyriager/brain/data";   // fork data dir (advancements_full lives here)
+    if (!dir) dir = paths::data_dir();   // fork data dir (advancements_full lives here)
     char itp[640], rcp[640];
-    std::snprintf(itp, sizeof(itp), "%s/item_table_26.1.2.json", dir);
-    std::snprintf(rcp, sizeof(rcp), "%s/recipes_26.1.2.json", dir);
+    std::snprintf(itp, sizeof(itp), "%s/item_table_" PHYRIAGER_DATA_VERSION ".json", dir);
+    std::snprintf(rcp, sizeof(rcp), "%s/recipes_" PHYRIAGER_DATA_VERSION ".json", dir);
     if (!items.load(itp))          { std::printf("  data absent at '%s' — skip T8/T9/T10 (graceful)\n", itp); return; }
     if (!recipes.load(rcp, items)) { std::printf("  recipes absent — skip T8/T9/T10 (graceful)\n"); return; }
     WorldGraph wg;

@@ -21,6 +21,7 @@
 //                      each step) NEVER does; an active MLG suppresses it.
 //   PREEMPTION     (h) a survival urgency > the lease preempts the script and does NOT touch `out`.
 //   ZERO-ALLOC     (i) operator-new counter across the tick path == 0 (measured, not assumed).
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/MotionScript.hpp"
 #include "voyager/ShmChannels.hpp"
 
@@ -127,12 +128,12 @@ ms::CooldownTable load_cooldowns_any(bool& loaded) {
     ms::CooldownTable tab;
     const char* env = std::getenv("PHYRIAGER_DATA_DIR");
     char envpath[512] = {};
-    if (env && *env) std::snprintf(envpath, sizeof(envpath), "%s/weapon_cooldowns_26.1.2.json", env);
+    if (env && *env) std::snprintf(envpath, sizeof(envpath), "%s/weapon_cooldowns_" PHYRIAGER_DATA_VERSION ".json", env);
     const char* candidates[] = {
         envpath[0] ? envpath : nullptr,
-        "brain/data/weapon_cooldowns_26.1.2.json",
-        "../brain/data/weapon_cooldowns_26.1.2.json",
-        "G:/Phyriager/brain/data/weapon_cooldowns_26.1.2.json",
+        "brain/data/weapon_cooldowns_" PHYRIAGER_DATA_VERSION ".json",
+        "../brain/data/weapon_cooldowns_" PHYRIAGER_DATA_VERSION ".json",
+        paths::temp_data_file("weapon_cooldowns"),
     };
     loaded = false;
     for (const char* c : candidates) {

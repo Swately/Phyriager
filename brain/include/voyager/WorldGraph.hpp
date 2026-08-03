@@ -152,7 +152,7 @@ public:
     WorldGraph& operator=(const WorldGraph&) = delete;
 
     // Cold: build the unified graph from the shipped tables + the world tables under `data_dir`
-    // (nullptr → "G:/Phyriager/brain/data"). Both `items` and `recipes` must outlive this
+    // (nullptr → paths::data_dir()). Both `items` and `recipes` must outlive this
     // (non-owning). Returns false if the core tables are empty (honest degrade → plan yields NoPlan).
     // Missing optional files (fuels/mobs/depth/advancements) degrade gracefully (fewer producers).
     [[nodiscard]] bool build(const ItemTable& items, const RecipeBook& recipes,

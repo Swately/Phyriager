@@ -10,6 +10,7 @@
 //      picked up) instead of a premature fail; a real deterministic miss still fails.
 //
 // No Ollama, no SHM transport, no Minecraft — pure logic over RawPerception PODs.
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/DropKnowledge.hpp"
 #include "voyager/VerifierHolon.hpp"
 #include "voyager/AgentBlackboard.hpp"
@@ -85,7 +86,7 @@ static void test_T1_baked_queries() {
 static void test_T2_load_provenance() {
     DropKnowledge dk;
     const char* env = std::getenv("PHYRIAGER_DROPS_JSON");
-    const char* path = env ? env : "G:/Phyriager/brain/data/block_drops_26.1.2.json";
+    const char* path = env ? env : paths::temp_data_file("block_drops");
     const bool ok = dk.load(path);
     if (!ok) {
         std::printf("  T2: data file not found at '%s' — baked table still valid (honest degrade)\n", path);

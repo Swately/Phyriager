@@ -6,6 +6,7 @@
 // MINE + GATHER) with counts; the bug-2 invariant holds across smelting fuel + tool tiers; an
 // unreachable goal is an honest NoPlan; the FR-11 craft subset still works; and plan() is zero-alloc
 // (verified by a global operator-new counter, not assumed).
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/ItemTable.hpp"
 #include "voyager/RecipeBook.hpp"
 #include "voyager/WorldGraph.hpp"
@@ -60,10 +61,10 @@ int main() {
     ItemTable  items;
     RecipeBook recipes;
     const char* dir = std::getenv("PHYRIAGER_DATA_DIR");
-    if (!dir) dir = "G:/Phyriager/brain/data";   // fork data dir (holds legacy + the P2/P3 harvested tables)
+    if (!dir) dir = paths::data_dir();   // fork data dir (holds legacy + the P2/P3 harvested tables)
     char itp[640], rcp[640];
-    std::snprintf(itp, sizeof(itp), "%s/item_table_26.1.2.json", dir);
-    std::snprintf(rcp, sizeof(rcp), "%s/recipes_26.1.2.json", dir);
+    std::snprintf(itp, sizeof(itp), "%s/item_table_" PHYRIAGER_DATA_VERSION ".json", dir);
+    std::snprintf(rcp, sizeof(rcp), "%s/recipes_" PHYRIAGER_DATA_VERSION ".json", dir);
     if (!items.load(itp)) { std::printf("  item table absent at '%s' — skip\n", itp); return 0; }
     if (!recipes.load(rcp, items)) { std::printf("  recipes absent — skip\n"); return 0; }
 
@@ -400,7 +401,7 @@ int main() {
         };
         Snap before[3], after[3];
         capture(before);
-        const bool ld = wg.load_measured_costs("G:/Phyriager/__no_such_costs_file__.json");
+        const bool ld = wg.load_measured_costs("__no_such_costs_file__.json");
         check(!ld, "T14a: load_measured_costs(missing path) → false (no data)");
         capture(after);
         bool same = true;
@@ -481,8 +482,9 @@ int main() {
         }
         check(f != nullptr, "T17a: synthetic telemetry written");
         char outdir[700]; std::snprintf(outdir, sizeof(outdir), "%s/t17_out", tmpdir);
+        char tool[700]; paths::join(tool, sizeof(tool), "tools/costs_aggregate.py");
         char cmd[2048]; std::snprintf(cmd, sizeof(cmd),
-            "python \"G:/Phyriager/tools/costs_aggregate.py\" \"%s\" --out \"%s\"", telpath, outdir);
+            "python \"%s\" \"%s\" --out \"%s\"", tool, telpath, outdir);
         const int rc = std::system(cmd);
         if (rc != 0) {
             std::printf("  T17 SKIP: python unavailable / tool failed (rc=%d)\n", rc);

@@ -5,6 +5,7 @@
 // nearest filters (kind/ref/tier/dist), mark_consumed, save→load round-trip exact,
 // and zero-alloc on the hot path (measured via a global new/delete counter, D-2).
 // No Ollama, no SHM, no Minecraft — pure data-structure tests over Landmark PODs.
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/LandmarkMemory.hpp"
 
 #include <cmath>
@@ -206,7 +207,7 @@ static void test_mark_consumed() {
 static void test_save_load() {
     std::puts("--- T6: save/load round-trip ---");
     // Use a temp path in the local working area.
-    const char* tmp = "G:/phyriad/apps/voyager_agent/data/landmarks_test_tmp.json";
+    const char* tmp = paths::temp_fixture("landmarks_test_tmp.json");
 
     LandmarkMemory store;
     const std::uint32_t tick = 9999u;
@@ -252,7 +253,7 @@ static void test_save_load() {
 
     // Missing file → empty store (not an error).
     LandmarkMemory empty;
-    check(empty.load("G:/nonexistent/landmarks.json"), "T6o: load of missing file returns true");
+    check(empty.load("__no_such_dir__/landmarks.json"), "T6o: load of missing file returns true");
     check(empty.size() == 0,                           "T6p: missing file → empty store");
 
     // Clean up temp file.

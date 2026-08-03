@@ -9,6 +9,7 @@
 // T5 — block_id == 0 (beyond discern distance) still chops by coarse cat (the mod gates id by range).
 //
 // No Ollama, no SHM transport, no Minecraft — pure logic over RawPerception PODs.
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/BlockTable.hpp"
 #include "voyager/ShmDataTap.hpp"
 #include "voyager/ShmChannels.hpp"
@@ -45,7 +46,7 @@ inline int cell(int r, int c) { return r * shm::RawPerception::kVisCols + c; }
 static void test_T1_blocktable_load() {
     BlockTable bt;
     const char* env = std::getenv("PHYRIAGER_BLOCKTABLE_JSON");
-    const char* path = env ? env : "G:/Phyriager/brain/data/block_table_26.1.2.json";
+    const char* path = env ? env : paths::temp_data_file("block_table");
     const bool ok = bt.load(path);
     if (!ok) {
         std::printf("  T1: block table not found at '%s' — skipping (chop-aim tests below still run)\n", path);

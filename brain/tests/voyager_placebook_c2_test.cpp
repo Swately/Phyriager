@@ -11,6 +11,7 @@
 //   §5 revisit a now-mined-out vein (localmap cell = AIR) → CONSUMED → recall skips it.
 //   §6 ZERO-ALLOC: no heap allocation inside populate+recall+revisit (D-2; operator-new sentinel).
 // Honesty: every coord is a perceived fan-ray hit or a known localmap cell — never fabricated.
+#include "voyager/ProjectPaths.hpp"   // PHYRIAGER_DATA_VERSION — one place for the data version
 #include "voyager/LandmarkMemory.hpp"
 #include "voyager/LandmarkWiring.hpp"
 #include "voyager/ShmChannels.hpp"
@@ -284,7 +285,7 @@ int main() {
 
     BlockTable bt;
     const char* bt_path = std::getenv("PHYRIAGER_BLOCKTABLE_JSON");
-    if (!bt_path) bt_path = "G:/phyriad/apps/voyager_agent/data/block_table_26.1.2.json";
+    if (!bt_path) bt_path = paths::temp_data_file("block_table");
     if (!bt.load(bt_path)) {
         std::printf("  [FAIL] could not load block table from %s (needed for ore tiers)\n", bt_path);
         return 1;

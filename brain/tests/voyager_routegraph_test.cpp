@@ -8,6 +8,7 @@
 // capacity rejects loudly with no silent overwrite. Plus a measured (not assumed) zero-alloc check
 // on the query path, per the design contract. Pure data-structure tests — no MockWorld, no SHM,
 // no Ollama, no Minecraft.
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/RouteGraph.hpp"
 
 #include <cmath>
@@ -40,7 +41,7 @@ void check(bool cond, const char* what) {
 void state_path(const char* world, char* out, std::size_t cap) {
     const char* env = std::getenv("PHYRIAGER_STATE_DIR");
     char dir[400];
-    std::snprintf(dir, sizeof(dir), "%s", (env && env[0]) ? env : "G:/Phyriager/state");
+    std::snprintf(dir, sizeof(dir), "%s", (env && env[0]) ? env : paths::state_dir());
     std::snprintf(out, cap, "%s/routes_%s.v%d.json", dir, world, RouteGraph::kFormatVersion);
 }
 } // namespace
@@ -187,7 +188,7 @@ static void test_corrupt_and_missing() {
     // Write garbage — not RouteGraph's JSON format at all — directly to the target path.
     char dir[400];
     const char* env = std::getenv("PHYRIAGER_STATE_DIR");
-    std::snprintf(dir, sizeof(dir), "%s", (env && env[0]) ? env : "G:/Phyriager/state");
+    std::snprintf(dir, sizeof(dir), "%s", (env && env[0]) ? env : paths::state_dir());
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     std::FILE* f = std::fopen(path, "wb");

@@ -16,6 +16,7 @@
 // Phase C (real WorldGraph, skipped if data absent) — plan_backward_cost + the risk WeightFn:
 //   (h) goal raw_iron, stone pickaxe held, NO armour → wp.method == MineBranch (safe)
 //   (i) same goal, FULL armour + water bucket        → wp.method == MineDigDown (fast) — the risk flip
+#include "voyager/ProjectPaths.hpp"   // PHYRIAGER_DATA_VERSION — one place for the data version
 #include "voyager/ObtainExecutor.hpp"
 #include "voyager/WorldGraph.hpp"
 #include "voyager/ItemTable.hpp"
@@ -440,10 +441,10 @@ void test_zero_alloc() {
 void test_risk_pick() {
     ItemTable items; RecipeBook recipes;
     const char* dir = std::getenv("PHYRIAGER_DATA_DIR");
-    if (!dir) dir = "G:/phyriad/apps/voyager_agent/data";
+    if (!dir) dir = paths::data_dir();
     char itp[640], rcp[640];
-    std::snprintf(itp, sizeof(itp), "%s/item_table_26.1.2.json", dir);
-    std::snprintf(rcp, sizeof(rcp), "%s/recipes_26.1.2.json", dir);
+    std::snprintf(itp, sizeof(itp), "%s/item_table_" PHYRIAGER_DATA_VERSION ".json", dir);
+    std::snprintf(rcp, sizeof(rcp), "%s/recipes_" PHYRIAGER_DATA_VERSION ".json", dir);
     if (!items.load(itp) || !recipes.load(rcp, items)) {
         std::printf("  [Phase C] data absent — skipping the live risk-pick test (Phase B still gates it)\n");
         return;

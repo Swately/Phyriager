@@ -103,7 +103,7 @@ public:
     EventLog& operator=(const EventLog&) = delete;
 
     // Cold: open telemetry/events_<runstamp>.jsonl (runstamp = local wall clock at this call,
-    // YYYYMMDD_HHMMSS). Directory = env PHYRIAGER_TELEMETRY_DIR, else "G:/Phyriager/telemetry"
+    // YYYYMMDD_HHMMSS). Directory = env PHYRIAGER_TELEMETRY_DIR, else <project root>/telemetry (ProjectPaths.hpp)
     // (created if missing). Returns false on failure → the log stays closed (emits are no-ops).
     [[nodiscard]] bool open() noexcept;
     [[nodiscard]] bool is_open() const noexcept { return f_ != nullptr; }

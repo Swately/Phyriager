@@ -11,6 +11,7 @@
 //
 // No Ollama, no SHM, no Minecraft — pure data-structure tests. The WorldGraph is built once from
 // the shipped data tables for the goal-relevance check (cold path; not measured for zero-alloc).
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/InventoryUtility.hpp"
 #include "voyager/WorldGraph.hpp"
 #include "voyager/ItemTable.hpp"
@@ -88,12 +89,12 @@ struct GraphFixture {
     WorldGraph wg;
     bool       ready = false;
     GraphFixture() {
-        const char* itf = "G:/Phyriager/brain/data/item_table_26.1.2.json";
-        const char* rbf = "G:/Phyriager/brain/data/recipes_26.1.2.json";
+        const char* itf = paths::temp_data_file("item_table");
+        const char* rbf = paths::temp_data_file("recipes");
         const bool it_ok = items.load(itf);
         const bool rb_ok = it_ok ? recipes.load(rbf, items) : false;
         (void)rb_ok;
-        if (it_ok) ready = wg.build(items, recipes, "G:/Phyriager/brain/data");
+        if (it_ok) ready = wg.build(items, recipes, paths::data_dir());
     }
 };
 

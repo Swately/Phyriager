@@ -47,6 +47,10 @@ endforeach()
 # The lib is STATIC so the test executables below link it without duplicate symbols.
 # Build fails until S2 and S3 land their .cpp paths — expected (supervisor builds).
 add_library(phyriad_voyager_agent_lib STATIC
+    # Project-root resolution — every default path derives from the running executable
+    # (2026-08-02: replaced 36 hardcoded `G:/Phyriager/...` defaults across 17 files).
+    src/ProjectPaths.cpp
+
     # S2 — action tools (CapabilityTag::GAME_ACTION)
     src/tools/place_block.cpp
     src/tools/break_block.cpp

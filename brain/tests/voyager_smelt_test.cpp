@@ -12,6 +12,7 @@
 //       the craft_item path) — the field exists at @104 and carries the ingot id.
 //   T3  Honesty / bug-2 over fuel: same goal but NO fuel → the next step is NOT smelt (it goes to
 //       obtain fuel; nothing is conjured), so smelt_item stays 0.
+#include "voyager/ProjectPaths.hpp"   // PHYRIAGER_DATA_VERSION — one place for the data version
 #include "voyager/ItemTable.hpp"
 #include "voyager/RecipeBook.hpp"
 #include "voyager/WorldGraph.hpp"
@@ -70,10 +71,10 @@ int main() {
     ItemTable  items;
     RecipeBook recipes;
     const char* dir = std::getenv("PHYRIAGER_DATA_DIR");
-    if (!dir) dir = "G:/phyriad/apps/voyager_agent/data";
+    if (!dir) dir = paths::data_dir();
     char itp[640], rcp[640];
-    std::snprintf(itp, sizeof(itp), "%s/item_table_26.1.2.json", dir);
-    std::snprintf(rcp, sizeof(rcp), "%s/recipes_26.1.2.json", dir);
+    std::snprintf(itp, sizeof(itp), "%s/item_table_" PHYRIAGER_DATA_VERSION ".json", dir);
+    std::snprintf(rcp, sizeof(rcp), "%s/recipes_" PHYRIAGER_DATA_VERSION ".json", dir);
     if (!items.load(itp))          { std::printf("  item table absent at '%s' — skip the graph tests\n", itp);
                                      return failures == 0 ? 0 : 1; }
     if (!recipes.load(rcp, items)) { std::printf("  recipes absent — skip the graph tests\n");

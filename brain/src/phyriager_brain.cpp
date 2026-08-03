@@ -13,6 +13,7 @@
 // the DataTap backend swaps to the cross-process SHM backend. Requires qwen3:14b on
 // Ollama (localhost:11434). Ctrl+C joins the async worker and unmaps the regions.
 #include "voyager/ShmChannels.hpp"
+#include "voyager/ProjectPaths.hpp"   // paths::* — every default derives from the executable
 #include "voyager/ShmDataTap.hpp"
 #include "voyager/ReflexHolon.hpp"
 #include "voyager/VerifierHolon.hpp"
@@ -176,14 +177,19 @@ int main() {
     //    route graph + context-keyed lessons, wired into the live loop. Each DEGRADES to today's
     //    behavior when its input is absent (no save dir / no lessons file / empty route graph) — the
     //    brain runs exactly as before in mock/no-game contexts. All construction is COLD (startup).
-    const char* world_dir = std::getenv("PHYRIAGER_WORLD_DIR");
-    if (!world_dir || !world_dir[0])
-        world_dir = "C:/Users/Swately/AppData/Roaming/PrismLauncher/instances/"
-                    "Fabulously Optimized(1)/.minecraft/saves/Phyriager";   // the live instance world
+    // NO DEFAULTS HERE, deliberately: the save directory and the account UUID are per-installation
+    // and per-person. They used to default to this author's Prism instance path and Minecraft
+    // account UUID, which is meaningless (and a privacy leak) for anyone else running the bot.
+    // Unset simply means "no save read-back" — the degradation this block already supports.
+    const char* world_dir   = std::getenv("PHYRIAGER_WORLD_DIR");
     const char* player_uuid = std::getenv("PHYRIAGER_PLAYER_UUID");
-    if (!player_uuid || !player_uuid[0]) player_uuid = "0b0c5cc9-f109-4755-8683-b505f6a54572";
-    const char* state_dir = std::getenv("PHYRIAGER_STATE_DIR");
-    if (!state_dir || !state_dir[0]) state_dir = "G:/Phyriager/state";
+    if (!world_dir   || !world_dir[0])   world_dir   = "";
+    if (!player_uuid || !player_uuid[0]) player_uuid = "";
+    if (!world_dir[0] || !player_uuid[0]) {
+        std::fprintf(stderr, "[brain] save read-back OFF — set PHYRIAGER_WORLD_DIR and "
+                             "PHYRIAGER_PLAYER_UUID to enable advancement/stat progress reading\n");
+    }
+    const char* state_dir = paths::state_dir();   // $PHYRIAGER_STATE_DIR, else <root>/state
     // world key = the trailing path component of the world dir (routes_<key>.vN.json filename).
     char world_key[128];
     {
@@ -200,13 +206,13 @@ int main() {
         char commit[64] = "unknown";
         if (const char* bc = std::getenv("PHYRIAGER_BUILD_COMMIT"); bc && bc[0]) {
             std::snprintf(commit, sizeof(commit), "%s", bc);
-        } else if (std::FILE* hf = std::fopen("G:/Phyriager/.git/HEAD", "rb")) {
+        } else if (char ghp[512]; std::FILE* hf = std::fopen(paths::join(ghp, sizeof(ghp), ".git/HEAD"), "rb")) {
             char head[256] = {}; const std::size_t hn = std::fread(head, 1, sizeof(head) - 1, hf); std::fclose(hf);
             head[hn] = '\0';
             for (char* q = head; *q; ++q) if (*q == '\n' || *q == '\r') { *q = '\0'; break; }
             if (std::strncmp(head, "ref: ", 5) == 0) {   // symbolic HEAD → resolve the ref file
                 char refpath[320];
-                std::snprintf(refpath, sizeof(refpath), "G:/Phyriager/.git/%s", head + 5);
+                std::snprintf(refpath, sizeof(refpath), "%s/.git/%s", paths::root(), head + 5);
                 if (std::FILE* rf = std::fopen(refpath, "rb")) {
                     char sha[64] = {}; const std::size_t sn = std::fread(sha, 1, sizeof(sha) - 1, rf); std::fclose(rf);
                     sha[sn] = '\0';
@@ -288,8 +294,8 @@ int main() {
     DropKnowledge drops;
     {
         const char* drops_path = std::getenv("PHYRIAGER_DROPS_JSON");
-        if (!drops_path)
-            drops_path = "G:/Phyriager/brain/data/block_drops_26.1.2.json";   // P4 repoint: fork data dir
+        static char s_drops[512];
+        if (!drops_path) drops_path = paths::data_file(s_drops, sizeof(s_drops), "block_drops");
         const bool ok = drops.load(drops_path);
         std::printf("[brain] drop-knowledge: %s (%s, %u tables) — outcome-aware verifier %s\n",
                     ok ? "loaded" : "baked-fallback",
@@ -303,8 +309,8 @@ int main() {
     BlockTable block_table;
     {
         const char* bt_path = std::getenv("PHYRIAGER_BLOCKTABLE_JSON");
-        if (!bt_path)
-            bt_path = "G:/Phyriager/brain/data/block_table_26.1.2.json";   // P4 repoint: fork data dir
+        static char s_bt[512];
+        if (!bt_path) bt_path = paths::data_file(s_bt, sizeof(s_bt), "block_table");
         const bool ok = block_table.load(bt_path);
         std::printf("[brain] block-table: %s (%s, %u blocks) — fine identity %s\n",
                     ok ? "loaded" : "absent",
@@ -322,9 +328,11 @@ int main() {
     static RecipeBook recipe_book;
     {
         const char* it_path = std::getenv("PHYRIAGER_ITEMTABLE_JSON");
-        if (!it_path) it_path = "G:/Phyriager/brain/data/item_table_26.1.2.json";   // P4 repoint: fork data dir
+        static char s_it[512];
+        if (!it_path) it_path = paths::data_file(s_it, sizeof(s_it), "item_table");
         const char* rc_path = std::getenv("PHYRIAGER_RECIPES_JSON");
-        if (!rc_path) rc_path = "G:/Phyriager/brain/data/recipes_26.1.2.json";   // P4 repoint: fork data dir
+        static char s_rc[512];
+        if (!rc_path) rc_path = paths::data_file(s_rc, sizeof(s_rc), "recipes");
         const bool it_ok = item_tbl.load(it_path);
         const bool rc_ok = recipe_book.load(rc_path, item_tbl);
         std::printf("[brain] item-table: %s (%u items); recipe-book: %s (%u recipes)\n",
@@ -420,7 +428,8 @@ int main() {
     // save() periodically + on shutdown. lmwire::kPickaxeTier is parallel to pickaxe_ids' order above.
     LandmarkMemory landmarks;
     const char* lm_path = std::getenv("PHYRIAGER_LANDMARKS_JSON");
-    if (!lm_path) lm_path = "G:/Phyriager/brain/data/landmarks.json";   // P4 repoint: fork data dir
+    static char s_lm[512];
+    if (!lm_path) { std::snprintf(s_lm, sizeof(s_lm), "%s/landmarks.json", paths::data_dir()); lm_path = s_lm; }
     const bool lm_loaded = landmarks.load(lm_path);   // tolerant of a missing file (fresh start)
     std::printf("[brain] landmark place-book: %s (%d known) from %s\n",
                 lm_loaded ? "loaded" : "fresh (no file yet)", landmarks.size(), lm_path);
@@ -428,7 +437,8 @@ int main() {
     // P4 repoint: the mind-dashboard JSON sink → the fork's tools/mindview/ (was the stale
     // G:/phyriad/apps/voyager_agent/tools/mindview path). Override with PHYRIAGER_MINDVIEW_JSON.
     const char* mindview_path = std::getenv("PHYRIAGER_MINDVIEW_JSON");
-    if (!mindview_path) mindview_path = "G:/Phyriager/tools/mindview/phyriager_mind.json";
+    static char s_mv[512];
+    if (!mindview_path) mindview_path = paths::join(s_mv, sizeof(s_mv), "tools/mindview/phyriager_mind.json");
 
     // Foundation B0 localmap reader: OPEN the honest 3-D local map the mod publishes (coarse cat).
     // Non-fatal (older mod → absent → fan-only populate). The ~115 KB snapshot is ONE static buffer
@@ -463,8 +473,8 @@ int main() {
         // Honest degrade if the data file is missing: the table keeps its bare-hand default.
         const char* dd = std::getenv("PHYRIAGER_DATA_DIR");
         char cdpath[512];
-        std::snprintf(cdpath, sizeof(cdpath), "%s/weapon_cooldowns_26.1.2.json",
-                      (dd && *dd) ? dd : "G:/Phyriager/brain/data");
+        std::snprintf(cdpath, sizeof(cdpath), "%s/weapon_cooldowns_%s.json",
+                      (dd && *dd) ? dd : paths::data_dir(), paths::kDataVersion);
         const bool okcd = motionscript::load_cooldowns(cdpath, ms_cooldowns);
         std::printf("[brain] weapon cooldowns: %s (%u rows, hand=%u)\n",
                     okcd ? cdpath : "DEFAULT (file missing → hand only)",

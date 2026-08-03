@@ -17,6 +17,7 @@
 // Dogmas: D-2 (built once cold; plan() zero-alloc over the PIMPL arenas), D-4 fixed caps, D-7 noexcept,
 // D-12 (reuses search + the FR-9/10/11 tables), D-13/honesty.
 #include "voyager/WorldGraph.hpp"
+#include "voyager/ProjectPaths.hpp"   // paths::data_dir() — derived, not a drive letter
 #include "voyager/ItemTable.hpp"
 #include "voyager/RecipeBook.hpp"
 #include "voyager/SpeciesChoice.hpp"   // bug 1: canonical_species — deterministic Or-group resolution
@@ -801,7 +802,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
 
     char base[512];
     if (data_dir && data_dir[0]) std::snprintf(base, sizeof(base), "%s", data_dir);
-    else std::snprintf(base, sizeof(base), "G:/Phyriager/brain/data");   // P4 repoint: fork data dir
+    else std::snprintf(base, sizeof(base), "%s", paths::data_dir());   // derived, never a drive letter
     char path[640];
 
     // ── block_table → name → {mine tool, tier rank} (temp parse into a parallel array) ──────────
@@ -809,7 +810,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
     static std::uint8_t s_bt_pick[kMaxBlocks];   // 1 = mine==pickaxe (tool-gated)
     static std::uint8_t s_bt_tier[kMaxBlocks];   // required tool rank
     std::uint16_t bt_n = 0u;
-    std::snprintf(path, sizeof(path), "%s/block_table_26.1.2.json", base);
+    std::snprintf(path, sizeof(path), "%s/block_table_" PHYRIAGER_DATA_VERSION ".json", base);
     if (read_file(path) > 0u) {
         const char* bk_obj = std::strstr(s_wg_buf, "\"blocks\":");
         const char* p = bk_obj ? std::strchr(bk_obj, '{') : nullptr;
@@ -852,12 +853,12 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
         if (lb && ub) return (std::atoi(lb + 8) + std::atoi(ub + 8)) / 2;
         return 0;
     };
-    const bool have_depth = (std::snprintf(path, sizeof(path), "%s/resource_depth_26.1.2.json", base) > 0)
+    const bool have_depth = (std::snprintf(path, sizeof(path), "%s/resource_depth_" PHYRIAGER_DATA_VERSION ".json", base) > 0)
                             && read_file(path) > 0u;
     (void)have_depth;   // s_wg_buf now holds resource_depth for depth_lookup below (parsed inline)
 
     // ── block_drops → item ← block (normal, non-silk drop); fill mine_of ────────────────────────
-    std::snprintf(path, sizeof(path), "%s/block_drops_26.1.2.json", base);
+    std::snprintf(path, sizeof(path), "%s/block_drops_" PHYRIAGER_DATA_VERSION ".json", base);
     if (read_file(path) > 0u) {
         const char* o = std::strstr(s_wg_buf, "\"drops\":");
         const char* p = o ? std::strchr(o, '{') : nullptr;
@@ -902,7 +903,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
         }
     }
     // depth pass (re-read resource_depth, fill locate_y for mineables whose block we know)
-    if (std::snprintf(path, sizeof(path), "%s/resource_depth_26.1.2.json", base) > 0 && read_file(path) > 0u) {
+    if (std::snprintf(path, sizeof(path), "%s/resource_depth_" PHYRIAGER_DATA_VERSION ".json", base) > 0 && read_file(path) > 0u) {
         // For each ore item with a mine source, look its block up by re-deriving the block name is not
         // stored; instead set locate_y for the well-known deep ores by the drop item's source block.
         // (We kept block_cat but not the block name; resource_depth is keyed by block. We look up the
@@ -919,7 +920,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
     }
 
     // ── entity_drops → item ← mob (first mob); fill mob_of + mob_name ───────────────────────────
-    std::snprintf(path, sizeof(path), "%s/entity_drops_26.1.2.json", base);
+    std::snprintf(path, sizeof(path), "%s/entity_drops_" PHYRIAGER_DATA_VERSION ".json", base);
     if (read_file(path) > 0u) {
         const char* o = std::strstr(s_wg_buf, "\"drops\":");
         const char* p = o ? std::strchr(o, '{') : nullptr;
@@ -950,7 +951,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
     }
 
     // ── advancements (story/*) → {parent, criteria item ids} ────────────────────────────────────
-    std::snprintf(path, sizeof(path), "%s/advancements_26.1.2.json", base);
+    std::snprintf(path, sizeof(path), "%s/advancements_" PHYRIAGER_DATA_VERSION ".json", base);
     if (read_file(path) > 0u) {
         const char* o = std::strstr(s_wg_buf, "\"advancements\":");
         const char* p = o ? std::strchr(o, '{') : nullptr;
@@ -1089,7 +1090,7 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
     // (1) TAGS — only those recipes_all references (pre-scan), harvested from tags_items + tags_blocks.
     static char   s_ref_tags[128][48];
     std::uint16_t n_ref = 0u;
-    std::snprintf(path, sizeof(path), "%s/recipes_all_26.1.2.json", base);
+    std::snprintf(path, sizeof(path), "%s/recipes_all_" PHYRIAGER_DATA_VERSION ".json", base);
     if (read_file(path) > 0u) {                        // pass 1: collect referenced tag names
         const char* p = s_wg_buf;
         while ((p = std::strstr(p, "\"tag\":")) != nullptr && n_ref < 128u) {
@@ -1145,11 +1146,11 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
             p = oe + 1;
         }
     };
-    load_tags("tags_items_26.1.2.json");
-    load_tags("tags_blocks_26.1.2.json");
+    load_tags("tags_items_" PHYRIAGER_DATA_VERSION ".json");
+    load_tags("tags_blocks_" PHYRIAGER_DATA_VERSION ".json");
 
     // (2) RECIPES_ALL — a JAR producer per recipe (all types; station-aware method + tag ingredients).
-    std::snprintf(path, sizeof(path), "%s/recipes_all_26.1.2.json", base);
+    std::snprintf(path, sizeof(path), "%s/recipes_all_" PHYRIAGER_DATA_VERSION ".json", base);
     if (read_file(path) > 0u) {
         const char* arr = std::strstr(s_wg_buf, "\"recipes\":");
         const char* ab  = arr ? std::strchr(arr, '[') : nullptr;
@@ -1302,15 +1303,15 @@ bool WorldGraph::build(const ItemTable& items, const RecipeBook& recipes, const 
             p = oe + 1;
         }
     };
-    load_loot("loot_blocks_26.1.2.json",   ObtainMethod::LootBlock);
-    load_loot("loot_entities_26.1.2.json", ObtainMethod::LootEntity);
-    load_loot("loot_chests_26.1.2.json",   ObtainMethod::LootChest);
-    load_loot("loot_gameplay_26.1.2.json", ObtainMethod::LootGameplay);
+    load_loot("loot_blocks_" PHYRIAGER_DATA_VERSION ".json",   ObtainMethod::LootBlock);
+    load_loot("loot_entities_" PHYRIAGER_DATA_VERSION ".json", ObtainMethod::LootEntity);
+    load_loot("loot_chests_" PHYRIAGER_DATA_VERSION ".json",   ObtainMethod::LootChest);
+    load_loot("loot_gameplay_" PHYRIAGER_DATA_VERSION ".json", ObtainMethod::LootGameplay);
 
     // (4) GOAL TABLE — every VISIBLE advancement (NOT under recipes/) → one goal node + its GoalSpec
     // checklist (one spec per criterion; the spec list IS the version-exact roster). Never drop one: a
     // 0-criteria visible advancement still gets a lone Interact spec (the 125 count is asserted).
-    std::snprintf(path, sizeof(path), "%s/advancements_full_26.1.2.json", base);
+    std::snprintf(path, sizeof(path), "%s/advancements_full_" PHYRIAGER_DATA_VERSION ".json", base);
     if (read_file(path) > 0u) {
         const char* arr = std::strstr(s_wg_buf, "\"advancements\":");
         const char* ab  = arr ? std::strchr(arr, '[') : nullptr;

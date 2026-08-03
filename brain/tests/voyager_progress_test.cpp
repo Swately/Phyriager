@@ -17,6 +17,7 @@
 //
 // No Ollama, no SHM, no Minecraft — pure file I/O over real fixtures + one runtime-generated
 // truncated copy for the torn-file gate.
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/ProgressReader.hpp"
 
 #include <cstdio>
@@ -39,9 +40,9 @@ void check(bool cond, const char* what) {
     else        { std::fprintf(stdout, "PASS: %s\n", what); }
 }
 
-const char* kAdvFixture   = "G:/Phyriager/brain/tests/fixtures/fixture_advancements_0b0c5cc9.json";
-const char* kStatsFixture = "G:/Phyriager/brain/tests/fixtures/fixture_stats_0b0c5cc9.json";
-const char* kTornPath     = "G:/Phyriager/brain/tests/fixtures/_tmp_torn_advancements.json";
+const char* kAdvFixture   = paths::temp_fixture("fixture_advancements_0b0c5cc9.json");
+const char* kStatsFixture = paths::temp_fixture("fixture_stats_0b0c5cc9.json");
+const char* kTornPath     = paths::temp_fixture("_tmp_torn_advancements.json");
 
 bool snapshot_has_done_id(const ProgressSnapshot& s, const char* id) {
     for (std::uint16_t i = 0u; i < s.done_count; ++i)
@@ -171,8 +172,8 @@ static void test_3_torn_file_keeps_last_good() {
 static void test_4_missing_file() {
     std::puts("--- 4: missing files -> MissingFile, empty snapshot, no crash ---");
     ProgressReader r;
-    r.set_paths("G:/Phyriager/brain/tests/fixtures/does_not_exist_advancements.json",
-                "G:/Phyriager/brain/tests/fixtures/does_not_exist_stats.json");
+    r.set_paths(paths::temp_fixture("does_not_exist_advancements.json"),
+                paths::temp_fixture("does_not_exist_stats.json"));
     const ProgressPollStatus st = r.poll(0u);
     check(st == ProgressPollStatus::MissingFile, "4a: nonexistent paths report MissingFile");
 

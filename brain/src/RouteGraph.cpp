@@ -24,6 +24,7 @@
 // even though the outcome was bad. demote() applies a gentler multiplicative cut
 // (kDemoteConfidenceMult) for out-of-band distrust with no fresh measurement.
 #include "voyager/RouteGraph.hpp"
+#include "voyager/ProjectPaths.hpp"   // paths::state_dir() — derived, not a drive letter
 
 #include <phyriad/search/Search.hpp>
 #include <phyriad/search/SearchArena.hpp>
@@ -209,9 +210,8 @@ bool RouteGraph::edge_stats(PlaceId a, PlaceId b, RouteEdgeStats* out) const noe
 // ── persistence ──────────────────────────────────────────────────────────────────────────────
 namespace {
 void state_path(const char* world, char* out, std::size_t cap) noexcept {
-    const char* env = std::getenv("PHYRIAGER_STATE_DIR");
     char dir[400];
-    std::snprintf(dir, sizeof(dir), "%s", (env && env[0]) ? env : "G:/Phyriager/state");
+    std::snprintf(dir, sizeof(dir), "%s", paths::state_dir());
     std::snprintf(out, cap, "%s/routes_%s.v%d.json", dir, world, RouteGraph::kFormatVersion);
 }
 } // namespace
@@ -219,9 +219,8 @@ void state_path(const char* world, char* out, std::size_t cap) noexcept {
 bool RouteGraph::save(const char* world) const noexcept {
     if (!world || !world[0]) return false;
 
-    const char* env = std::getenv("PHYRIAGER_STATE_DIR");
     char dir[400];
-    std::snprintf(dir, sizeof(dir), "%s", (env && env[0]) ? env : "G:/Phyriager/state");
+    std::snprintf(dir, sizeof(dir), "%s", paths::state_dir());
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);   // best-effort; fopen below reports the real failure
 

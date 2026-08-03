@@ -9,6 +9,7 @@
 // method holds the same invariants as the originals: noexcept, no-op when closed, zero heap on the
 // emit path (fixed buffers + snprintf), free text escaped and bounded, controlled names verbatim.
 #include "voyager/EventLog.hpp"
+#include "voyager/ProjectPaths.hpp"   // paths::telemetry_dir() — derived, not a drive letter
 
 #include <chrono>
 #include <cstdlib>    // std::getenv, std::malloc, std::free
@@ -86,10 +87,10 @@ EventLog::~EventLog() noexcept { close(); }
 bool EventLog::open() noexcept {
     if (f_) return true;
 
-    const char* env = std::getenv("PHYRIAGER_TELEMETRY_DIR");
+    // $PHYRIAGER_TELEMETRY_DIR, else <project root>/telemetry — the root is derived from the
+    // running executable, never a hardcoded drive letter (ProjectPaths.hpp).
     char dir[400];
-    std::snprintf(dir, sizeof(dir), "%s",
-                  (env && env[0]) ? env : "G:/Phyriager/telemetry");
+    std::snprintf(dir, sizeof(dir), "%s", paths::telemetry_dir());
 
     // Cold: create the directory tree (ignore the error — fopen below reports the real failure).
     std::error_code ec;

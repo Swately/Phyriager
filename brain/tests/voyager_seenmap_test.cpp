@@ -13,6 +13,7 @@
 // ≥1); (g) the budget (D-11 — RSS of the full 256-chunk pool MEASURED, and zero heap allocs
 // on the resident steady-state path); (h) the two Python-generated ASCII-art fixtures loaded
 // and consumed (§S4 polyglot mandate). Pure data-structure tests — no MockWorld, no Ollama.
+#include "voyager/ProjectPaths.hpp"   // derived paths — no drive letters
 #include "voyager/SeenMap.hpp"
 #include "voyager/LocalNav.hpp"   // P1 (T9): re-run the FROZEN A* over the synthesized union payload
 
@@ -354,7 +355,7 @@ static bool load_fixture(const char* name, LocalMapPayload& out) {
     const char* env = std::getenv("SEENMAP_FIXTURE_DIR");
     char path[700];
     std::snprintf(path, sizeof(path), "%s/%s.bin",
-                  (env && env[0]) ? env : "G:/Phyriager/brain/tests/fixtures/seenmap", name);
+                  (env && env[0]) ? env : paths::temp_fixture("seenmap"), name);
     std::FILE* f = std::fopen(path, "rb");
     if (!f) { std::fprintf(stderr, "  (fixture not found: %s)\n", path); return false; }
     const std::size_t n = std::fread(&out, 1, sizeof(out), f);
