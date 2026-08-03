@@ -1,0 +1,8563 @@
+{
+"_count": 1113,
+"_source": "minecraft-client.jar",
+"drops": {
+"acacia_button": [
+{
+"chance": 1.0,
+"item": "acacia_button",
+"tool": null
+}
+],
+"acacia_door": [
+{
+"chance": 1.0,
+"item": "acacia_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"acacia_fence": [
+{
+"chance": 1.0,
+"item": "acacia_fence",
+"tool": null
+}
+],
+"acacia_fence_gate": [
+{
+"chance": 1.0,
+"item": "acacia_fence_gate",
+"tool": null
+}
+],
+"acacia_hanging_sign": [
+{
+"chance": 1.0,
+"item": "acacia_hanging_sign",
+"tool": null
+}
+],
+"acacia_leaves": [
+{
+"chance": 1.0,
+"item": "acacia_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.05,
+"item": "acacia_sapling",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+}
+],
+"acacia_log": [
+{
+"chance": 1.0,
+"item": "acacia_log",
+"tool": null
+}
+],
+"acacia_planks": [
+{
+"chance": 1.0,
+"item": "acacia_planks",
+"tool": null
+}
+],
+"acacia_pressure_plate": [
+{
+"chance": 1.0,
+"item": "acacia_pressure_plate",
+"tool": null
+}
+],
+"acacia_sapling": [
+{
+"chance": 1.0,
+"item": "acacia_sapling",
+"tool": null
+}
+],
+"acacia_shelf": [
+{
+"chance": 1.0,
+"item": "acacia_shelf",
+"tool": null
+}
+],
+"acacia_sign": [
+{
+"chance": 1.0,
+"item": "acacia_sign",
+"tool": null
+}
+],
+"acacia_slab": [
+{
+"chance": 1.0,
+"item": "acacia_slab",
+"tool": null
+}
+],
+"acacia_stairs": [
+{
+"chance": 1.0,
+"item": "acacia_stairs",
+"tool": null
+}
+],
+"acacia_trapdoor": [
+{
+"chance": 1.0,
+"item": "acacia_trapdoor",
+"tool": null
+}
+],
+"acacia_wood": [
+{
+"chance": 1.0,
+"item": "acacia_wood",
+"tool": null
+}
+],
+"activator_rail": [
+{
+"chance": 1.0,
+"item": "activator_rail",
+"tool": null
+}
+],
+"allium": [
+{
+"chance": 1.0,
+"item": "allium",
+"tool": null
+}
+],
+"amethyst_block": [
+{
+"chance": 1.0,
+"item": "amethyst_block",
+"tool": null
+}
+],
+"amethyst_cluster": [
+{
+"chance": 1.0,
+"item": "amethyst_cluster",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "amethyst_shard",
+"tool": "#cluster_max_harvestables"
+},
+{
+"chance": 1.0,
+"item": "amethyst_shard",
+"tool": null
+}
+],
+"ancient_debris": [
+{
+"chance": 1.0,
+"item": "ancient_debris",
+"tool": null
+}
+],
+"andesite": [
+{
+"chance": 1.0,
+"item": "andesite",
+"tool": null
+}
+],
+"andesite_slab": [
+{
+"chance": 1.0,
+"item": "andesite_slab",
+"tool": null
+}
+],
+"andesite_stairs": [
+{
+"chance": 1.0,
+"item": "andesite_stairs",
+"tool": null
+}
+],
+"andesite_wall": [
+{
+"chance": 1.0,
+"item": "andesite_wall",
+"tool": null
+}
+],
+"anvil": [
+{
+"chance": 1.0,
+"item": "anvil",
+"tool": null
+}
+],
+"attached_melon_stem": [
+{
+"chance": 1.0,
+"item": "melon_seeds",
+"tool": null
+}
+],
+"attached_pumpkin_stem": [
+{
+"chance": 1.0,
+"item": "pumpkin_seeds",
+"tool": null
+}
+],
+"azalea": [
+{
+"chance": 1.0,
+"item": "azalea",
+"tool": null
+}
+],
+"azalea_leaves": [
+{
+"chance": 1.0,
+"item": "azalea_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.05,
+"item": "azalea",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+}
+],
+"azure_bluet": [
+{
+"chance": 1.0,
+"item": "azure_bluet",
+"tool": null
+}
+],
+"bamboo": [
+{
+"chance": 1.0,
+"item": "bamboo",
+"tool": null
+}
+],
+"bamboo_block": [
+{
+"chance": 1.0,
+"item": "bamboo_block",
+"tool": null
+}
+],
+"bamboo_button": [
+{
+"chance": 1.0,
+"item": "bamboo_button",
+"tool": null
+}
+],
+"bamboo_door": [
+{
+"chance": 1.0,
+"item": "bamboo_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"bamboo_fence": [
+{
+"chance": 1.0,
+"item": "bamboo_fence",
+"tool": null
+}
+],
+"bamboo_fence_gate": [
+{
+"chance": 1.0,
+"item": "bamboo_fence_gate",
+"tool": null
+}
+],
+"bamboo_hanging_sign": [
+{
+"chance": 1.0,
+"item": "bamboo_hanging_sign",
+"tool": null
+}
+],
+"bamboo_mosaic": [
+{
+"chance": 1.0,
+"item": "bamboo_mosaic",
+"tool": null
+}
+],
+"bamboo_mosaic_slab": [
+{
+"chance": 1.0,
+"item": "bamboo_mosaic_slab",
+"tool": null
+}
+],
+"bamboo_mosaic_stairs": [
+{
+"chance": 1.0,
+"item": "bamboo_mosaic_stairs",
+"tool": null
+}
+],
+"bamboo_planks": [
+{
+"chance": 1.0,
+"item": "bamboo_planks",
+"tool": null
+}
+],
+"bamboo_pressure_plate": [
+{
+"chance": 1.0,
+"item": "bamboo_pressure_plate",
+"tool": null
+}
+],
+"bamboo_sapling": [
+{
+"chance": 1.0,
+"item": "bamboo",
+"tool": null
+}
+],
+"bamboo_shelf": [
+{
+"chance": 1.0,
+"item": "bamboo_shelf",
+"tool": null
+}
+],
+"bamboo_sign": [
+{
+"chance": 1.0,
+"item": "bamboo_sign",
+"tool": null
+}
+],
+"bamboo_slab": [
+{
+"chance": 1.0,
+"item": "bamboo_slab",
+"tool": null
+}
+],
+"bamboo_stairs": [
+{
+"chance": 1.0,
+"item": "bamboo_stairs",
+"tool": null
+}
+],
+"bamboo_trapdoor": [
+{
+"chance": 1.0,
+"item": "bamboo_trapdoor",
+"tool": null
+}
+],
+"barrel": [
+{
+"chance": 1.0,
+"item": "barrel",
+"tool": null
+}
+],
+"basalt": [
+{
+"chance": 1.0,
+"item": "basalt",
+"tool": null
+}
+],
+"beacon": [
+{
+"chance": 1.0,
+"item": "beacon",
+"tool": null
+}
+],
+"bee_nest": [
+{
+"chance": 1.0,
+"item": "bee_nest",
+"tool": "silk_touch"
+}
+],
+"beehive": [
+{
+"chance": 1.0,
+"item": "beehive",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "beehive",
+"tool": null
+}
+],
+"beetroots": [
+{
+"chance": 1.0,
+"item": "beetroot",
+"state": "age=3",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "beetroot_seeds",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "beetroot_seeds",
+"state": "age=3",
+"tool": null
+}
+],
+"bell": [
+{
+"chance": 1.0,
+"item": "bell",
+"tool": null
+}
+],
+"big_dripleaf": [
+{
+"chance": 1.0,
+"item": "big_dripleaf",
+"tool": null
+}
+],
+"big_dripleaf_stem": [
+{
+"chance": 1.0,
+"item": "big_dripleaf",
+"tool": null
+}
+],
+"birch_button": [
+{
+"chance": 1.0,
+"item": "birch_button",
+"tool": null
+}
+],
+"birch_door": [
+{
+"chance": 1.0,
+"item": "birch_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"birch_fence": [
+{
+"chance": 1.0,
+"item": "birch_fence",
+"tool": null
+}
+],
+"birch_fence_gate": [
+{
+"chance": 1.0,
+"item": "birch_fence_gate",
+"tool": null
+}
+],
+"birch_hanging_sign": [
+{
+"chance": 1.0,
+"item": "birch_hanging_sign",
+"tool": null
+}
+],
+"birch_leaves": [
+{
+"chance": 1.0,
+"item": "birch_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.05,
+"item": "birch_sapling",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+}
+],
+"birch_log": [
+{
+"chance": 1.0,
+"item": "birch_log",
+"tool": null
+}
+],
+"birch_planks": [
+{
+"chance": 1.0,
+"item": "birch_planks",
+"tool": null
+}
+],
+"birch_pressure_plate": [
+{
+"chance": 1.0,
+"item": "birch_pressure_plate",
+"tool": null
+}
+],
+"birch_sapling": [
+{
+"chance": 1.0,
+"item": "birch_sapling",
+"tool": null
+}
+],
+"birch_shelf": [
+{
+"chance": 1.0,
+"item": "birch_shelf",
+"tool": null
+}
+],
+"birch_sign": [
+{
+"chance": 1.0,
+"item": "birch_sign",
+"tool": null
+}
+],
+"birch_slab": [
+{
+"chance": 1.0,
+"item": "birch_slab",
+"tool": null
+}
+],
+"birch_stairs": [
+{
+"chance": 1.0,
+"item": "birch_stairs",
+"tool": null
+}
+],
+"birch_trapdoor": [
+{
+"chance": 1.0,
+"item": "birch_trapdoor",
+"tool": null
+}
+],
+"birch_wood": [
+{
+"chance": 1.0,
+"item": "birch_wood",
+"tool": null
+}
+],
+"black_banner": [
+{
+"chance": 1.0,
+"item": "black_banner",
+"tool": null
+}
+],
+"black_bed": [
+{
+"chance": 1.0,
+"item": "black_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"black_candle": [
+{
+"chance": 1.0,
+"item": "black_candle",
+"tool": null
+}
+],
+"black_candle_cake": [
+{
+"chance": 1.0,
+"item": "black_candle",
+"tool": null
+}
+],
+"black_carpet": [
+{
+"chance": 1.0,
+"item": "black_carpet",
+"tool": null
+}
+],
+"black_concrete": [
+{
+"chance": 1.0,
+"item": "black_concrete",
+"tool": null
+}
+],
+"black_concrete_powder": [
+{
+"chance": 1.0,
+"item": "black_concrete_powder",
+"tool": null
+}
+],
+"black_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "black_glazed_terracotta",
+"tool": null
+}
+],
+"black_shulker_box": [
+{
+"chance": 1.0,
+"item": "black_shulker_box",
+"tool": null
+}
+],
+"black_stained_glass": [
+{
+"chance": 1.0,
+"item": "black_stained_glass",
+"tool": "silk_touch"
+}
+],
+"black_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "black_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"black_terracotta": [
+{
+"chance": 1.0,
+"item": "black_terracotta",
+"tool": null
+}
+],
+"black_wool": [
+{
+"chance": 1.0,
+"item": "black_wool",
+"tool": null
+}
+],
+"blackstone": [
+{
+"chance": 1.0,
+"item": "blackstone",
+"tool": null
+}
+],
+"blackstone_slab": [
+{
+"chance": 1.0,
+"item": "blackstone_slab",
+"tool": null
+}
+],
+"blackstone_stairs": [
+{
+"chance": 1.0,
+"item": "blackstone_stairs",
+"tool": null
+}
+],
+"blackstone_wall": [
+{
+"chance": 1.0,
+"item": "blackstone_wall",
+"tool": null
+}
+],
+"blast_furnace": [
+{
+"chance": 1.0,
+"item": "blast_furnace",
+"tool": null
+}
+],
+"blue_banner": [
+{
+"chance": 1.0,
+"item": "blue_banner",
+"tool": null
+}
+],
+"blue_bed": [
+{
+"chance": 1.0,
+"item": "blue_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"blue_candle": [
+{
+"chance": 1.0,
+"item": "blue_candle",
+"tool": null
+}
+],
+"blue_candle_cake": [
+{
+"chance": 1.0,
+"item": "blue_candle",
+"tool": null
+}
+],
+"blue_carpet": [
+{
+"chance": 1.0,
+"item": "blue_carpet",
+"tool": null
+}
+],
+"blue_concrete": [
+{
+"chance": 1.0,
+"item": "blue_concrete",
+"tool": null
+}
+],
+"blue_concrete_powder": [
+{
+"chance": 1.0,
+"item": "blue_concrete_powder",
+"tool": null
+}
+],
+"blue_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "blue_glazed_terracotta",
+"tool": null
+}
+],
+"blue_ice": [
+{
+"chance": 1.0,
+"item": "blue_ice",
+"tool": "silk_touch"
+}
+],
+"blue_orchid": [
+{
+"chance": 1.0,
+"item": "blue_orchid",
+"tool": null
+}
+],
+"blue_shulker_box": [
+{
+"chance": 1.0,
+"item": "blue_shulker_box",
+"tool": null
+}
+],
+"blue_stained_glass": [
+{
+"chance": 1.0,
+"item": "blue_stained_glass",
+"tool": "silk_touch"
+}
+],
+"blue_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "blue_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"blue_terracotta": [
+{
+"chance": 1.0,
+"item": "blue_terracotta",
+"tool": null
+}
+],
+"blue_wool": [
+{
+"chance": 1.0,
+"item": "blue_wool",
+"tool": null
+}
+],
+"bone_block": [
+{
+"chance": 1.0,
+"item": "bone_block",
+"tool": null
+}
+],
+"bookshelf": [
+{
+"chance": 1.0,
+"item": "bookshelf",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "book",
+"tool": null
+}
+],
+"brain_coral": [
+{
+"chance": 1.0,
+"item": "brain_coral",
+"tool": "silk_touch"
+}
+],
+"brain_coral_block": [
+{
+"chance": 1.0,
+"item": "brain_coral_block",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "dead_brain_coral_block",
+"tool": null
+}
+],
+"brain_coral_fan": [
+{
+"chance": 1.0,
+"item": "brain_coral_fan",
+"tool": "silk_touch"
+}
+],
+"brewing_stand": [
+{
+"chance": 1.0,
+"item": "brewing_stand",
+"tool": null
+}
+],
+"brick_slab": [
+{
+"chance": 1.0,
+"item": "brick_slab",
+"tool": null
+}
+],
+"brick_stairs": [
+{
+"chance": 1.0,
+"item": "brick_stairs",
+"tool": null
+}
+],
+"brick_wall": [
+{
+"chance": 1.0,
+"item": "brick_wall",
+"tool": null
+}
+],
+"bricks": [
+{
+"chance": 1.0,
+"item": "bricks",
+"tool": null
+}
+],
+"brown_banner": [
+{
+"chance": 1.0,
+"item": "brown_banner",
+"tool": null
+}
+],
+"brown_bed": [
+{
+"chance": 1.0,
+"item": "brown_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"brown_candle": [
+{
+"chance": 1.0,
+"item": "brown_candle",
+"tool": null
+}
+],
+"brown_candle_cake": [
+{
+"chance": 1.0,
+"item": "brown_candle",
+"tool": null
+}
+],
+"brown_carpet": [
+{
+"chance": 1.0,
+"item": "brown_carpet",
+"tool": null
+}
+],
+"brown_concrete": [
+{
+"chance": 1.0,
+"item": "brown_concrete",
+"tool": null
+}
+],
+"brown_concrete_powder": [
+{
+"chance": 1.0,
+"item": "brown_concrete_powder",
+"tool": null
+}
+],
+"brown_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "brown_glazed_terracotta",
+"tool": null
+}
+],
+"brown_mushroom": [
+{
+"chance": 1.0,
+"item": "brown_mushroom",
+"tool": null
+}
+],
+"brown_mushroom_block": [
+{
+"chance": 1.0,
+"item": "brown_mushroom_block",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "brown_mushroom",
+"tool": null
+}
+],
+"brown_shulker_box": [
+{
+"chance": 1.0,
+"item": "brown_shulker_box",
+"tool": null
+}
+],
+"brown_stained_glass": [
+{
+"chance": 1.0,
+"item": "brown_stained_glass",
+"tool": "silk_touch"
+}
+],
+"brown_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "brown_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"brown_terracotta": [
+{
+"chance": 1.0,
+"item": "brown_terracotta",
+"tool": null
+}
+],
+"brown_wool": [
+{
+"chance": 1.0,
+"item": "brown_wool",
+"tool": null
+}
+],
+"bubble_coral": [
+{
+"chance": 1.0,
+"item": "bubble_coral",
+"tool": "silk_touch"
+}
+],
+"bubble_coral_block": [
+{
+"chance": 1.0,
+"item": "bubble_coral_block",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "dead_bubble_coral_block",
+"tool": null
+}
+],
+"bubble_coral_fan": [
+{
+"chance": 1.0,
+"item": "bubble_coral_fan",
+"tool": "silk_touch"
+}
+],
+"budding_amethyst": [],
+"bush": [
+{
+"chance": 1.0,
+"item": "bush",
+"tool": "shears|silk_touch"
+}
+],
+"cactus": [
+{
+"chance": 1.0,
+"item": "cactus",
+"tool": null
+}
+],
+"cactus_flower": [
+{
+"chance": 1.0,
+"item": "cactus_flower",
+"tool": null
+}
+],
+"cake": [],
+"calcite": [
+{
+"chance": 1.0,
+"item": "calcite",
+"tool": null
+}
+],
+"calibrated_sculk_sensor": [
+{
+"chance": 1.0,
+"item": "calibrated_sculk_sensor",
+"tool": "silk_touch"
+}
+],
+"campfire": [
+{
+"chance": 1.0,
+"item": "campfire",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "charcoal",
+"tool": null
+}
+],
+"candle": [
+{
+"chance": 1.0,
+"item": "candle",
+"tool": null
+}
+],
+"candle_cake": [
+{
+"chance": 1.0,
+"item": "candle",
+"tool": null
+}
+],
+"carrots": [
+{
+"chance": 1.0,
+"item": "carrot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "carrot",
+"state": "age=7",
+"tool": null
+}
+],
+"cartography_table": [
+{
+"chance": 1.0,
+"item": "cartography_table",
+"tool": null
+}
+],
+"carved_pumpkin": [
+{
+"chance": 1.0,
+"item": "carved_pumpkin",
+"tool": null
+}
+],
+"cauldron": [
+{
+"chance": 1.0,
+"item": "cauldron",
+"tool": null
+}
+],
+"cave_vines": [
+{
+"chance": 1.0,
+"item": "glow_berries",
+"state": "berries=true",
+"tool": null
+}
+],
+"cave_vines_plant": [
+{
+"chance": 1.0,
+"item": "glow_berries",
+"state": "berries=true",
+"tool": null
+}
+],
+"cherry_button": [
+{
+"chance": 1.0,
+"item": "cherry_button",
+"tool": null
+}
+],
+"cherry_door": [
+{
+"chance": 1.0,
+"item": "cherry_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"cherry_fence": [
+{
+"chance": 1.0,
+"item": "cherry_fence",
+"tool": null
+}
+],
+"cherry_fence_gate": [
+{
+"chance": 1.0,
+"item": "cherry_fence_gate",
+"tool": null
+}
+],
+"cherry_hanging_sign": [
+{
+"chance": 1.0,
+"item": "cherry_hanging_sign",
+"tool": null
+}
+],
+"cherry_leaves": [
+{
+"chance": 1.0,
+"item": "cherry_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.05,
+"item": "cherry_sapling",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+}
+],
+"cherry_log": [
+{
+"chance": 1.0,
+"item": "cherry_log",
+"tool": null
+}
+],
+"cherry_planks": [
+{
+"chance": 1.0,
+"item": "cherry_planks",
+"tool": null
+}
+],
+"cherry_pressure_plate": [
+{
+"chance": 1.0,
+"item": "cherry_pressure_plate",
+"tool": null
+}
+],
+"cherry_sapling": [
+{
+"chance": 1.0,
+"item": "cherry_sapling",
+"tool": null
+}
+],
+"cherry_shelf": [
+{
+"chance": 1.0,
+"item": "cherry_shelf",
+"tool": null
+}
+],
+"cherry_sign": [
+{
+"chance": 1.0,
+"item": "cherry_sign",
+"tool": null
+}
+],
+"cherry_slab": [
+{
+"chance": 1.0,
+"item": "cherry_slab",
+"tool": null
+}
+],
+"cherry_stairs": [
+{
+"chance": 1.0,
+"item": "cherry_stairs",
+"tool": null
+}
+],
+"cherry_trapdoor": [
+{
+"chance": 1.0,
+"item": "cherry_trapdoor",
+"tool": null
+}
+],
+"cherry_wood": [
+{
+"chance": 1.0,
+"item": "cherry_wood",
+"tool": null
+}
+],
+"chest": [
+{
+"chance": 1.0,
+"item": "chest",
+"tool": null
+}
+],
+"chipped_anvil": [
+{
+"chance": 1.0,
+"item": "chipped_anvil",
+"tool": null
+}
+],
+"chiseled_bookshelf": [
+{
+"chance": 1.0,
+"item": "chiseled_bookshelf",
+"tool": "silk_touch"
+}
+],
+"chiseled_cinnabar": [
+{
+"chance": 1.0,
+"item": "chiseled_cinnabar",
+"tool": null
+}
+],
+"chiseled_copper": [
+{
+"chance": 1.0,
+"item": "chiseled_copper",
+"tool": null
+}
+],
+"chiseled_deepslate": [
+{
+"chance": 1.0,
+"item": "chiseled_deepslate",
+"tool": null
+}
+],
+"chiseled_nether_bricks": [
+{
+"chance": 1.0,
+"item": "chiseled_nether_bricks",
+"tool": null
+}
+],
+"chiseled_polished_blackstone": [
+{
+"chance": 1.0,
+"item": "chiseled_polished_blackstone",
+"tool": null
+}
+],
+"chiseled_quartz_block": [
+{
+"chance": 1.0,
+"item": "chiseled_quartz_block",
+"tool": null
+}
+],
+"chiseled_red_sandstone": [
+{
+"chance": 1.0,
+"item": "chiseled_red_sandstone",
+"tool": null
+}
+],
+"chiseled_resin_bricks": [
+{
+"chance": 1.0,
+"item": "chiseled_resin_bricks",
+"tool": null
+}
+],
+"chiseled_sandstone": [
+{
+"chance": 1.0,
+"item": "chiseled_sandstone",
+"tool": null
+}
+],
+"chiseled_stone_bricks": [
+{
+"chance": 1.0,
+"item": "chiseled_stone_bricks",
+"tool": null
+}
+],
+"chiseled_sulfur": [
+{
+"chance": 1.0,
+"item": "chiseled_sulfur",
+"tool": null
+}
+],
+"chiseled_tuff": [
+{
+"chance": 1.0,
+"item": "chiseled_tuff",
+"tool": null
+}
+],
+"chiseled_tuff_bricks": [
+{
+"chance": 1.0,
+"item": "chiseled_tuff_bricks",
+"tool": null
+}
+],
+"chorus_flower": [
+{
+"chance": 1.0,
+"item": "chorus_flower",
+"tool": null
+}
+],
+"chorus_plant": [
+{
+"chance": 1.0,
+"item": "chorus_fruit",
+"tool": null
+}
+],
+"cinnabar": [
+{
+"chance": 1.0,
+"item": "cinnabar",
+"tool": null
+}
+],
+"cinnabar_brick_slab": [
+{
+"chance": 1.0,
+"item": "cinnabar_brick_slab",
+"tool": null
+}
+],
+"cinnabar_brick_stairs": [
+{
+"chance": 1.0,
+"item": "cinnabar_brick_stairs",
+"tool": null
+}
+],
+"cinnabar_brick_wall": [
+{
+"chance": 1.0,
+"item": "cinnabar_brick_wall",
+"tool": null
+}
+],
+"cinnabar_bricks": [
+{
+"chance": 1.0,
+"item": "cinnabar_bricks",
+"tool": null
+}
+],
+"cinnabar_slab": [
+{
+"chance": 1.0,
+"item": "cinnabar_slab",
+"tool": null
+}
+],
+"cinnabar_stairs": [
+{
+"chance": 1.0,
+"item": "cinnabar_stairs",
+"tool": null
+}
+],
+"cinnabar_wall": [
+{
+"chance": 1.0,
+"item": "cinnabar_wall",
+"tool": null
+}
+],
+"clay": [
+{
+"chance": 1.0,
+"item": "clay",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "clay_ball",
+"tool": null
+}
+],
+"closed_eyeblossom": [
+{
+"chance": 1.0,
+"item": "closed_eyeblossom",
+"tool": null
+}
+],
+"coal_block": [
+{
+"chance": 1.0,
+"item": "coal_block",
+"tool": null
+}
+],
+"coal_ore": [
+{
+"chance": 1.0,
+"item": "coal_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "coal",
+"tool": null
+}
+],
+"coarse_dirt": [
+{
+"chance": 1.0,
+"item": "coarse_dirt",
+"tool": null
+}
+],
+"cobbled_deepslate": [
+{
+"chance": 1.0,
+"item": "cobbled_deepslate",
+"tool": null
+}
+],
+"cobbled_deepslate_slab": [
+{
+"chance": 1.0,
+"item": "cobbled_deepslate_slab",
+"tool": null
+}
+],
+"cobbled_deepslate_stairs": [
+{
+"chance": 1.0,
+"item": "cobbled_deepslate_stairs",
+"tool": null
+}
+],
+"cobbled_deepslate_wall": [
+{
+"chance": 1.0,
+"item": "cobbled_deepslate_wall",
+"tool": null
+}
+],
+"cobblestone": [
+{
+"chance": 1.0,
+"item": "cobblestone",
+"tool": null
+}
+],
+"cobblestone_slab": [
+{
+"chance": 1.0,
+"item": "cobblestone_slab",
+"tool": null
+}
+],
+"cobblestone_stairs": [
+{
+"chance": 1.0,
+"item": "cobblestone_stairs",
+"tool": null
+}
+],
+"cobblestone_wall": [
+{
+"chance": 1.0,
+"item": "cobblestone_wall",
+"tool": null
+}
+],
+"cobweb": [
+{
+"chance": 1.0,
+"item": "cobweb",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 1.0,
+"item": "string",
+"tool": null
+}
+],
+"cocoa": [
+{
+"chance": 1.0,
+"item": "cocoa_beans",
+"tool": null
+}
+],
+"comparator": [
+{
+"chance": 1.0,
+"item": "comparator",
+"tool": null
+}
+],
+"composter": [
+{
+"chance": 1.0,
+"item": "composter",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "bone_meal",
+"state": "level=8",
+"tool": null
+}
+],
+"conduit": [
+{
+"chance": 1.0,
+"item": "conduit",
+"tool": null
+}
+],
+"copper_bars": [
+{
+"chance": 1.0,
+"item": "copper_bars",
+"tool": null
+}
+],
+"copper_block": [
+{
+"chance": 1.0,
+"item": "copper_block",
+"tool": null
+}
+],
+"copper_bulb": [
+{
+"chance": 1.0,
+"item": "copper_bulb",
+"tool": null
+}
+],
+"copper_chain": [
+{
+"chance": 1.0,
+"item": "copper_chain",
+"tool": null
+}
+],
+"copper_chest": [
+{
+"chance": 1.0,
+"item": "copper_chest",
+"tool": null
+}
+],
+"copper_door": [
+{
+"chance": 1.0,
+"item": "copper_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"copper_golem_statue": [
+{
+"chance": 1.0,
+"item": "copper_golem_statue",
+"tool": null
+}
+],
+"copper_grate": [
+{
+"chance": 1.0,
+"item": "copper_grate",
+"tool": null
+}
+],
+"copper_lantern": [
+{
+"chance": 1.0,
+"item": "copper_lantern",
+"tool": null
+}
+],
+"copper_ore": [
+{
+"chance": 1.0,
+"item": "copper_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "raw_copper",
+"tool": null
+}
+],
+"copper_torch": [
+{
+"chance": 1.0,
+"item": "copper_torch",
+"tool": null
+}
+],
+"copper_trapdoor": [
+{
+"chance": 1.0,
+"item": "copper_trapdoor",
+"tool": null
+}
+],
+"cornflower": [
+{
+"chance": 1.0,
+"item": "cornflower",
+"tool": null
+}
+],
+"cracked_deepslate_bricks": [
+{
+"chance": 1.0,
+"item": "cracked_deepslate_bricks",
+"tool": null
+}
+],
+"cracked_deepslate_tiles": [
+{
+"chance": 1.0,
+"item": "cracked_deepslate_tiles",
+"tool": null
+}
+],
+"cracked_nether_bricks": [
+{
+"chance": 1.0,
+"item": "cracked_nether_bricks",
+"tool": null
+}
+],
+"cracked_polished_blackstone_bricks": [
+{
+"chance": 1.0,
+"item": "cracked_polished_blackstone_bricks",
+"tool": null
+}
+],
+"cracked_stone_bricks": [
+{
+"chance": 1.0,
+"item": "cracked_stone_bricks",
+"tool": null
+}
+],
+"crafter": [
+{
+"chance": 1.0,
+"item": "crafter",
+"tool": null
+}
+],
+"crafting_table": [
+{
+"chance": 1.0,
+"item": "crafting_table",
+"tool": null
+}
+],
+"creaking_heart": [
+{
+"chance": 1.0,
+"item": "creaking_heart",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "resin_clump",
+"tool": null
+}
+],
+"creeper_head": [
+{
+"chance": 1.0,
+"item": "creeper_head",
+"tool": null
+}
+],
+"crimson_button": [
+{
+"chance": 1.0,
+"item": "crimson_button",
+"tool": null
+}
+],
+"crimson_door": [
+{
+"chance": 1.0,
+"item": "crimson_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"crimson_fence": [
+{
+"chance": 1.0,
+"item": "crimson_fence",
+"tool": null
+}
+],
+"crimson_fence_gate": [
+{
+"chance": 1.0,
+"item": "crimson_fence_gate",
+"tool": null
+}
+],
+"crimson_fungus": [
+{
+"chance": 1.0,
+"item": "crimson_fungus",
+"tool": null
+}
+],
+"crimson_hanging_sign": [
+{
+"chance": 1.0,
+"item": "crimson_hanging_sign",
+"tool": null
+}
+],
+"crimson_hyphae": [
+{
+"chance": 1.0,
+"item": "crimson_hyphae",
+"tool": null
+}
+],
+"crimson_nylium": [
+{
+"chance": 1.0,
+"item": "crimson_nylium",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "netherrack",
+"tool": null
+}
+],
+"crimson_planks": [
+{
+"chance": 1.0,
+"item": "crimson_planks",
+"tool": null
+}
+],
+"crimson_pressure_plate": [
+{
+"chance": 1.0,
+"item": "crimson_pressure_plate",
+"tool": null
+}
+],
+"crimson_roots": [
+{
+"chance": 1.0,
+"item": "crimson_roots",
+"tool": null
+}
+],
+"crimson_shelf": [
+{
+"chance": 1.0,
+"item": "crimson_shelf",
+"tool": null
+}
+],
+"crimson_sign": [
+{
+"chance": 1.0,
+"item": "crimson_sign",
+"tool": null
+}
+],
+"crimson_slab": [
+{
+"chance": 1.0,
+"item": "crimson_slab",
+"tool": null
+}
+],
+"crimson_stairs": [
+{
+"chance": 1.0,
+"item": "crimson_stairs",
+"tool": null
+}
+],
+"crimson_stem": [
+{
+"chance": 1.0,
+"item": "crimson_stem",
+"tool": null
+}
+],
+"crimson_trapdoor": [
+{
+"chance": 1.0,
+"item": "crimson_trapdoor",
+"tool": null
+}
+],
+"crying_obsidian": [
+{
+"chance": 1.0,
+"item": "crying_obsidian",
+"tool": null
+}
+],
+"cut_copper": [
+{
+"chance": 1.0,
+"item": "cut_copper",
+"tool": null
+}
+],
+"cut_copper_slab": [
+{
+"chance": 1.0,
+"item": "cut_copper_slab",
+"tool": null
+}
+],
+"cut_copper_stairs": [
+{
+"chance": 1.0,
+"item": "cut_copper_stairs",
+"tool": null
+}
+],
+"cut_red_sandstone": [
+{
+"chance": 1.0,
+"item": "cut_red_sandstone",
+"tool": null
+}
+],
+"cut_red_sandstone_slab": [
+{
+"chance": 1.0,
+"item": "cut_red_sandstone_slab",
+"tool": null
+}
+],
+"cut_sandstone": [
+{
+"chance": 1.0,
+"item": "cut_sandstone",
+"tool": null
+}
+],
+"cut_sandstone_slab": [
+{
+"chance": 1.0,
+"item": "cut_sandstone_slab",
+"tool": null
+}
+],
+"cyan_banner": [
+{
+"chance": 1.0,
+"item": "cyan_banner",
+"tool": null
+}
+],
+"cyan_bed": [
+{
+"chance": 1.0,
+"item": "cyan_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"cyan_candle": [
+{
+"chance": 1.0,
+"item": "cyan_candle",
+"tool": null
+}
+],
+"cyan_candle_cake": [
+{
+"chance": 1.0,
+"item": "cyan_candle",
+"tool": null
+}
+],
+"cyan_carpet": [
+{
+"chance": 1.0,
+"item": "cyan_carpet",
+"tool": null
+}
+],
+"cyan_concrete": [
+{
+"chance": 1.0,
+"item": "cyan_concrete",
+"tool": null
+}
+],
+"cyan_concrete_powder": [
+{
+"chance": 1.0,
+"item": "cyan_concrete_powder",
+"tool": null
+}
+],
+"cyan_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "cyan_glazed_terracotta",
+"tool": null
+}
+],
+"cyan_shulker_box": [
+{
+"chance": 1.0,
+"item": "cyan_shulker_box",
+"tool": null
+}
+],
+"cyan_stained_glass": [
+{
+"chance": 1.0,
+"item": "cyan_stained_glass",
+"tool": "silk_touch"
+}
+],
+"cyan_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "cyan_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"cyan_terracotta": [
+{
+"chance": 1.0,
+"item": "cyan_terracotta",
+"tool": null
+}
+],
+"cyan_wool": [
+{
+"chance": 1.0,
+"item": "cyan_wool",
+"tool": null
+}
+],
+"damaged_anvil": [
+{
+"chance": 1.0,
+"item": "damaged_anvil",
+"tool": null
+}
+],
+"dandelion": [
+{
+"chance": 1.0,
+"item": "dandelion",
+"tool": null
+}
+],
+"dark_oak_button": [
+{
+"chance": 1.0,
+"item": "dark_oak_button",
+"tool": null
+}
+],
+"dark_oak_door": [
+{
+"chance": 1.0,
+"item": "dark_oak_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"dark_oak_fence": [
+{
+"chance": 1.0,
+"item": "dark_oak_fence",
+"tool": null
+}
+],
+"dark_oak_fence_gate": [
+{
+"chance": 1.0,
+"item": "dark_oak_fence_gate",
+"tool": null
+}
+],
+"dark_oak_hanging_sign": [
+{
+"chance": 1.0,
+"item": "dark_oak_hanging_sign",
+"tool": null
+}
+],
+"dark_oak_leaves": [
+{
+"chance": 1.0,
+"item": "dark_oak_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.05,
+"item": "dark_oak_sapling",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+},
+{
+"chance": 0.005,
+"item": "apple",
+"tool": null
+}
+],
+"dark_oak_log": [
+{
+"chance": 1.0,
+"item": "dark_oak_log",
+"tool": null
+}
+],
+"dark_oak_planks": [
+{
+"chance": 1.0,
+"item": "dark_oak_planks",
+"tool": null
+}
+],
+"dark_oak_pressure_plate": [
+{
+"chance": 1.0,
+"item": "dark_oak_pressure_plate",
+"tool": null
+}
+],
+"dark_oak_sapling": [
+{
+"chance": 1.0,
+"item": "dark_oak_sapling",
+"tool": null
+}
+],
+"dark_oak_shelf": [
+{
+"chance": 1.0,
+"item": "dark_oak_shelf",
+"tool": null
+}
+],
+"dark_oak_sign": [
+{
+"chance": 1.0,
+"item": "dark_oak_sign",
+"tool": null
+}
+],
+"dark_oak_slab": [
+{
+"chance": 1.0,
+"item": "dark_oak_slab",
+"tool": null
+}
+],
+"dark_oak_stairs": [
+{
+"chance": 1.0,
+"item": "dark_oak_stairs",
+"tool": null
+}
+],
+"dark_oak_trapdoor": [
+{
+"chance": 1.0,
+"item": "dark_oak_trapdoor",
+"tool": null
+}
+],
+"dark_oak_wood": [
+{
+"chance": 1.0,
+"item": "dark_oak_wood",
+"tool": null
+}
+],
+"dark_prismarine": [
+{
+"chance": 1.0,
+"item": "dark_prismarine",
+"tool": null
+}
+],
+"dark_prismarine_slab": [
+{
+"chance": 1.0,
+"item": "dark_prismarine_slab",
+"tool": null
+}
+],
+"dark_prismarine_stairs": [
+{
+"chance": 1.0,
+"item": "dark_prismarine_stairs",
+"tool": null
+}
+],
+"daylight_detector": [
+{
+"chance": 1.0,
+"item": "daylight_detector",
+"tool": null
+}
+],
+"dead_brain_coral": [
+{
+"chance": 1.0,
+"item": "dead_brain_coral",
+"tool": "silk_touch"
+}
+],
+"dead_brain_coral_block": [
+{
+"chance": 1.0,
+"item": "dead_brain_coral_block",
+"tool": null
+}
+],
+"dead_brain_coral_fan": [
+{
+"chance": 1.0,
+"item": "dead_brain_coral_fan",
+"tool": "silk_touch"
+}
+],
+"dead_bubble_coral": [
+{
+"chance": 1.0,
+"item": "dead_bubble_coral",
+"tool": "silk_touch"
+}
+],
+"dead_bubble_coral_block": [
+{
+"chance": 1.0,
+"item": "dead_bubble_coral_block",
+"tool": null
+}
+],
+"dead_bubble_coral_fan": [
+{
+"chance": 1.0,
+"item": "dead_bubble_coral_fan",
+"tool": "silk_touch"
+}
+],
+"dead_bush": [
+{
+"chance": 1.0,
+"item": "dead_bush",
+"tool": "shears"
+},
+{
+"chance": 1.0,
+"item": "stick",
+"tool": null
+}
+],
+"dead_fire_coral": [
+{
+"chance": 1.0,
+"item": "dead_fire_coral",
+"tool": "silk_touch"
+}
+],
+"dead_fire_coral_block": [
+{
+"chance": 1.0,
+"item": "dead_fire_coral_block",
+"tool": null
+}
+],
+"dead_fire_coral_fan": [
+{
+"chance": 1.0,
+"item": "dead_fire_coral_fan",
+"tool": "silk_touch"
+}
+],
+"dead_horn_coral": [
+{
+"chance": 1.0,
+"item": "dead_horn_coral",
+"tool": "silk_touch"
+}
+],
+"dead_horn_coral_block": [
+{
+"chance": 1.0,
+"item": "dead_horn_coral_block",
+"tool": null
+}
+],
+"dead_horn_coral_fan": [
+{
+"chance": 1.0,
+"item": "dead_horn_coral_fan",
+"tool": "silk_touch"
+}
+],
+"dead_tube_coral": [
+{
+"chance": 1.0,
+"item": "dead_tube_coral",
+"tool": "silk_touch"
+}
+],
+"dead_tube_coral_block": [
+{
+"chance": 1.0,
+"item": "dead_tube_coral_block",
+"tool": null
+}
+],
+"dead_tube_coral_fan": [
+{
+"chance": 1.0,
+"item": "dead_tube_coral_fan",
+"tool": "silk_touch"
+}
+],
+"decorated_pot": [
+{
+"chance": 1.0,
+"item": "(self:sherds)",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "decorated_pot",
+"tool": null
+}
+],
+"deepslate": [
+{
+"chance": 1.0,
+"item": "deepslate",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "cobbled_deepslate",
+"tool": null
+}
+],
+"deepslate_brick_slab": [
+{
+"chance": 1.0,
+"item": "deepslate_brick_slab",
+"tool": null
+}
+],
+"deepslate_brick_stairs": [
+{
+"chance": 1.0,
+"item": "deepslate_brick_stairs",
+"tool": null
+}
+],
+"deepslate_brick_wall": [
+{
+"chance": 1.0,
+"item": "deepslate_brick_wall",
+"tool": null
+}
+],
+"deepslate_bricks": [
+{
+"chance": 1.0,
+"item": "deepslate_bricks",
+"tool": null
+}
+],
+"deepslate_coal_ore": [
+{
+"chance": 1.0,
+"item": "deepslate_coal_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "coal",
+"tool": null
+}
+],
+"deepslate_copper_ore": [
+{
+"chance": 1.0,
+"item": "deepslate_copper_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "raw_copper",
+"tool": null
+}
+],
+"deepslate_diamond_ore": [
+{
+"chance": 1.0,
+"item": "deepslate_diamond_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "diamond",
+"tool": null
+}
+],
+"deepslate_emerald_ore": [
+{
+"chance": 1.0,
+"item": "deepslate_emerald_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "emerald",
+"tool": null
+}
+],
+"deepslate_gold_ore": [
+{
+"chance": 1.0,
+"item": "deepslate_gold_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "raw_gold",
+"tool": null
+}
+],
+"deepslate_iron_ore": [
+{
+"chance": 1.0,
+"item": "deepslate_iron_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "raw_iron",
+"tool": null
+}
+],
+"deepslate_lapis_ore": [
+{
+"chance": 1.0,
+"item": "deepslate_lapis_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "lapis_lazuli",
+"tool": null
+}
+],
+"deepslate_redstone_ore": [
+{
+"chance": 1.0,
+"item": "deepslate_redstone_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "redstone",
+"tool": null
+}
+],
+"deepslate_tile_slab": [
+{
+"chance": 1.0,
+"item": "deepslate_tile_slab",
+"tool": null
+}
+],
+"deepslate_tile_stairs": [
+{
+"chance": 1.0,
+"item": "deepslate_tile_stairs",
+"tool": null
+}
+],
+"deepslate_tile_wall": [
+{
+"chance": 1.0,
+"item": "deepslate_tile_wall",
+"tool": null
+}
+],
+"deepslate_tiles": [
+{
+"chance": 1.0,
+"item": "deepslate_tiles",
+"tool": null
+}
+],
+"detector_rail": [
+{
+"chance": 1.0,
+"item": "detector_rail",
+"tool": null
+}
+],
+"diamond_block": [
+{
+"chance": 1.0,
+"item": "diamond_block",
+"tool": null
+}
+],
+"diamond_ore": [
+{
+"chance": 1.0,
+"item": "diamond_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "diamond",
+"tool": null
+}
+],
+"diorite": [
+{
+"chance": 1.0,
+"item": "diorite",
+"tool": null
+}
+],
+"diorite_slab": [
+{
+"chance": 1.0,
+"item": "diorite_slab",
+"tool": null
+}
+],
+"diorite_stairs": [
+{
+"chance": 1.0,
+"item": "diorite_stairs",
+"tool": null
+}
+],
+"diorite_wall": [
+{
+"chance": 1.0,
+"item": "diorite_wall",
+"tool": null
+}
+],
+"dirt": [
+{
+"chance": 1.0,
+"item": "dirt",
+"tool": null
+}
+],
+"dirt_path": [
+{
+"chance": 1.0,
+"item": "dirt",
+"tool": null
+}
+],
+"dispenser": [
+{
+"chance": 1.0,
+"item": "dispenser",
+"tool": null
+}
+],
+"dragon_egg": [
+{
+"chance": 1.0,
+"item": "dragon_egg",
+"tool": null
+}
+],
+"dragon_head": [
+{
+"chance": 1.0,
+"item": "dragon_head",
+"tool": null
+}
+],
+"dried_ghast": [
+{
+"chance": 1.0,
+"item": "dried_ghast",
+"tool": null
+}
+],
+"dried_kelp_block": [
+{
+"chance": 1.0,
+"item": "dried_kelp_block",
+"tool": null
+}
+],
+"dripstone_block": [
+{
+"chance": 1.0,
+"item": "dripstone_block",
+"tool": null
+}
+],
+"dropper": [
+{
+"chance": 1.0,
+"item": "dropper",
+"tool": null
+}
+],
+"emerald_block": [
+{
+"chance": 1.0,
+"item": "emerald_block",
+"tool": null
+}
+],
+"emerald_ore": [
+{
+"chance": 1.0,
+"item": "emerald_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "emerald",
+"tool": null
+}
+],
+"enchanting_table": [
+{
+"chance": 1.0,
+"item": "enchanting_table",
+"tool": null
+}
+],
+"end_rod": [
+{
+"chance": 1.0,
+"item": "end_rod",
+"tool": null
+}
+],
+"end_stone": [
+{
+"chance": 1.0,
+"item": "end_stone",
+"tool": null
+}
+],
+"end_stone_brick_slab": [
+{
+"chance": 1.0,
+"item": "end_stone_brick_slab",
+"tool": null
+}
+],
+"end_stone_brick_stairs": [
+{
+"chance": 1.0,
+"item": "end_stone_brick_stairs",
+"tool": null
+}
+],
+"end_stone_brick_wall": [
+{
+"chance": 1.0,
+"item": "end_stone_brick_wall",
+"tool": null
+}
+],
+"end_stone_bricks": [
+{
+"chance": 1.0,
+"item": "end_stone_bricks",
+"tool": null
+}
+],
+"ender_chest": [
+{
+"chance": 1.0,
+"item": "ender_chest",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "obsidian",
+"tool": null
+}
+],
+"exposed_chiseled_copper": [
+{
+"chance": 1.0,
+"item": "exposed_chiseled_copper",
+"tool": null
+}
+],
+"exposed_copper": [
+{
+"chance": 1.0,
+"item": "exposed_copper",
+"tool": null
+}
+],
+"exposed_copper_bars": [
+{
+"chance": 1.0,
+"item": "exposed_copper_bars",
+"tool": null
+}
+],
+"exposed_copper_bulb": [
+{
+"chance": 1.0,
+"item": "exposed_copper_bulb",
+"tool": null
+}
+],
+"exposed_copper_chain": [
+{
+"chance": 1.0,
+"item": "exposed_copper_chain",
+"tool": null
+}
+],
+"exposed_copper_chest": [
+{
+"chance": 1.0,
+"item": "exposed_copper_chest",
+"tool": null
+}
+],
+"exposed_copper_door": [
+{
+"chance": 1.0,
+"item": "exposed_copper_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"exposed_copper_golem_statue": [
+{
+"chance": 1.0,
+"item": "exposed_copper_golem_statue",
+"tool": null
+}
+],
+"exposed_copper_grate": [
+{
+"chance": 1.0,
+"item": "exposed_copper_grate",
+"tool": null
+}
+],
+"exposed_copper_lantern": [
+{
+"chance": 1.0,
+"item": "exposed_copper_lantern",
+"tool": null
+}
+],
+"exposed_copper_trapdoor": [
+{
+"chance": 1.0,
+"item": "exposed_copper_trapdoor",
+"tool": null
+}
+],
+"exposed_cut_copper": [
+{
+"chance": 1.0,
+"item": "exposed_cut_copper",
+"tool": null
+}
+],
+"exposed_cut_copper_slab": [
+{
+"chance": 1.0,
+"item": "exposed_cut_copper_slab",
+"tool": null
+}
+],
+"exposed_cut_copper_stairs": [
+{
+"chance": 1.0,
+"item": "exposed_cut_copper_stairs",
+"tool": null
+}
+],
+"exposed_lightning_rod": [
+{
+"chance": 1.0,
+"item": "exposed_lightning_rod",
+"tool": null
+}
+],
+"farmland": [
+{
+"chance": 1.0,
+"item": "dirt",
+"tool": null
+}
+],
+"fern": [
+{
+"chance": 1.0,
+"item": "fern",
+"tool": "shears"
+},
+{
+"chance": 0.125,
+"item": "wheat_seeds",
+"tool": null
+}
+],
+"fire": [],
+"fire_coral": [
+{
+"chance": 1.0,
+"item": "fire_coral",
+"tool": "silk_touch"
+}
+],
+"fire_coral_block": [
+{
+"chance": 1.0,
+"item": "fire_coral_block",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "dead_fire_coral_block",
+"tool": null
+}
+],
+"fire_coral_fan": [
+{
+"chance": 1.0,
+"item": "fire_coral_fan",
+"tool": "silk_touch"
+}
+],
+"firefly_bush": [
+{
+"chance": 1.0,
+"item": "firefly_bush",
+"tool": null
+}
+],
+"fletching_table": [
+{
+"chance": 1.0,
+"item": "fletching_table",
+"tool": null
+}
+],
+"flower_pot": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+}
+],
+"flowering_azalea": [
+{
+"chance": 1.0,
+"item": "flowering_azalea",
+"tool": null
+}
+],
+"flowering_azalea_leaves": [
+{
+"chance": 1.0,
+"item": "flowering_azalea_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.05,
+"item": "flowering_azalea",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+}
+],
+"frogspawn": [],
+"frosted_ice": [],
+"furnace": [
+{
+"chance": 1.0,
+"item": "furnace",
+"tool": null
+}
+],
+"gilded_blackstone": [
+{
+"chance": 1.0,
+"item": "gilded_blackstone",
+"tool": "silk_touch"
+},
+{
+"chance": 0.1,
+"item": "gold_nugget",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "gilded_blackstone",
+"tool": null
+}
+],
+"glass": [
+{
+"chance": 1.0,
+"item": "glass",
+"tool": "silk_touch"
+}
+],
+"glass_pane": [
+{
+"chance": 1.0,
+"item": "glass_pane",
+"tool": "silk_touch"
+}
+],
+"glow_lichen": [
+{
+"chance": 1.0,
+"item": "glow_lichen",
+"tool": "shears"
+}
+],
+"glowstone": [
+{
+"chance": 1.0,
+"item": "glowstone",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "glowstone_dust",
+"tool": null
+}
+],
+"gold_block": [
+{
+"chance": 1.0,
+"item": "gold_block",
+"tool": null
+}
+],
+"gold_ore": [
+{
+"chance": 1.0,
+"item": "gold_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "raw_gold",
+"tool": null
+}
+],
+"golden_dandelion": [
+{
+"chance": 1.0,
+"item": "golden_dandelion",
+"tool": null
+}
+],
+"granite": [
+{
+"chance": 1.0,
+"item": "granite",
+"tool": null
+}
+],
+"granite_slab": [
+{
+"chance": 1.0,
+"item": "granite_slab",
+"tool": null
+}
+],
+"granite_stairs": [
+{
+"chance": 1.0,
+"item": "granite_stairs",
+"tool": null
+}
+],
+"granite_wall": [
+{
+"chance": 1.0,
+"item": "granite_wall",
+"tool": null
+}
+],
+"grass_block": [
+{
+"chance": 1.0,
+"item": "grass_block",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "dirt",
+"tool": null
+}
+],
+"gravel": [
+{
+"chance": 1.0,
+"item": "gravel",
+"tool": "silk_touch"
+},
+{
+"chance": 0.1,
+"item": "flint",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "gravel",
+"tool": null
+}
+],
+"gray_banner": [
+{
+"chance": 1.0,
+"item": "gray_banner",
+"tool": null
+}
+],
+"gray_bed": [
+{
+"chance": 1.0,
+"item": "gray_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"gray_candle": [
+{
+"chance": 1.0,
+"item": "gray_candle",
+"tool": null
+}
+],
+"gray_candle_cake": [
+{
+"chance": 1.0,
+"item": "gray_candle",
+"tool": null
+}
+],
+"gray_carpet": [
+{
+"chance": 1.0,
+"item": "gray_carpet",
+"tool": null
+}
+],
+"gray_concrete": [
+{
+"chance": 1.0,
+"item": "gray_concrete",
+"tool": null
+}
+],
+"gray_concrete_powder": [
+{
+"chance": 1.0,
+"item": "gray_concrete_powder",
+"tool": null
+}
+],
+"gray_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "gray_glazed_terracotta",
+"tool": null
+}
+],
+"gray_shulker_box": [
+{
+"chance": 1.0,
+"item": "gray_shulker_box",
+"tool": null
+}
+],
+"gray_stained_glass": [
+{
+"chance": 1.0,
+"item": "gray_stained_glass",
+"tool": "silk_touch"
+}
+],
+"gray_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "gray_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"gray_terracotta": [
+{
+"chance": 1.0,
+"item": "gray_terracotta",
+"tool": null
+}
+],
+"gray_wool": [
+{
+"chance": 1.0,
+"item": "gray_wool",
+"tool": null
+}
+],
+"green_banner": [
+{
+"chance": 1.0,
+"item": "green_banner",
+"tool": null
+}
+],
+"green_bed": [
+{
+"chance": 1.0,
+"item": "green_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"green_candle": [
+{
+"chance": 1.0,
+"item": "green_candle",
+"tool": null
+}
+],
+"green_candle_cake": [
+{
+"chance": 1.0,
+"item": "green_candle",
+"tool": null
+}
+],
+"green_carpet": [
+{
+"chance": 1.0,
+"item": "green_carpet",
+"tool": null
+}
+],
+"green_concrete": [
+{
+"chance": 1.0,
+"item": "green_concrete",
+"tool": null
+}
+],
+"green_concrete_powder": [
+{
+"chance": 1.0,
+"item": "green_concrete_powder",
+"tool": null
+}
+],
+"green_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "green_glazed_terracotta",
+"tool": null
+}
+],
+"green_shulker_box": [
+{
+"chance": 1.0,
+"item": "green_shulker_box",
+"tool": null
+}
+],
+"green_stained_glass": [
+{
+"chance": 1.0,
+"item": "green_stained_glass",
+"tool": "silk_touch"
+}
+],
+"green_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "green_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"green_terracotta": [
+{
+"chance": 1.0,
+"item": "green_terracotta",
+"tool": null
+}
+],
+"green_wool": [
+{
+"chance": 1.0,
+"item": "green_wool",
+"tool": null
+}
+],
+"grindstone": [
+{
+"chance": 1.0,
+"item": "grindstone",
+"tool": null
+}
+],
+"hanging_roots": [
+{
+"chance": 1.0,
+"item": "hanging_roots",
+"tool": "shears"
+}
+],
+"hay_block": [
+{
+"chance": 1.0,
+"item": "hay_block",
+"tool": null
+}
+],
+"heavy_core": [
+{
+"chance": 1.0,
+"item": "heavy_core",
+"tool": null
+}
+],
+"heavy_weighted_pressure_plate": [
+{
+"chance": 1.0,
+"item": "heavy_weighted_pressure_plate",
+"tool": null
+}
+],
+"honey_block": [
+{
+"chance": 1.0,
+"item": "honey_block",
+"tool": null
+}
+],
+"honeycomb_block": [
+{
+"chance": 1.0,
+"item": "honeycomb_block",
+"tool": null
+}
+],
+"hopper": [
+{
+"chance": 1.0,
+"item": "hopper",
+"tool": null
+}
+],
+"horn_coral": [
+{
+"chance": 1.0,
+"item": "horn_coral",
+"tool": "silk_touch"
+}
+],
+"horn_coral_block": [
+{
+"chance": 1.0,
+"item": "horn_coral_block",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "dead_horn_coral_block",
+"tool": null
+}
+],
+"horn_coral_fan": [
+{
+"chance": 1.0,
+"item": "horn_coral_fan",
+"tool": "silk_touch"
+}
+],
+"ice": [
+{
+"chance": 1.0,
+"item": "ice",
+"tool": "silk_touch"
+}
+],
+"infested_chiseled_stone_bricks": [
+{
+"chance": 1.0,
+"item": "chiseled_stone_bricks",
+"tool": "silk_touch"
+}
+],
+"infested_cobblestone": [
+{
+"chance": 1.0,
+"item": "cobblestone",
+"tool": "silk_touch"
+}
+],
+"infested_cracked_stone_bricks": [
+{
+"chance": 1.0,
+"item": "cracked_stone_bricks",
+"tool": "silk_touch"
+}
+],
+"infested_deepslate": [
+{
+"chance": 1.0,
+"item": "deepslate",
+"tool": "silk_touch"
+}
+],
+"infested_mossy_stone_bricks": [
+{
+"chance": 1.0,
+"item": "mossy_stone_bricks",
+"tool": "silk_touch"
+}
+],
+"infested_stone": [
+{
+"chance": 1.0,
+"item": "stone",
+"tool": "silk_touch"
+}
+],
+"infested_stone_bricks": [
+{
+"chance": 1.0,
+"item": "stone_bricks",
+"tool": "silk_touch"
+}
+],
+"iron_bars": [
+{
+"chance": 1.0,
+"item": "iron_bars",
+"tool": null
+}
+],
+"iron_block": [
+{
+"chance": 1.0,
+"item": "iron_block",
+"tool": null
+}
+],
+"iron_chain": [
+{
+"chance": 1.0,
+"item": "iron_chain",
+"tool": null
+}
+],
+"iron_door": [
+{
+"chance": 1.0,
+"item": "iron_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"iron_ore": [
+{
+"chance": 1.0,
+"item": "iron_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "raw_iron",
+"tool": null
+}
+],
+"iron_trapdoor": [
+{
+"chance": 1.0,
+"item": "iron_trapdoor",
+"tool": null
+}
+],
+"jack_o_lantern": [
+{
+"chance": 1.0,
+"item": "jack_o_lantern",
+"tool": null
+}
+],
+"jukebox": [
+{
+"chance": 1.0,
+"item": "jukebox",
+"tool": null
+}
+],
+"jungle_button": [
+{
+"chance": 1.0,
+"item": "jungle_button",
+"tool": null
+}
+],
+"jungle_door": [
+{
+"chance": 1.0,
+"item": "jungle_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"jungle_fence": [
+{
+"chance": 1.0,
+"item": "jungle_fence",
+"tool": null
+}
+],
+"jungle_fence_gate": [
+{
+"chance": 1.0,
+"item": "jungle_fence_gate",
+"tool": null
+}
+],
+"jungle_hanging_sign": [
+{
+"chance": 1.0,
+"item": "jungle_hanging_sign",
+"tool": null
+}
+],
+"jungle_leaves": [
+{
+"chance": 1.0,
+"item": "jungle_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.025,
+"item": "jungle_sapling",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+}
+],
+"jungle_log": [
+{
+"chance": 1.0,
+"item": "jungle_log",
+"tool": null
+}
+],
+"jungle_planks": [
+{
+"chance": 1.0,
+"item": "jungle_planks",
+"tool": null
+}
+],
+"jungle_pressure_plate": [
+{
+"chance": 1.0,
+"item": "jungle_pressure_plate",
+"tool": null
+}
+],
+"jungle_sapling": [
+{
+"chance": 1.0,
+"item": "jungle_sapling",
+"tool": null
+}
+],
+"jungle_shelf": [
+{
+"chance": 1.0,
+"item": "jungle_shelf",
+"tool": null
+}
+],
+"jungle_sign": [
+{
+"chance": 1.0,
+"item": "jungle_sign",
+"tool": null
+}
+],
+"jungle_slab": [
+{
+"chance": 1.0,
+"item": "jungle_slab",
+"tool": null
+}
+],
+"jungle_stairs": [
+{
+"chance": 1.0,
+"item": "jungle_stairs",
+"tool": null
+}
+],
+"jungle_trapdoor": [
+{
+"chance": 1.0,
+"item": "jungle_trapdoor",
+"tool": null
+}
+],
+"jungle_wood": [
+{
+"chance": 1.0,
+"item": "jungle_wood",
+"tool": null
+}
+],
+"kelp": [
+{
+"chance": 1.0,
+"item": "kelp",
+"tool": null
+}
+],
+"kelp_plant": [
+{
+"chance": 1.0,
+"item": "kelp",
+"tool": null
+}
+],
+"ladder": [
+{
+"chance": 1.0,
+"item": "ladder",
+"tool": null
+}
+],
+"lantern": [
+{
+"chance": 1.0,
+"item": "lantern",
+"tool": null
+}
+],
+"lapis_block": [
+{
+"chance": 1.0,
+"item": "lapis_block",
+"tool": null
+}
+],
+"lapis_ore": [
+{
+"chance": 1.0,
+"item": "lapis_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "lapis_lazuli",
+"tool": null
+}
+],
+"large_amethyst_bud": [
+{
+"chance": 1.0,
+"item": "large_amethyst_bud",
+"tool": "silk_touch"
+}
+],
+"large_fern": [
+{
+"chance": 1.0,
+"item": "fern",
+"state": "half=lower",
+"tool": "shears"
+},
+{
+"chance": 0.125,
+"item": "wheat_seeds",
+"state": "half=lower",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "fern",
+"state": "half=upper",
+"tool": "shears"
+},
+{
+"chance": 0.125,
+"item": "wheat_seeds",
+"state": "half=upper",
+"tool": null
+}
+],
+"lava_cauldron": [
+{
+"chance": 1.0,
+"item": "cauldron",
+"tool": null
+}
+],
+"leaf_litter": [
+{
+"chance": 1.0,
+"item": "leaf_litter",
+"tool": null
+}
+],
+"lectern": [
+{
+"chance": 1.0,
+"item": "lectern",
+"tool": null
+}
+],
+"lever": [
+{
+"chance": 1.0,
+"item": "lever",
+"tool": null
+}
+],
+"light_blue_banner": [
+{
+"chance": 1.0,
+"item": "light_blue_banner",
+"tool": null
+}
+],
+"light_blue_bed": [
+{
+"chance": 1.0,
+"item": "light_blue_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"light_blue_candle": [
+{
+"chance": 1.0,
+"item": "light_blue_candle",
+"tool": null
+}
+],
+"light_blue_candle_cake": [
+{
+"chance": 1.0,
+"item": "light_blue_candle",
+"tool": null
+}
+],
+"light_blue_carpet": [
+{
+"chance": 1.0,
+"item": "light_blue_carpet",
+"tool": null
+}
+],
+"light_blue_concrete": [
+{
+"chance": 1.0,
+"item": "light_blue_concrete",
+"tool": null
+}
+],
+"light_blue_concrete_powder": [
+{
+"chance": 1.0,
+"item": "light_blue_concrete_powder",
+"tool": null
+}
+],
+"light_blue_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "light_blue_glazed_terracotta",
+"tool": null
+}
+],
+"light_blue_shulker_box": [
+{
+"chance": 1.0,
+"item": "light_blue_shulker_box",
+"tool": null
+}
+],
+"light_blue_stained_glass": [
+{
+"chance": 1.0,
+"item": "light_blue_stained_glass",
+"tool": "silk_touch"
+}
+],
+"light_blue_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "light_blue_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"light_blue_terracotta": [
+{
+"chance": 1.0,
+"item": "light_blue_terracotta",
+"tool": null
+}
+],
+"light_blue_wool": [
+{
+"chance": 1.0,
+"item": "light_blue_wool",
+"tool": null
+}
+],
+"light_gray_banner": [
+{
+"chance": 1.0,
+"item": "light_gray_banner",
+"tool": null
+}
+],
+"light_gray_bed": [
+{
+"chance": 1.0,
+"item": "light_gray_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"light_gray_candle": [
+{
+"chance": 1.0,
+"item": "light_gray_candle",
+"tool": null
+}
+],
+"light_gray_candle_cake": [
+{
+"chance": 1.0,
+"item": "light_gray_candle",
+"tool": null
+}
+],
+"light_gray_carpet": [
+{
+"chance": 1.0,
+"item": "light_gray_carpet",
+"tool": null
+}
+],
+"light_gray_concrete": [
+{
+"chance": 1.0,
+"item": "light_gray_concrete",
+"tool": null
+}
+],
+"light_gray_concrete_powder": [
+{
+"chance": 1.0,
+"item": "light_gray_concrete_powder",
+"tool": null
+}
+],
+"light_gray_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "light_gray_glazed_terracotta",
+"tool": null
+}
+],
+"light_gray_shulker_box": [
+{
+"chance": 1.0,
+"item": "light_gray_shulker_box",
+"tool": null
+}
+],
+"light_gray_stained_glass": [
+{
+"chance": 1.0,
+"item": "light_gray_stained_glass",
+"tool": "silk_touch"
+}
+],
+"light_gray_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "light_gray_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"light_gray_terracotta": [
+{
+"chance": 1.0,
+"item": "light_gray_terracotta",
+"tool": null
+}
+],
+"light_gray_wool": [
+{
+"chance": 1.0,
+"item": "light_gray_wool",
+"tool": null
+}
+],
+"light_weighted_pressure_plate": [
+{
+"chance": 1.0,
+"item": "light_weighted_pressure_plate",
+"tool": null
+}
+],
+"lightning_rod": [
+{
+"chance": 1.0,
+"item": "lightning_rod",
+"tool": null
+}
+],
+"lilac": [
+{
+"chance": 1.0,
+"item": "lilac",
+"state": "half=lower",
+"tool": null
+}
+],
+"lily_of_the_valley": [
+{
+"chance": 1.0,
+"item": "lily_of_the_valley",
+"tool": null
+}
+],
+"lily_pad": [
+{
+"chance": 1.0,
+"item": "lily_pad",
+"tool": null
+}
+],
+"lime_banner": [
+{
+"chance": 1.0,
+"item": "lime_banner",
+"tool": null
+}
+],
+"lime_bed": [
+{
+"chance": 1.0,
+"item": "lime_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"lime_candle": [
+{
+"chance": 1.0,
+"item": "lime_candle",
+"tool": null
+}
+],
+"lime_candle_cake": [
+{
+"chance": 1.0,
+"item": "lime_candle",
+"tool": null
+}
+],
+"lime_carpet": [
+{
+"chance": 1.0,
+"item": "lime_carpet",
+"tool": null
+}
+],
+"lime_concrete": [
+{
+"chance": 1.0,
+"item": "lime_concrete",
+"tool": null
+}
+],
+"lime_concrete_powder": [
+{
+"chance": 1.0,
+"item": "lime_concrete_powder",
+"tool": null
+}
+],
+"lime_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "lime_glazed_terracotta",
+"tool": null
+}
+],
+"lime_shulker_box": [
+{
+"chance": 1.0,
+"item": "lime_shulker_box",
+"tool": null
+}
+],
+"lime_stained_glass": [
+{
+"chance": 1.0,
+"item": "lime_stained_glass",
+"tool": "silk_touch"
+}
+],
+"lime_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "lime_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"lime_terracotta": [
+{
+"chance": 1.0,
+"item": "lime_terracotta",
+"tool": null
+}
+],
+"lime_wool": [
+{
+"chance": 1.0,
+"item": "lime_wool",
+"tool": null
+}
+],
+"lodestone": [
+{
+"chance": 1.0,
+"item": "lodestone",
+"tool": null
+}
+],
+"loom": [
+{
+"chance": 1.0,
+"item": "loom",
+"tool": null
+}
+],
+"magenta_banner": [
+{
+"chance": 1.0,
+"item": "magenta_banner",
+"tool": null
+}
+],
+"magenta_bed": [
+{
+"chance": 1.0,
+"item": "magenta_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"magenta_candle": [
+{
+"chance": 1.0,
+"item": "magenta_candle",
+"tool": null
+}
+],
+"magenta_candle_cake": [
+{
+"chance": 1.0,
+"item": "magenta_candle",
+"tool": null
+}
+],
+"magenta_carpet": [
+{
+"chance": 1.0,
+"item": "magenta_carpet",
+"tool": null
+}
+],
+"magenta_concrete": [
+{
+"chance": 1.0,
+"item": "magenta_concrete",
+"tool": null
+}
+],
+"magenta_concrete_powder": [
+{
+"chance": 1.0,
+"item": "magenta_concrete_powder",
+"tool": null
+}
+],
+"magenta_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "magenta_glazed_terracotta",
+"tool": null
+}
+],
+"magenta_shulker_box": [
+{
+"chance": 1.0,
+"item": "magenta_shulker_box",
+"tool": null
+}
+],
+"magenta_stained_glass": [
+{
+"chance": 1.0,
+"item": "magenta_stained_glass",
+"tool": "silk_touch"
+}
+],
+"magenta_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "magenta_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"magenta_terracotta": [
+{
+"chance": 1.0,
+"item": "magenta_terracotta",
+"tool": null
+}
+],
+"magenta_wool": [
+{
+"chance": 1.0,
+"item": "magenta_wool",
+"tool": null
+}
+],
+"magma_block": [
+{
+"chance": 1.0,
+"item": "magma_block",
+"tool": null
+}
+],
+"mangrove_button": [
+{
+"chance": 1.0,
+"item": "mangrove_button",
+"tool": null
+}
+],
+"mangrove_door": [
+{
+"chance": 1.0,
+"item": "mangrove_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"mangrove_fence": [
+{
+"chance": 1.0,
+"item": "mangrove_fence",
+"tool": null
+}
+],
+"mangrove_fence_gate": [
+{
+"chance": 1.0,
+"item": "mangrove_fence_gate",
+"tool": null
+}
+],
+"mangrove_hanging_sign": [
+{
+"chance": 1.0,
+"item": "mangrove_hanging_sign",
+"tool": null
+}
+],
+"mangrove_leaves": [
+{
+"chance": 1.0,
+"item": "mangrove_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+}
+],
+"mangrove_log": [
+{
+"chance": 1.0,
+"item": "mangrove_log",
+"tool": null
+}
+],
+"mangrove_planks": [
+{
+"chance": 1.0,
+"item": "mangrove_planks",
+"tool": null
+}
+],
+"mangrove_pressure_plate": [
+{
+"chance": 1.0,
+"item": "mangrove_pressure_plate",
+"tool": null
+}
+],
+"mangrove_propagule": [
+{
+"chance": 1.0,
+"item": "mangrove_propagule",
+"state": "age=4",
+"tool": null
+}
+],
+"mangrove_roots": [
+{
+"chance": 1.0,
+"item": "mangrove_roots",
+"tool": null
+}
+],
+"mangrove_shelf": [
+{
+"chance": 1.0,
+"item": "mangrove_shelf",
+"tool": null
+}
+],
+"mangrove_sign": [
+{
+"chance": 1.0,
+"item": "mangrove_sign",
+"tool": null
+}
+],
+"mangrove_slab": [
+{
+"chance": 1.0,
+"item": "mangrove_slab",
+"tool": null
+}
+],
+"mangrove_stairs": [
+{
+"chance": 1.0,
+"item": "mangrove_stairs",
+"tool": null
+}
+],
+"mangrove_trapdoor": [
+{
+"chance": 1.0,
+"item": "mangrove_trapdoor",
+"tool": null
+}
+],
+"mangrove_wood": [
+{
+"chance": 1.0,
+"item": "mangrove_wood",
+"tool": null
+}
+],
+"medium_amethyst_bud": [
+{
+"chance": 1.0,
+"item": "medium_amethyst_bud",
+"tool": "silk_touch"
+}
+],
+"melon": [
+{
+"chance": 1.0,
+"item": "melon",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "melon_slice",
+"tool": null
+}
+],
+"melon_stem": [
+{
+"chance": 1.0,
+"item": "melon_seeds",
+"tool": null
+}
+],
+"moss_block": [
+{
+"chance": 1.0,
+"item": "moss_block",
+"tool": null
+}
+],
+"moss_carpet": [
+{
+"chance": 1.0,
+"item": "moss_carpet",
+"tool": null
+}
+],
+"mossy_cobblestone": [
+{
+"chance": 1.0,
+"item": "mossy_cobblestone",
+"tool": null
+}
+],
+"mossy_cobblestone_slab": [
+{
+"chance": 1.0,
+"item": "mossy_cobblestone_slab",
+"tool": null
+}
+],
+"mossy_cobblestone_stairs": [
+{
+"chance": 1.0,
+"item": "mossy_cobblestone_stairs",
+"tool": null
+}
+],
+"mossy_cobblestone_wall": [
+{
+"chance": 1.0,
+"item": "mossy_cobblestone_wall",
+"tool": null
+}
+],
+"mossy_stone_brick_slab": [
+{
+"chance": 1.0,
+"item": "mossy_stone_brick_slab",
+"tool": null
+}
+],
+"mossy_stone_brick_stairs": [
+{
+"chance": 1.0,
+"item": "mossy_stone_brick_stairs",
+"tool": null
+}
+],
+"mossy_stone_brick_wall": [
+{
+"chance": 1.0,
+"item": "mossy_stone_brick_wall",
+"tool": null
+}
+],
+"mossy_stone_bricks": [
+{
+"chance": 1.0,
+"item": "mossy_stone_bricks",
+"tool": null
+}
+],
+"mud": [
+{
+"chance": 1.0,
+"item": "mud",
+"tool": null
+}
+],
+"mud_brick_slab": [
+{
+"chance": 1.0,
+"item": "mud_brick_slab",
+"tool": null
+}
+],
+"mud_brick_stairs": [
+{
+"chance": 1.0,
+"item": "mud_brick_stairs",
+"tool": null
+}
+],
+"mud_brick_wall": [
+{
+"chance": 1.0,
+"item": "mud_brick_wall",
+"tool": null
+}
+],
+"mud_bricks": [
+{
+"chance": 1.0,
+"item": "mud_bricks",
+"tool": null
+}
+],
+"muddy_mangrove_roots": [
+{
+"chance": 1.0,
+"item": "muddy_mangrove_roots",
+"tool": null
+}
+],
+"mushroom_stem": [
+{
+"chance": 1.0,
+"item": "mushroom_stem",
+"tool": "silk_touch"
+}
+],
+"mycelium": [
+{
+"chance": 1.0,
+"item": "mycelium",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "dirt",
+"tool": null
+}
+],
+"nether_brick_fence": [
+{
+"chance": 1.0,
+"item": "nether_brick_fence",
+"tool": null
+}
+],
+"nether_brick_slab": [
+{
+"chance": 1.0,
+"item": "nether_brick_slab",
+"tool": null
+}
+],
+"nether_brick_stairs": [
+{
+"chance": 1.0,
+"item": "nether_brick_stairs",
+"tool": null
+}
+],
+"nether_brick_wall": [
+{
+"chance": 1.0,
+"item": "nether_brick_wall",
+"tool": null
+}
+],
+"nether_bricks": [
+{
+"chance": 1.0,
+"item": "nether_bricks",
+"tool": null
+}
+],
+"nether_gold_ore": [
+{
+"chance": 1.0,
+"item": "nether_gold_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "gold_nugget",
+"tool": null
+}
+],
+"nether_portal": [],
+"nether_quartz_ore": [
+{
+"chance": 1.0,
+"item": "nether_quartz_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "quartz",
+"tool": null
+}
+],
+"nether_sprouts": [
+{
+"chance": 1.0,
+"item": "nether_sprouts",
+"tool": "shears"
+}
+],
+"nether_wart": [
+{
+"chance": 1.0,
+"item": "nether_wart",
+"tool": null
+}
+],
+"nether_wart_block": [
+{
+"chance": 1.0,
+"item": "nether_wart_block",
+"tool": null
+}
+],
+"netherite_block": [
+{
+"chance": 1.0,
+"item": "netherite_block",
+"tool": null
+}
+],
+"netherrack": [
+{
+"chance": 1.0,
+"item": "netherrack",
+"tool": null
+}
+],
+"note_block": [
+{
+"chance": 1.0,
+"item": "note_block",
+"tool": null
+}
+],
+"oak_button": [
+{
+"chance": 1.0,
+"item": "oak_button",
+"tool": null
+}
+],
+"oak_door": [
+{
+"chance": 1.0,
+"item": "oak_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"oak_fence": [
+{
+"chance": 1.0,
+"item": "oak_fence",
+"tool": null
+}
+],
+"oak_fence_gate": [
+{
+"chance": 1.0,
+"item": "oak_fence_gate",
+"tool": null
+}
+],
+"oak_hanging_sign": [
+{
+"chance": 1.0,
+"item": "oak_hanging_sign",
+"tool": null
+}
+],
+"oak_leaves": [
+{
+"chance": 1.0,
+"item": "oak_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.05,
+"item": "oak_sapling",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+},
+{
+"chance": 0.005,
+"item": "apple",
+"tool": null
+}
+],
+"oak_log": [
+{
+"chance": 1.0,
+"item": "oak_log",
+"tool": null
+}
+],
+"oak_planks": [
+{
+"chance": 1.0,
+"item": "oak_planks",
+"tool": null
+}
+],
+"oak_pressure_plate": [
+{
+"chance": 1.0,
+"item": "oak_pressure_plate",
+"tool": null
+}
+],
+"oak_sapling": [
+{
+"chance": 1.0,
+"item": "oak_sapling",
+"tool": null
+}
+],
+"oak_shelf": [
+{
+"chance": 1.0,
+"item": "oak_shelf",
+"tool": null
+}
+],
+"oak_sign": [
+{
+"chance": 1.0,
+"item": "oak_sign",
+"tool": null
+}
+],
+"oak_slab": [
+{
+"chance": 1.0,
+"item": "oak_slab",
+"tool": null
+}
+],
+"oak_stairs": [
+{
+"chance": 1.0,
+"item": "oak_stairs",
+"tool": null
+}
+],
+"oak_trapdoor": [
+{
+"chance": 1.0,
+"item": "oak_trapdoor",
+"tool": null
+}
+],
+"oak_wood": [
+{
+"chance": 1.0,
+"item": "oak_wood",
+"tool": null
+}
+],
+"observer": [
+{
+"chance": 1.0,
+"item": "observer",
+"tool": null
+}
+],
+"obsidian": [
+{
+"chance": 1.0,
+"item": "obsidian",
+"tool": null
+}
+],
+"ochre_froglight": [
+{
+"chance": 1.0,
+"item": "ochre_froglight",
+"tool": null
+}
+],
+"open_eyeblossom": [
+{
+"chance": 1.0,
+"item": "open_eyeblossom",
+"tool": null
+}
+],
+"orange_banner": [
+{
+"chance": 1.0,
+"item": "orange_banner",
+"tool": null
+}
+],
+"orange_bed": [
+{
+"chance": 1.0,
+"item": "orange_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"orange_candle": [
+{
+"chance": 1.0,
+"item": "orange_candle",
+"tool": null
+}
+],
+"orange_candle_cake": [
+{
+"chance": 1.0,
+"item": "orange_candle",
+"tool": null
+}
+],
+"orange_carpet": [
+{
+"chance": 1.0,
+"item": "orange_carpet",
+"tool": null
+}
+],
+"orange_concrete": [
+{
+"chance": 1.0,
+"item": "orange_concrete",
+"tool": null
+}
+],
+"orange_concrete_powder": [
+{
+"chance": 1.0,
+"item": "orange_concrete_powder",
+"tool": null
+}
+],
+"orange_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "orange_glazed_terracotta",
+"tool": null
+}
+],
+"orange_shulker_box": [
+{
+"chance": 1.0,
+"item": "orange_shulker_box",
+"tool": null
+}
+],
+"orange_stained_glass": [
+{
+"chance": 1.0,
+"item": "orange_stained_glass",
+"tool": "silk_touch"
+}
+],
+"orange_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "orange_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"orange_terracotta": [
+{
+"chance": 1.0,
+"item": "orange_terracotta",
+"tool": null
+}
+],
+"orange_tulip": [
+{
+"chance": 1.0,
+"item": "orange_tulip",
+"tool": null
+}
+],
+"orange_wool": [
+{
+"chance": 1.0,
+"item": "orange_wool",
+"tool": null
+}
+],
+"oxeye_daisy": [
+{
+"chance": 1.0,
+"item": "oxeye_daisy",
+"tool": null
+}
+],
+"oxidized_chiseled_copper": [
+{
+"chance": 1.0,
+"item": "oxidized_chiseled_copper",
+"tool": null
+}
+],
+"oxidized_copper": [
+{
+"chance": 1.0,
+"item": "oxidized_copper",
+"tool": null
+}
+],
+"oxidized_copper_bars": [
+{
+"chance": 1.0,
+"item": "oxidized_copper_bars",
+"tool": null
+}
+],
+"oxidized_copper_bulb": [
+{
+"chance": 1.0,
+"item": "oxidized_copper_bulb",
+"tool": null
+}
+],
+"oxidized_copper_chain": [
+{
+"chance": 1.0,
+"item": "oxidized_copper_chain",
+"tool": null
+}
+],
+"oxidized_copper_chest": [
+{
+"chance": 1.0,
+"item": "oxidized_copper_chest",
+"tool": null
+}
+],
+"oxidized_copper_door": [
+{
+"chance": 1.0,
+"item": "oxidized_copper_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"oxidized_copper_golem_statue": [
+{
+"chance": 1.0,
+"item": "oxidized_copper_golem_statue",
+"tool": null
+}
+],
+"oxidized_copper_grate": [
+{
+"chance": 1.0,
+"item": "oxidized_copper_grate",
+"tool": null
+}
+],
+"oxidized_copper_lantern": [
+{
+"chance": 1.0,
+"item": "oxidized_copper_lantern",
+"tool": null
+}
+],
+"oxidized_copper_trapdoor": [
+{
+"chance": 1.0,
+"item": "oxidized_copper_trapdoor",
+"tool": null
+}
+],
+"oxidized_cut_copper": [
+{
+"chance": 1.0,
+"item": "oxidized_cut_copper",
+"tool": null
+}
+],
+"oxidized_cut_copper_slab": [
+{
+"chance": 1.0,
+"item": "oxidized_cut_copper_slab",
+"tool": null
+}
+],
+"oxidized_cut_copper_stairs": [
+{
+"chance": 1.0,
+"item": "oxidized_cut_copper_stairs",
+"tool": null
+}
+],
+"oxidized_lightning_rod": [
+{
+"chance": 1.0,
+"item": "oxidized_lightning_rod",
+"tool": null
+}
+],
+"packed_ice": [
+{
+"chance": 1.0,
+"item": "packed_ice",
+"tool": "silk_touch"
+}
+],
+"packed_mud": [
+{
+"chance": 1.0,
+"item": "packed_mud",
+"tool": null
+}
+],
+"pale_hanging_moss": [
+{
+"chance": 1.0,
+"item": "pale_hanging_moss",
+"tool": "shears|silk_touch"
+}
+],
+"pale_moss_block": [
+{
+"chance": 1.0,
+"item": "pale_moss_block",
+"tool": null
+}
+],
+"pale_moss_carpet": [
+{
+"chance": 1.0,
+"item": "pale_moss_carpet",
+"state": "bottom=true",
+"tool": null
+}
+],
+"pale_oak_button": [
+{
+"chance": 1.0,
+"item": "pale_oak_button",
+"tool": null
+}
+],
+"pale_oak_door": [
+{
+"chance": 1.0,
+"item": "pale_oak_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"pale_oak_fence": [
+{
+"chance": 1.0,
+"item": "pale_oak_fence",
+"tool": null
+}
+],
+"pale_oak_fence_gate": [
+{
+"chance": 1.0,
+"item": "pale_oak_fence_gate",
+"tool": null
+}
+],
+"pale_oak_hanging_sign": [
+{
+"chance": 1.0,
+"item": "pale_oak_hanging_sign",
+"tool": null
+}
+],
+"pale_oak_leaves": [
+{
+"chance": 1.0,
+"item": "pale_oak_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.05,
+"item": "pale_oak_sapling",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+}
+],
+"pale_oak_log": [
+{
+"chance": 1.0,
+"item": "pale_oak_log",
+"tool": null
+}
+],
+"pale_oak_planks": [
+{
+"chance": 1.0,
+"item": "pale_oak_planks",
+"tool": null
+}
+],
+"pale_oak_pressure_plate": [
+{
+"chance": 1.0,
+"item": "pale_oak_pressure_plate",
+"tool": null
+}
+],
+"pale_oak_sapling": [
+{
+"chance": 1.0,
+"item": "pale_oak_sapling",
+"tool": null
+}
+],
+"pale_oak_shelf": [
+{
+"chance": 1.0,
+"item": "pale_oak_shelf",
+"tool": null
+}
+],
+"pale_oak_sign": [
+{
+"chance": 1.0,
+"item": "pale_oak_sign",
+"tool": null
+}
+],
+"pale_oak_slab": [
+{
+"chance": 1.0,
+"item": "pale_oak_slab",
+"tool": null
+}
+],
+"pale_oak_stairs": [
+{
+"chance": 1.0,
+"item": "pale_oak_stairs",
+"tool": null
+}
+],
+"pale_oak_trapdoor": [
+{
+"chance": 1.0,
+"item": "pale_oak_trapdoor",
+"tool": null
+}
+],
+"pale_oak_wood": [
+{
+"chance": 1.0,
+"item": "pale_oak_wood",
+"tool": null
+}
+],
+"pearlescent_froglight": [
+{
+"chance": 1.0,
+"item": "pearlescent_froglight",
+"tool": null
+}
+],
+"peony": [
+{
+"chance": 1.0,
+"item": "peony",
+"state": "half=lower",
+"tool": null
+}
+],
+"petrified_oak_slab": [
+{
+"chance": 1.0,
+"item": "petrified_oak_slab",
+"tool": null
+}
+],
+"piglin_head": [
+{
+"chance": 1.0,
+"item": "piglin_head",
+"tool": null
+}
+],
+"pink_banner": [
+{
+"chance": 1.0,
+"item": "pink_banner",
+"tool": null
+}
+],
+"pink_bed": [
+{
+"chance": 1.0,
+"item": "pink_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"pink_candle": [
+{
+"chance": 1.0,
+"item": "pink_candle",
+"tool": null
+}
+],
+"pink_candle_cake": [
+{
+"chance": 1.0,
+"item": "pink_candle",
+"tool": null
+}
+],
+"pink_carpet": [
+{
+"chance": 1.0,
+"item": "pink_carpet",
+"tool": null
+}
+],
+"pink_concrete": [
+{
+"chance": 1.0,
+"item": "pink_concrete",
+"tool": null
+}
+],
+"pink_concrete_powder": [
+{
+"chance": 1.0,
+"item": "pink_concrete_powder",
+"tool": null
+}
+],
+"pink_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "pink_glazed_terracotta",
+"tool": null
+}
+],
+"pink_petals": [
+{
+"chance": 1.0,
+"item": "pink_petals",
+"tool": null
+}
+],
+"pink_shulker_box": [
+{
+"chance": 1.0,
+"item": "pink_shulker_box",
+"tool": null
+}
+],
+"pink_stained_glass": [
+{
+"chance": 1.0,
+"item": "pink_stained_glass",
+"tool": "silk_touch"
+}
+],
+"pink_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "pink_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"pink_terracotta": [
+{
+"chance": 1.0,
+"item": "pink_terracotta",
+"tool": null
+}
+],
+"pink_tulip": [
+{
+"chance": 1.0,
+"item": "pink_tulip",
+"tool": null
+}
+],
+"pink_wool": [
+{
+"chance": 1.0,
+"item": "pink_wool",
+"tool": null
+}
+],
+"piston": [
+{
+"chance": 1.0,
+"item": "piston",
+"tool": null
+}
+],
+"pitcher_crop": [
+{
+"chance": 1.0,
+"item": "pitcher_pod",
+"state": "half=lower",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "pitcher_pod",
+"state": "half=lower",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "pitcher_pod",
+"state": "half=lower",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "pitcher_pod",
+"state": "half=lower",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "pitcher_plant",
+"state": "half=lower",
+"tool": null
+}
+],
+"pitcher_plant": [
+{
+"chance": 1.0,
+"item": "pitcher_plant",
+"state": "half=lower",
+"tool": null
+}
+],
+"player_head": [
+{
+"chance": 1.0,
+"item": "player_head",
+"tool": null
+}
+],
+"podzol": [
+{
+"chance": 1.0,
+"item": "podzol",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "dirt",
+"tool": null
+}
+],
+"pointed_dripstone": [
+{
+"chance": 1.0,
+"item": "pointed_dripstone",
+"tool": null
+}
+],
+"polished_andesite": [
+{
+"chance": 1.0,
+"item": "polished_andesite",
+"tool": null
+}
+],
+"polished_andesite_slab": [
+{
+"chance": 1.0,
+"item": "polished_andesite_slab",
+"tool": null
+}
+],
+"polished_andesite_stairs": [
+{
+"chance": 1.0,
+"item": "polished_andesite_stairs",
+"tool": null
+}
+],
+"polished_basalt": [
+{
+"chance": 1.0,
+"item": "polished_basalt",
+"tool": null
+}
+],
+"polished_blackstone": [
+{
+"chance": 1.0,
+"item": "polished_blackstone",
+"tool": null
+}
+],
+"polished_blackstone_brick_slab": [
+{
+"chance": 1.0,
+"item": "polished_blackstone_brick_slab",
+"tool": null
+}
+],
+"polished_blackstone_brick_stairs": [
+{
+"chance": 1.0,
+"item": "polished_blackstone_brick_stairs",
+"tool": null
+}
+],
+"polished_blackstone_brick_wall": [
+{
+"chance": 1.0,
+"item": "polished_blackstone_brick_wall",
+"tool": null
+}
+],
+"polished_blackstone_bricks": [
+{
+"chance": 1.0,
+"item": "polished_blackstone_bricks",
+"tool": null
+}
+],
+"polished_blackstone_button": [
+{
+"chance": 1.0,
+"item": "polished_blackstone_button",
+"tool": null
+}
+],
+"polished_blackstone_pressure_plate": [
+{
+"chance": 1.0,
+"item": "polished_blackstone_pressure_plate",
+"tool": null
+}
+],
+"polished_blackstone_slab": [
+{
+"chance": 1.0,
+"item": "polished_blackstone_slab",
+"tool": null
+}
+],
+"polished_blackstone_stairs": [
+{
+"chance": 1.0,
+"item": "polished_blackstone_stairs",
+"tool": null
+}
+],
+"polished_blackstone_wall": [
+{
+"chance": 1.0,
+"item": "polished_blackstone_wall",
+"tool": null
+}
+],
+"polished_cinnabar": [
+{
+"chance": 1.0,
+"item": "polished_cinnabar",
+"tool": null
+}
+],
+"polished_cinnabar_slab": [
+{
+"chance": 1.0,
+"item": "polished_cinnabar_slab",
+"tool": null
+}
+],
+"polished_cinnabar_stairs": [
+{
+"chance": 1.0,
+"item": "polished_cinnabar_stairs",
+"tool": null
+}
+],
+"polished_cinnabar_wall": [
+{
+"chance": 1.0,
+"item": "polished_cinnabar_wall",
+"tool": null
+}
+],
+"polished_deepslate": [
+{
+"chance": 1.0,
+"item": "polished_deepslate",
+"tool": null
+}
+],
+"polished_deepslate_slab": [
+{
+"chance": 1.0,
+"item": "polished_deepslate_slab",
+"tool": null
+}
+],
+"polished_deepslate_stairs": [
+{
+"chance": 1.0,
+"item": "polished_deepslate_stairs",
+"tool": null
+}
+],
+"polished_deepslate_wall": [
+{
+"chance": 1.0,
+"item": "polished_deepslate_wall",
+"tool": null
+}
+],
+"polished_diorite": [
+{
+"chance": 1.0,
+"item": "polished_diorite",
+"tool": null
+}
+],
+"polished_diorite_slab": [
+{
+"chance": 1.0,
+"item": "polished_diorite_slab",
+"tool": null
+}
+],
+"polished_diorite_stairs": [
+{
+"chance": 1.0,
+"item": "polished_diorite_stairs",
+"tool": null
+}
+],
+"polished_granite": [
+{
+"chance": 1.0,
+"item": "polished_granite",
+"tool": null
+}
+],
+"polished_granite_slab": [
+{
+"chance": 1.0,
+"item": "polished_granite_slab",
+"tool": null
+}
+],
+"polished_granite_stairs": [
+{
+"chance": 1.0,
+"item": "polished_granite_stairs",
+"tool": null
+}
+],
+"polished_sulfur": [
+{
+"chance": 1.0,
+"item": "polished_sulfur",
+"tool": null
+}
+],
+"polished_sulfur_slab": [
+{
+"chance": 1.0,
+"item": "polished_sulfur_slab",
+"tool": null
+}
+],
+"polished_sulfur_stairs": [
+{
+"chance": 1.0,
+"item": "polished_sulfur_stairs",
+"tool": null
+}
+],
+"polished_sulfur_wall": [
+{
+"chance": 1.0,
+"item": "polished_sulfur_wall",
+"tool": null
+}
+],
+"polished_tuff": [
+{
+"chance": 1.0,
+"item": "polished_tuff",
+"tool": null
+}
+],
+"polished_tuff_slab": [
+{
+"chance": 1.0,
+"item": "polished_tuff_slab",
+"tool": null
+}
+],
+"polished_tuff_stairs": [
+{
+"chance": 1.0,
+"item": "polished_tuff_stairs",
+"tool": null
+}
+],
+"polished_tuff_wall": [
+{
+"chance": 1.0,
+"item": "polished_tuff_wall",
+"tool": null
+}
+],
+"poppy": [
+{
+"chance": 1.0,
+"item": "poppy",
+"tool": null
+}
+],
+"potatoes": [
+{
+"chance": 1.0,
+"item": "potato",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "potato",
+"state": "age=7",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "poisonous_potato",
+"state": "age=7",
+"tool": null
+}
+],
+"potent_sulfur": [
+{
+"chance": 1.0,
+"item": "potent_sulfur",
+"tool": null
+}
+],
+"potted_acacia_sapling": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "acacia_sapling",
+"tool": null
+}
+],
+"potted_allium": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "allium",
+"tool": null
+}
+],
+"potted_azalea_bush": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "azalea",
+"tool": null
+}
+],
+"potted_azure_bluet": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "azure_bluet",
+"tool": null
+}
+],
+"potted_bamboo": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "bamboo",
+"tool": null
+}
+],
+"potted_birch_sapling": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "birch_sapling",
+"tool": null
+}
+],
+"potted_blue_orchid": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "blue_orchid",
+"tool": null
+}
+],
+"potted_brown_mushroom": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "brown_mushroom",
+"tool": null
+}
+],
+"potted_cactus": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "cactus",
+"tool": null
+}
+],
+"potted_cherry_sapling": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "cherry_sapling",
+"tool": null
+}
+],
+"potted_closed_eyeblossom": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "closed_eyeblossom",
+"tool": null
+}
+],
+"potted_cornflower": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "cornflower",
+"tool": null
+}
+],
+"potted_crimson_fungus": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "crimson_fungus",
+"tool": null
+}
+],
+"potted_crimson_roots": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "crimson_roots",
+"tool": null
+}
+],
+"potted_dandelion": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "dandelion",
+"tool": null
+}
+],
+"potted_dark_oak_sapling": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "dark_oak_sapling",
+"tool": null
+}
+],
+"potted_dead_bush": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "dead_bush",
+"tool": null
+}
+],
+"potted_fern": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "fern",
+"tool": null
+}
+],
+"potted_flowering_azalea_bush": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "flowering_azalea",
+"tool": null
+}
+],
+"potted_golden_dandelion": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "golden_dandelion",
+"tool": null
+}
+],
+"potted_jungle_sapling": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "jungle_sapling",
+"tool": null
+}
+],
+"potted_lily_of_the_valley": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "lily_of_the_valley",
+"tool": null
+}
+],
+"potted_mangrove_propagule": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "mangrove_propagule",
+"tool": null
+}
+],
+"potted_oak_sapling": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "oak_sapling",
+"tool": null
+}
+],
+"potted_open_eyeblossom": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "open_eyeblossom",
+"tool": null
+}
+],
+"potted_orange_tulip": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "orange_tulip",
+"tool": null
+}
+],
+"potted_oxeye_daisy": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "oxeye_daisy",
+"tool": null
+}
+],
+"potted_pale_oak_sapling": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "pale_oak_sapling",
+"tool": null
+}
+],
+"potted_pink_tulip": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "pink_tulip",
+"tool": null
+}
+],
+"potted_poppy": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "poppy",
+"tool": null
+}
+],
+"potted_red_mushroom": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "red_mushroom",
+"tool": null
+}
+],
+"potted_red_tulip": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "red_tulip",
+"tool": null
+}
+],
+"potted_spruce_sapling": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "spruce_sapling",
+"tool": null
+}
+],
+"potted_torchflower": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "torchflower",
+"tool": null
+}
+],
+"potted_warped_fungus": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "warped_fungus",
+"tool": null
+}
+],
+"potted_warped_roots": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "warped_roots",
+"tool": null
+}
+],
+"potted_white_tulip": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "white_tulip",
+"tool": null
+}
+],
+"potted_wither_rose": [
+{
+"chance": 1.0,
+"item": "flower_pot",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "wither_rose",
+"tool": null
+}
+],
+"powder_snow": [],
+"powder_snow_cauldron": [
+{
+"chance": 1.0,
+"item": "cauldron",
+"tool": null
+}
+],
+"powered_rail": [
+{
+"chance": 1.0,
+"item": "powered_rail",
+"tool": null
+}
+],
+"prismarine": [
+{
+"chance": 1.0,
+"item": "prismarine",
+"tool": null
+}
+],
+"prismarine_brick_slab": [
+{
+"chance": 1.0,
+"item": "prismarine_brick_slab",
+"tool": null
+}
+],
+"prismarine_brick_stairs": [
+{
+"chance": 1.0,
+"item": "prismarine_brick_stairs",
+"tool": null
+}
+],
+"prismarine_bricks": [
+{
+"chance": 1.0,
+"item": "prismarine_bricks",
+"tool": null
+}
+],
+"prismarine_slab": [
+{
+"chance": 1.0,
+"item": "prismarine_slab",
+"tool": null
+}
+],
+"prismarine_stairs": [
+{
+"chance": 1.0,
+"item": "prismarine_stairs",
+"tool": null
+}
+],
+"prismarine_wall": [
+{
+"chance": 1.0,
+"item": "prismarine_wall",
+"tool": null
+}
+],
+"pumpkin": [
+{
+"chance": 1.0,
+"item": "pumpkin",
+"tool": null
+}
+],
+"pumpkin_stem": [
+{
+"chance": 1.0,
+"item": "pumpkin_seeds",
+"tool": null
+}
+],
+"purple_banner": [
+{
+"chance": 1.0,
+"item": "purple_banner",
+"tool": null
+}
+],
+"purple_bed": [
+{
+"chance": 1.0,
+"item": "purple_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"purple_candle": [
+{
+"chance": 1.0,
+"item": "purple_candle",
+"tool": null
+}
+],
+"purple_candle_cake": [
+{
+"chance": 1.0,
+"item": "purple_candle",
+"tool": null
+}
+],
+"purple_carpet": [
+{
+"chance": 1.0,
+"item": "purple_carpet",
+"tool": null
+}
+],
+"purple_concrete": [
+{
+"chance": 1.0,
+"item": "purple_concrete",
+"tool": null
+}
+],
+"purple_concrete_powder": [
+{
+"chance": 1.0,
+"item": "purple_concrete_powder",
+"tool": null
+}
+],
+"purple_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "purple_glazed_terracotta",
+"tool": null
+}
+],
+"purple_shulker_box": [
+{
+"chance": 1.0,
+"item": "purple_shulker_box",
+"tool": null
+}
+],
+"purple_stained_glass": [
+{
+"chance": 1.0,
+"item": "purple_stained_glass",
+"tool": "silk_touch"
+}
+],
+"purple_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "purple_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"purple_terracotta": [
+{
+"chance": 1.0,
+"item": "purple_terracotta",
+"tool": null
+}
+],
+"purple_wool": [
+{
+"chance": 1.0,
+"item": "purple_wool",
+"tool": null
+}
+],
+"purpur_block": [
+{
+"chance": 1.0,
+"item": "purpur_block",
+"tool": null
+}
+],
+"purpur_pillar": [
+{
+"chance": 1.0,
+"item": "purpur_pillar",
+"tool": null
+}
+],
+"purpur_slab": [
+{
+"chance": 1.0,
+"item": "purpur_slab",
+"tool": null
+}
+],
+"purpur_stairs": [
+{
+"chance": 1.0,
+"item": "purpur_stairs",
+"tool": null
+}
+],
+"quartz_block": [
+{
+"chance": 1.0,
+"item": "quartz_block",
+"tool": null
+}
+],
+"quartz_bricks": [
+{
+"chance": 1.0,
+"item": "quartz_bricks",
+"tool": null
+}
+],
+"quartz_pillar": [
+{
+"chance": 1.0,
+"item": "quartz_pillar",
+"tool": null
+}
+],
+"quartz_slab": [
+{
+"chance": 1.0,
+"item": "quartz_slab",
+"tool": null
+}
+],
+"quartz_stairs": [
+{
+"chance": 1.0,
+"item": "quartz_stairs",
+"tool": null
+}
+],
+"rail": [
+{
+"chance": 1.0,
+"item": "rail",
+"tool": null
+}
+],
+"raw_copper_block": [
+{
+"chance": 1.0,
+"item": "raw_copper_block",
+"tool": null
+}
+],
+"raw_gold_block": [
+{
+"chance": 1.0,
+"item": "raw_gold_block",
+"tool": null
+}
+],
+"raw_iron_block": [
+{
+"chance": 1.0,
+"item": "raw_iron_block",
+"tool": null
+}
+],
+"red_banner": [
+{
+"chance": 1.0,
+"item": "red_banner",
+"tool": null
+}
+],
+"red_bed": [
+{
+"chance": 1.0,
+"item": "red_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"red_candle": [
+{
+"chance": 1.0,
+"item": "red_candle",
+"tool": null
+}
+],
+"red_candle_cake": [
+{
+"chance": 1.0,
+"item": "red_candle",
+"tool": null
+}
+],
+"red_carpet": [
+{
+"chance": 1.0,
+"item": "red_carpet",
+"tool": null
+}
+],
+"red_concrete": [
+{
+"chance": 1.0,
+"item": "red_concrete",
+"tool": null
+}
+],
+"red_concrete_powder": [
+{
+"chance": 1.0,
+"item": "red_concrete_powder",
+"tool": null
+}
+],
+"red_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "red_glazed_terracotta",
+"tool": null
+}
+],
+"red_mushroom": [
+{
+"chance": 1.0,
+"item": "red_mushroom",
+"tool": null
+}
+],
+"red_mushroom_block": [
+{
+"chance": 1.0,
+"item": "red_mushroom_block",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "red_mushroom",
+"tool": null
+}
+],
+"red_nether_brick_slab": [
+{
+"chance": 1.0,
+"item": "red_nether_brick_slab",
+"tool": null
+}
+],
+"red_nether_brick_stairs": [
+{
+"chance": 1.0,
+"item": "red_nether_brick_stairs",
+"tool": null
+}
+],
+"red_nether_brick_wall": [
+{
+"chance": 1.0,
+"item": "red_nether_brick_wall",
+"tool": null
+}
+],
+"red_nether_bricks": [
+{
+"chance": 1.0,
+"item": "red_nether_bricks",
+"tool": null
+}
+],
+"red_sand": [
+{
+"chance": 1.0,
+"item": "red_sand",
+"tool": null
+}
+],
+"red_sandstone": [
+{
+"chance": 1.0,
+"item": "red_sandstone",
+"tool": null
+}
+],
+"red_sandstone_slab": [
+{
+"chance": 1.0,
+"item": "red_sandstone_slab",
+"tool": null
+}
+],
+"red_sandstone_stairs": [
+{
+"chance": 1.0,
+"item": "red_sandstone_stairs",
+"tool": null
+}
+],
+"red_sandstone_wall": [
+{
+"chance": 1.0,
+"item": "red_sandstone_wall",
+"tool": null
+}
+],
+"red_shulker_box": [
+{
+"chance": 1.0,
+"item": "red_shulker_box",
+"tool": null
+}
+],
+"red_stained_glass": [
+{
+"chance": 1.0,
+"item": "red_stained_glass",
+"tool": "silk_touch"
+}
+],
+"red_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "red_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"red_terracotta": [
+{
+"chance": 1.0,
+"item": "red_terracotta",
+"tool": null
+}
+],
+"red_tulip": [
+{
+"chance": 1.0,
+"item": "red_tulip",
+"tool": null
+}
+],
+"red_wool": [
+{
+"chance": 1.0,
+"item": "red_wool",
+"tool": null
+}
+],
+"redstone_block": [
+{
+"chance": 1.0,
+"item": "redstone_block",
+"tool": null
+}
+],
+"redstone_lamp": [
+{
+"chance": 1.0,
+"item": "redstone_lamp",
+"tool": null
+}
+],
+"redstone_ore": [
+{
+"chance": 1.0,
+"item": "redstone_ore",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "redstone",
+"tool": null
+}
+],
+"redstone_torch": [
+{
+"chance": 1.0,
+"item": "redstone_torch",
+"tool": null
+}
+],
+"redstone_wire": [
+{
+"chance": 1.0,
+"item": "redstone",
+"tool": null
+}
+],
+"reinforced_deepslate": [],
+"repeater": [
+{
+"chance": 1.0,
+"item": "repeater",
+"tool": null
+}
+],
+"resin_block": [
+{
+"chance": 1.0,
+"item": "resin_block",
+"tool": null
+}
+],
+"resin_brick_slab": [
+{
+"chance": 1.0,
+"item": "resin_brick_slab",
+"tool": null
+}
+],
+"resin_brick_stairs": [
+{
+"chance": 1.0,
+"item": "resin_brick_stairs",
+"tool": null
+}
+],
+"resin_brick_wall": [
+{
+"chance": 1.0,
+"item": "resin_brick_wall",
+"tool": null
+}
+],
+"resin_bricks": [
+{
+"chance": 1.0,
+"item": "resin_bricks",
+"tool": null
+}
+],
+"resin_clump": [
+{
+"chance": 1.0,
+"item": "resin_clump",
+"tool": null
+}
+],
+"respawn_anchor": [
+{
+"chance": 1.0,
+"item": "respawn_anchor",
+"tool": null
+}
+],
+"rooted_dirt": [
+{
+"chance": 1.0,
+"item": "rooted_dirt",
+"tool": null
+}
+],
+"rose_bush": [
+{
+"chance": 1.0,
+"item": "rose_bush",
+"state": "half=lower",
+"tool": null
+}
+],
+"sand": [
+{
+"chance": 1.0,
+"item": "sand",
+"tool": null
+}
+],
+"sandstone": [
+{
+"chance": 1.0,
+"item": "sandstone",
+"tool": null
+}
+],
+"sandstone_slab": [
+{
+"chance": 1.0,
+"item": "sandstone_slab",
+"tool": null
+}
+],
+"sandstone_stairs": [
+{
+"chance": 1.0,
+"item": "sandstone_stairs",
+"tool": null
+}
+],
+"sandstone_wall": [
+{
+"chance": 1.0,
+"item": "sandstone_wall",
+"tool": null
+}
+],
+"scaffolding": [
+{
+"chance": 1.0,
+"item": "scaffolding",
+"tool": null
+}
+],
+"sculk": [
+{
+"chance": 1.0,
+"item": "sculk",
+"tool": "silk_touch"
+}
+],
+"sculk_catalyst": [
+{
+"chance": 1.0,
+"item": "sculk_catalyst",
+"tool": "silk_touch"
+}
+],
+"sculk_sensor": [
+{
+"chance": 1.0,
+"item": "sculk_sensor",
+"tool": "silk_touch"
+}
+],
+"sculk_shrieker": [
+{
+"chance": 1.0,
+"item": "sculk_shrieker",
+"tool": "silk_touch"
+}
+],
+"sculk_vein": [
+{
+"chance": 1.0,
+"item": "sculk_vein",
+"tool": "silk_touch"
+}
+],
+"sea_lantern": [
+{
+"chance": 1.0,
+"item": "sea_lantern",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "prismarine_crystals",
+"tool": null
+}
+],
+"sea_pickle": [
+{
+"chance": 1.0,
+"item": "sea_pickle",
+"tool": null
+}
+],
+"seagrass": [
+{
+"chance": 1.0,
+"item": "seagrass",
+"tool": "shears"
+}
+],
+"short_dry_grass": [
+{
+"chance": 1.0,
+"item": "short_dry_grass",
+"tool": "shears|silk_touch"
+}
+],
+"short_grass": [
+{
+"chance": 1.0,
+"item": "short_grass",
+"tool": "shears"
+},
+{
+"chance": 0.125,
+"item": "wheat_seeds",
+"tool": null
+}
+],
+"shroomlight": [
+{
+"chance": 1.0,
+"item": "shroomlight",
+"tool": null
+}
+],
+"shulker_box": [
+{
+"chance": 1.0,
+"item": "shulker_box",
+"tool": null
+}
+],
+"skeleton_skull": [
+{
+"chance": 1.0,
+"item": "skeleton_skull",
+"tool": null
+}
+],
+"slime_block": [
+{
+"chance": 1.0,
+"item": "slime_block",
+"tool": null
+}
+],
+"small_amethyst_bud": [
+{
+"chance": 1.0,
+"item": "small_amethyst_bud",
+"tool": "silk_touch"
+}
+],
+"small_dripleaf": [
+{
+"chance": 1.0,
+"item": "small_dripleaf",
+"tool": "shears"
+}
+],
+"smithing_table": [
+{
+"chance": 1.0,
+"item": "smithing_table",
+"tool": null
+}
+],
+"smoker": [
+{
+"chance": 1.0,
+"item": "smoker",
+"tool": null
+}
+],
+"smooth_basalt": [
+{
+"chance": 1.0,
+"item": "smooth_basalt",
+"tool": null
+}
+],
+"smooth_quartz": [
+{
+"chance": 1.0,
+"item": "smooth_quartz",
+"tool": null
+}
+],
+"smooth_quartz_slab": [
+{
+"chance": 1.0,
+"item": "smooth_quartz_slab",
+"tool": null
+}
+],
+"smooth_quartz_stairs": [
+{
+"chance": 1.0,
+"item": "smooth_quartz_stairs",
+"tool": null
+}
+],
+"smooth_red_sandstone": [
+{
+"chance": 1.0,
+"item": "smooth_red_sandstone",
+"tool": null
+}
+],
+"smooth_red_sandstone_slab": [
+{
+"chance": 1.0,
+"item": "smooth_red_sandstone_slab",
+"tool": null
+}
+],
+"smooth_red_sandstone_stairs": [
+{
+"chance": 1.0,
+"item": "smooth_red_sandstone_stairs",
+"tool": null
+}
+],
+"smooth_sandstone": [
+{
+"chance": 1.0,
+"item": "smooth_sandstone",
+"tool": null
+}
+],
+"smooth_sandstone_slab": [
+{
+"chance": 1.0,
+"item": "smooth_sandstone_slab",
+"tool": null
+}
+],
+"smooth_sandstone_stairs": [
+{
+"chance": 1.0,
+"item": "smooth_sandstone_stairs",
+"tool": null
+}
+],
+"smooth_stone": [
+{
+"chance": 1.0,
+"item": "smooth_stone",
+"tool": null
+}
+],
+"smooth_stone_slab": [
+{
+"chance": 1.0,
+"item": "smooth_stone_slab",
+"tool": null
+}
+],
+"sniffer_egg": [
+{
+"chance": 1.0,
+"item": "sniffer_egg",
+"tool": null
+}
+],
+"snow": [
+{
+"chance": 1.0,
+"item": "snowball",
+"state": "layers=1",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snowball",
+"state": "layers=2",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snowball",
+"state": "layers=3",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snowball",
+"state": "layers=4",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snowball",
+"state": "layers=5",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snowball",
+"state": "layers=6",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snowball",
+"state": "layers=7",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snowball",
+"state": "layers=8",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snow",
+"state": "layers=1",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snow",
+"state": "layers=2",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snow",
+"state": "layers=3",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snow",
+"state": "layers=4",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snow",
+"state": "layers=5",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snow",
+"state": "layers=6",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snow",
+"state": "layers=7",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "snow_block",
+"tool": null
+}
+],
+"snow_block": [
+{
+"chance": 1.0,
+"item": "snow_block",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "snowball",
+"tool": null
+}
+],
+"soul_campfire": [
+{
+"chance": 1.0,
+"item": "soul_campfire",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "soul_soil",
+"tool": null
+}
+],
+"soul_fire": [],
+"soul_lantern": [
+{
+"chance": 1.0,
+"item": "soul_lantern",
+"tool": null
+}
+],
+"soul_sand": [
+{
+"chance": 1.0,
+"item": "soul_sand",
+"tool": null
+}
+],
+"soul_soil": [
+{
+"chance": 1.0,
+"item": "soul_soil",
+"tool": null
+}
+],
+"soul_torch": [
+{
+"chance": 1.0,
+"item": "soul_torch",
+"tool": null
+}
+],
+"spawner": [],
+"sponge": [
+{
+"chance": 1.0,
+"item": "sponge",
+"tool": null
+}
+],
+"spore_blossom": [
+{
+"chance": 1.0,
+"item": "spore_blossom",
+"tool": null
+}
+],
+"spruce_button": [
+{
+"chance": 1.0,
+"item": "spruce_button",
+"tool": null
+}
+],
+"spruce_door": [
+{
+"chance": 1.0,
+"item": "spruce_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"spruce_fence": [
+{
+"chance": 1.0,
+"item": "spruce_fence",
+"tool": null
+}
+],
+"spruce_fence_gate": [
+{
+"chance": 1.0,
+"item": "spruce_fence_gate",
+"tool": null
+}
+],
+"spruce_hanging_sign": [
+{
+"chance": 1.0,
+"item": "spruce_hanging_sign",
+"tool": null
+}
+],
+"spruce_leaves": [
+{
+"chance": 1.0,
+"item": "spruce_leaves",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.05,
+"item": "spruce_sapling",
+"tool": null
+},
+{
+"chance": 0.02,
+"item": "stick",
+"tool": null
+}
+],
+"spruce_log": [
+{
+"chance": 1.0,
+"item": "spruce_log",
+"tool": null
+}
+],
+"spruce_planks": [
+{
+"chance": 1.0,
+"item": "spruce_planks",
+"tool": null
+}
+],
+"spruce_pressure_plate": [
+{
+"chance": 1.0,
+"item": "spruce_pressure_plate",
+"tool": null
+}
+],
+"spruce_sapling": [
+{
+"chance": 1.0,
+"item": "spruce_sapling",
+"tool": null
+}
+],
+"spruce_shelf": [
+{
+"chance": 1.0,
+"item": "spruce_shelf",
+"tool": null
+}
+],
+"spruce_sign": [
+{
+"chance": 1.0,
+"item": "spruce_sign",
+"tool": null
+}
+],
+"spruce_slab": [
+{
+"chance": 1.0,
+"item": "spruce_slab",
+"tool": null
+}
+],
+"spruce_stairs": [
+{
+"chance": 1.0,
+"item": "spruce_stairs",
+"tool": null
+}
+],
+"spruce_trapdoor": [
+{
+"chance": 1.0,
+"item": "spruce_trapdoor",
+"tool": null
+}
+],
+"spruce_wood": [
+{
+"chance": 1.0,
+"item": "spruce_wood",
+"tool": null
+}
+],
+"sticky_piston": [
+{
+"chance": 1.0,
+"item": "sticky_piston",
+"tool": null
+}
+],
+"stone": [
+{
+"chance": 1.0,
+"item": "stone",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "cobblestone",
+"tool": null
+}
+],
+"stone_brick_slab": [
+{
+"chance": 1.0,
+"item": "stone_brick_slab",
+"tool": null
+}
+],
+"stone_brick_stairs": [
+{
+"chance": 1.0,
+"item": "stone_brick_stairs",
+"tool": null
+}
+],
+"stone_brick_wall": [
+{
+"chance": 1.0,
+"item": "stone_brick_wall",
+"tool": null
+}
+],
+"stone_bricks": [
+{
+"chance": 1.0,
+"item": "stone_bricks",
+"tool": null
+}
+],
+"stone_button": [
+{
+"chance": 1.0,
+"item": "stone_button",
+"tool": null
+}
+],
+"stone_pressure_plate": [
+{
+"chance": 1.0,
+"item": "stone_pressure_plate",
+"tool": null
+}
+],
+"stone_slab": [
+{
+"chance": 1.0,
+"item": "stone_slab",
+"tool": null
+}
+],
+"stone_stairs": [
+{
+"chance": 1.0,
+"item": "stone_stairs",
+"tool": null
+}
+],
+"stonecutter": [
+{
+"chance": 1.0,
+"item": "stonecutter",
+"tool": null
+}
+],
+"stripped_acacia_log": [
+{
+"chance": 1.0,
+"item": "stripped_acacia_log",
+"tool": null
+}
+],
+"stripped_acacia_wood": [
+{
+"chance": 1.0,
+"item": "stripped_acacia_wood",
+"tool": null
+}
+],
+"stripped_bamboo_block": [
+{
+"chance": 1.0,
+"item": "stripped_bamboo_block",
+"tool": null
+}
+],
+"stripped_birch_log": [
+{
+"chance": 1.0,
+"item": "stripped_birch_log",
+"tool": null
+}
+],
+"stripped_birch_wood": [
+{
+"chance": 1.0,
+"item": "stripped_birch_wood",
+"tool": null
+}
+],
+"stripped_cherry_log": [
+{
+"chance": 1.0,
+"item": "stripped_cherry_log",
+"tool": null
+}
+],
+"stripped_cherry_wood": [
+{
+"chance": 1.0,
+"item": "stripped_cherry_wood",
+"tool": null
+}
+],
+"stripped_crimson_hyphae": [
+{
+"chance": 1.0,
+"item": "stripped_crimson_hyphae",
+"tool": null
+}
+],
+"stripped_crimson_stem": [
+{
+"chance": 1.0,
+"item": "stripped_crimson_stem",
+"tool": null
+}
+],
+"stripped_dark_oak_log": [
+{
+"chance": 1.0,
+"item": "stripped_dark_oak_log",
+"tool": null
+}
+],
+"stripped_dark_oak_wood": [
+{
+"chance": 1.0,
+"item": "stripped_dark_oak_wood",
+"tool": null
+}
+],
+"stripped_jungle_log": [
+{
+"chance": 1.0,
+"item": "stripped_jungle_log",
+"tool": null
+}
+],
+"stripped_jungle_wood": [
+{
+"chance": 1.0,
+"item": "stripped_jungle_wood",
+"tool": null
+}
+],
+"stripped_mangrove_log": [
+{
+"chance": 1.0,
+"item": "stripped_mangrove_log",
+"tool": null
+}
+],
+"stripped_mangrove_wood": [
+{
+"chance": 1.0,
+"item": "stripped_mangrove_wood",
+"tool": null
+}
+],
+"stripped_oak_log": [
+{
+"chance": 1.0,
+"item": "stripped_oak_log",
+"tool": null
+}
+],
+"stripped_oak_wood": [
+{
+"chance": 1.0,
+"item": "stripped_oak_wood",
+"tool": null
+}
+],
+"stripped_pale_oak_log": [
+{
+"chance": 1.0,
+"item": "stripped_pale_oak_log",
+"tool": null
+}
+],
+"stripped_pale_oak_wood": [
+{
+"chance": 1.0,
+"item": "stripped_pale_oak_wood",
+"tool": null
+}
+],
+"stripped_spruce_log": [
+{
+"chance": 1.0,
+"item": "stripped_spruce_log",
+"tool": null
+}
+],
+"stripped_spruce_wood": [
+{
+"chance": 1.0,
+"item": "stripped_spruce_wood",
+"tool": null
+}
+],
+"stripped_warped_hyphae": [
+{
+"chance": 1.0,
+"item": "stripped_warped_hyphae",
+"tool": null
+}
+],
+"stripped_warped_stem": [
+{
+"chance": 1.0,
+"item": "stripped_warped_stem",
+"tool": null
+}
+],
+"sugar_cane": [
+{
+"chance": 1.0,
+"item": "sugar_cane",
+"tool": null
+}
+],
+"sulfur": [
+{
+"chance": 1.0,
+"item": "sulfur",
+"tool": null
+}
+],
+"sulfur_brick_slab": [
+{
+"chance": 1.0,
+"item": "sulfur_brick_slab",
+"tool": null
+}
+],
+"sulfur_brick_stairs": [
+{
+"chance": 1.0,
+"item": "sulfur_brick_stairs",
+"tool": null
+}
+],
+"sulfur_brick_wall": [
+{
+"chance": 1.0,
+"item": "sulfur_brick_wall",
+"tool": null
+}
+],
+"sulfur_bricks": [
+{
+"chance": 1.0,
+"item": "sulfur_bricks",
+"tool": null
+}
+],
+"sulfur_slab": [
+{
+"chance": 1.0,
+"item": "sulfur_slab",
+"tool": null
+}
+],
+"sulfur_spike": [
+{
+"chance": 1.0,
+"item": "sulfur_spike",
+"tool": null
+}
+],
+"sulfur_stairs": [
+{
+"chance": 1.0,
+"item": "sulfur_stairs",
+"tool": null
+}
+],
+"sulfur_wall": [
+{
+"chance": 1.0,
+"item": "sulfur_wall",
+"tool": null
+}
+],
+"sunflower": [
+{
+"chance": 1.0,
+"item": "sunflower",
+"state": "half=lower",
+"tool": null
+}
+],
+"suspicious_gravel": [],
+"suspicious_sand": [],
+"sweet_berry_bush": [
+{
+"chance": 1.0,
+"item": "sweet_berries",
+"state": "age=3",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "sweet_berries",
+"state": "age=2",
+"tool": null
+}
+],
+"tall_dry_grass": [
+{
+"chance": 1.0,
+"item": "tall_dry_grass",
+"tool": "shears|silk_touch"
+}
+],
+"tall_grass": [
+{
+"chance": 1.0,
+"item": "short_grass",
+"state": "half=lower",
+"tool": "shears"
+},
+{
+"chance": 0.125,
+"item": "wheat_seeds",
+"state": "half=lower",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "short_grass",
+"state": "half=upper",
+"tool": "shears"
+},
+{
+"chance": 0.125,
+"item": "wheat_seeds",
+"state": "half=upper",
+"tool": null
+}
+],
+"tall_seagrass": [
+{
+"chance": 1.0,
+"item": "seagrass",
+"tool": "shears"
+}
+],
+"target": [
+{
+"chance": 1.0,
+"item": "target",
+"tool": null
+}
+],
+"terracotta": [
+{
+"chance": 1.0,
+"item": "terracotta",
+"tool": null
+}
+],
+"tinted_glass": [
+{
+"chance": 1.0,
+"item": "tinted_glass",
+"tool": null
+}
+],
+"tnt": [
+{
+"chance": 1.0,
+"item": "tnt",
+"state": "unstable=false",
+"tool": null
+}
+],
+"torch": [
+{
+"chance": 1.0,
+"item": "torch",
+"tool": null
+}
+],
+"torchflower": [
+{
+"chance": 1.0,
+"item": "torchflower",
+"tool": null
+}
+],
+"torchflower_crop": [
+{
+"chance": 1.0,
+"item": "torchflower_seeds",
+"tool": null
+}
+],
+"trapped_chest": [
+{
+"chance": 1.0,
+"item": "trapped_chest",
+"tool": null
+}
+],
+"trial_spawner": [],
+"tripwire": [
+{
+"chance": 1.0,
+"item": "string",
+"tool": null
+}
+],
+"tripwire_hook": [
+{
+"chance": 1.0,
+"item": "tripwire_hook",
+"tool": null
+}
+],
+"tube_coral": [
+{
+"chance": 1.0,
+"item": "tube_coral",
+"tool": "silk_touch"
+}
+],
+"tube_coral_block": [
+{
+"chance": 1.0,
+"item": "tube_coral_block",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "dead_tube_coral_block",
+"tool": null
+}
+],
+"tube_coral_fan": [
+{
+"chance": 1.0,
+"item": "tube_coral_fan",
+"tool": "silk_touch"
+}
+],
+"tuff": [
+{
+"chance": 1.0,
+"item": "tuff",
+"tool": null
+}
+],
+"tuff_brick_slab": [
+{
+"chance": 1.0,
+"item": "tuff_brick_slab",
+"tool": null
+}
+],
+"tuff_brick_stairs": [
+{
+"chance": 1.0,
+"item": "tuff_brick_stairs",
+"tool": null
+}
+],
+"tuff_brick_wall": [
+{
+"chance": 1.0,
+"item": "tuff_brick_wall",
+"tool": null
+}
+],
+"tuff_bricks": [
+{
+"chance": 1.0,
+"item": "tuff_bricks",
+"tool": null
+}
+],
+"tuff_slab": [
+{
+"chance": 1.0,
+"item": "tuff_slab",
+"tool": null
+}
+],
+"tuff_stairs": [
+{
+"chance": 1.0,
+"item": "tuff_stairs",
+"tool": null
+}
+],
+"tuff_wall": [
+{
+"chance": 1.0,
+"item": "tuff_wall",
+"tool": null
+}
+],
+"turtle_egg": [
+{
+"chance": 1.0,
+"item": "turtle_egg",
+"tool": "silk_touch"
+}
+],
+"twisting_vines": [
+{
+"chance": 1.0,
+"item": "twisting_vines",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.33,
+"item": "twisting_vines",
+"tool": null
+}
+],
+"twisting_vines_plant": [
+{
+"chance": 1.0,
+"item": "twisting_vines",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.33,
+"item": "twisting_vines",
+"tool": null
+}
+],
+"vault": [],
+"verdant_froglight": [
+{
+"chance": 1.0,
+"item": "verdant_froglight",
+"tool": null
+}
+],
+"vine": [
+{
+"chance": 1.0,
+"item": "vine",
+"tool": "shears"
+}
+],
+"warped_button": [
+{
+"chance": 1.0,
+"item": "warped_button",
+"tool": null
+}
+],
+"warped_door": [
+{
+"chance": 1.0,
+"item": "warped_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"warped_fence": [
+{
+"chance": 1.0,
+"item": "warped_fence",
+"tool": null
+}
+],
+"warped_fence_gate": [
+{
+"chance": 1.0,
+"item": "warped_fence_gate",
+"tool": null
+}
+],
+"warped_fungus": [
+{
+"chance": 1.0,
+"item": "warped_fungus",
+"tool": null
+}
+],
+"warped_hanging_sign": [
+{
+"chance": 1.0,
+"item": "warped_hanging_sign",
+"tool": null
+}
+],
+"warped_hyphae": [
+{
+"chance": 1.0,
+"item": "warped_hyphae",
+"tool": null
+}
+],
+"warped_nylium": [
+{
+"chance": 1.0,
+"item": "warped_nylium",
+"tool": "silk_touch"
+},
+{
+"chance": 1.0,
+"item": "netherrack",
+"tool": null
+}
+],
+"warped_planks": [
+{
+"chance": 1.0,
+"item": "warped_planks",
+"tool": null
+}
+],
+"warped_pressure_plate": [
+{
+"chance": 1.0,
+"item": "warped_pressure_plate",
+"tool": null
+}
+],
+"warped_roots": [
+{
+"chance": 1.0,
+"item": "warped_roots",
+"tool": null
+}
+],
+"warped_shelf": [
+{
+"chance": 1.0,
+"item": "warped_shelf",
+"tool": null
+}
+],
+"warped_sign": [
+{
+"chance": 1.0,
+"item": "warped_sign",
+"tool": null
+}
+],
+"warped_slab": [
+{
+"chance": 1.0,
+"item": "warped_slab",
+"tool": null
+}
+],
+"warped_stairs": [
+{
+"chance": 1.0,
+"item": "warped_stairs",
+"tool": null
+}
+],
+"warped_stem": [
+{
+"chance": 1.0,
+"item": "warped_stem",
+"tool": null
+}
+],
+"warped_trapdoor": [
+{
+"chance": 1.0,
+"item": "warped_trapdoor",
+"tool": null
+}
+],
+"warped_wart_block": [
+{
+"chance": 1.0,
+"item": "warped_wart_block",
+"tool": null
+}
+],
+"water_cauldron": [
+{
+"chance": 1.0,
+"item": "cauldron",
+"tool": null
+}
+],
+"waxed_chiseled_copper": [
+{
+"chance": 1.0,
+"item": "waxed_chiseled_copper",
+"tool": null
+}
+],
+"waxed_copper_bars": [
+{
+"chance": 1.0,
+"item": "waxed_copper_bars",
+"tool": null
+}
+],
+"waxed_copper_block": [
+{
+"chance": 1.0,
+"item": "waxed_copper_block",
+"tool": null
+}
+],
+"waxed_copper_bulb": [
+{
+"chance": 1.0,
+"item": "waxed_copper_bulb",
+"tool": null
+}
+],
+"waxed_copper_chain": [
+{
+"chance": 1.0,
+"item": "waxed_copper_chain",
+"tool": null
+}
+],
+"waxed_copper_chest": [
+{
+"chance": 1.0,
+"item": "waxed_copper_chest",
+"tool": null
+}
+],
+"waxed_copper_door": [
+{
+"chance": 1.0,
+"item": "waxed_copper_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"waxed_copper_golem_statue": [
+{
+"chance": 1.0,
+"item": "waxed_copper_golem_statue",
+"tool": null
+}
+],
+"waxed_copper_grate": [
+{
+"chance": 1.0,
+"item": "waxed_copper_grate",
+"tool": null
+}
+],
+"waxed_copper_lantern": [
+{
+"chance": 1.0,
+"item": "waxed_copper_lantern",
+"tool": null
+}
+],
+"waxed_copper_trapdoor": [
+{
+"chance": 1.0,
+"item": "waxed_copper_trapdoor",
+"tool": null
+}
+],
+"waxed_cut_copper": [
+{
+"chance": 1.0,
+"item": "waxed_cut_copper",
+"tool": null
+}
+],
+"waxed_cut_copper_slab": [
+{
+"chance": 1.0,
+"item": "waxed_cut_copper_slab",
+"tool": null
+}
+],
+"waxed_cut_copper_stairs": [
+{
+"chance": 1.0,
+"item": "waxed_cut_copper_stairs",
+"tool": null
+}
+],
+"waxed_exposed_chiseled_copper": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_chiseled_copper",
+"tool": null
+}
+],
+"waxed_exposed_copper": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper",
+"tool": null
+}
+],
+"waxed_exposed_copper_bars": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper_bars",
+"tool": null
+}
+],
+"waxed_exposed_copper_bulb": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper_bulb",
+"tool": null
+}
+],
+"waxed_exposed_copper_chain": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper_chain",
+"tool": null
+}
+],
+"waxed_exposed_copper_chest": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper_chest",
+"tool": null
+}
+],
+"waxed_exposed_copper_door": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"waxed_exposed_copper_golem_statue": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper_golem_statue",
+"tool": null
+}
+],
+"waxed_exposed_copper_grate": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper_grate",
+"tool": null
+}
+],
+"waxed_exposed_copper_lantern": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper_lantern",
+"tool": null
+}
+],
+"waxed_exposed_copper_trapdoor": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_copper_trapdoor",
+"tool": null
+}
+],
+"waxed_exposed_cut_copper": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_cut_copper",
+"tool": null
+}
+],
+"waxed_exposed_cut_copper_slab": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_cut_copper_slab",
+"tool": null
+}
+],
+"waxed_exposed_cut_copper_stairs": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_cut_copper_stairs",
+"tool": null
+}
+],
+"waxed_exposed_lightning_rod": [
+{
+"chance": 1.0,
+"item": "waxed_exposed_lightning_rod",
+"tool": null
+}
+],
+"waxed_lightning_rod": [
+{
+"chance": 1.0,
+"item": "waxed_lightning_rod",
+"tool": null
+}
+],
+"waxed_oxidized_chiseled_copper": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_chiseled_copper",
+"tool": null
+}
+],
+"waxed_oxidized_copper": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper",
+"tool": null
+}
+],
+"waxed_oxidized_copper_bars": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper_bars",
+"tool": null
+}
+],
+"waxed_oxidized_copper_bulb": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper_bulb",
+"tool": null
+}
+],
+"waxed_oxidized_copper_chain": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper_chain",
+"tool": null
+}
+],
+"waxed_oxidized_copper_chest": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper_chest",
+"tool": null
+}
+],
+"waxed_oxidized_copper_door": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"waxed_oxidized_copper_golem_statue": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper_golem_statue",
+"tool": null
+}
+],
+"waxed_oxidized_copper_grate": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper_grate",
+"tool": null
+}
+],
+"waxed_oxidized_copper_lantern": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper_lantern",
+"tool": null
+}
+],
+"waxed_oxidized_copper_trapdoor": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_copper_trapdoor",
+"tool": null
+}
+],
+"waxed_oxidized_cut_copper": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_cut_copper",
+"tool": null
+}
+],
+"waxed_oxidized_cut_copper_slab": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_cut_copper_slab",
+"tool": null
+}
+],
+"waxed_oxidized_cut_copper_stairs": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_cut_copper_stairs",
+"tool": null
+}
+],
+"waxed_oxidized_lightning_rod": [
+{
+"chance": 1.0,
+"item": "waxed_oxidized_lightning_rod",
+"tool": null
+}
+],
+"waxed_weathered_chiseled_copper": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_chiseled_copper",
+"tool": null
+}
+],
+"waxed_weathered_copper": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper",
+"tool": null
+}
+],
+"waxed_weathered_copper_bars": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper_bars",
+"tool": null
+}
+],
+"waxed_weathered_copper_bulb": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper_bulb",
+"tool": null
+}
+],
+"waxed_weathered_copper_chain": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper_chain",
+"tool": null
+}
+],
+"waxed_weathered_copper_chest": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper_chest",
+"tool": null
+}
+],
+"waxed_weathered_copper_door": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"waxed_weathered_copper_golem_statue": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper_golem_statue",
+"tool": null
+}
+],
+"waxed_weathered_copper_grate": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper_grate",
+"tool": null
+}
+],
+"waxed_weathered_copper_lantern": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper_lantern",
+"tool": null
+}
+],
+"waxed_weathered_copper_trapdoor": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_copper_trapdoor",
+"tool": null
+}
+],
+"waxed_weathered_cut_copper": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_cut_copper",
+"tool": null
+}
+],
+"waxed_weathered_cut_copper_slab": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_cut_copper_slab",
+"tool": null
+}
+],
+"waxed_weathered_cut_copper_stairs": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_cut_copper_stairs",
+"tool": null
+}
+],
+"waxed_weathered_lightning_rod": [
+{
+"chance": 1.0,
+"item": "waxed_weathered_lightning_rod",
+"tool": null
+}
+],
+"weathered_chiseled_copper": [
+{
+"chance": 1.0,
+"item": "weathered_chiseled_copper",
+"tool": null
+}
+],
+"weathered_copper": [
+{
+"chance": 1.0,
+"item": "weathered_copper",
+"tool": null
+}
+],
+"weathered_copper_bars": [
+{
+"chance": 1.0,
+"item": "weathered_copper_bars",
+"tool": null
+}
+],
+"weathered_copper_bulb": [
+{
+"chance": 1.0,
+"item": "weathered_copper_bulb",
+"tool": null
+}
+],
+"weathered_copper_chain": [
+{
+"chance": 1.0,
+"item": "weathered_copper_chain",
+"tool": null
+}
+],
+"weathered_copper_chest": [
+{
+"chance": 1.0,
+"item": "weathered_copper_chest",
+"tool": null
+}
+],
+"weathered_copper_door": [
+{
+"chance": 1.0,
+"item": "weathered_copper_door",
+"state": "half=lower",
+"tool": null
+}
+],
+"weathered_copper_golem_statue": [
+{
+"chance": 1.0,
+"item": "weathered_copper_golem_statue",
+"tool": null
+}
+],
+"weathered_copper_grate": [
+{
+"chance": 1.0,
+"item": "weathered_copper_grate",
+"tool": null
+}
+],
+"weathered_copper_lantern": [
+{
+"chance": 1.0,
+"item": "weathered_copper_lantern",
+"tool": null
+}
+],
+"weathered_copper_trapdoor": [
+{
+"chance": 1.0,
+"item": "weathered_copper_trapdoor",
+"tool": null
+}
+],
+"weathered_cut_copper": [
+{
+"chance": 1.0,
+"item": "weathered_cut_copper",
+"tool": null
+}
+],
+"weathered_cut_copper_slab": [
+{
+"chance": 1.0,
+"item": "weathered_cut_copper_slab",
+"tool": null
+}
+],
+"weathered_cut_copper_stairs": [
+{
+"chance": 1.0,
+"item": "weathered_cut_copper_stairs",
+"tool": null
+}
+],
+"weathered_lightning_rod": [
+{
+"chance": 1.0,
+"item": "weathered_lightning_rod",
+"tool": null
+}
+],
+"weeping_vines": [
+{
+"chance": 1.0,
+"item": "weeping_vines",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.33,
+"item": "weeping_vines",
+"tool": null
+}
+],
+"weeping_vines_plant": [
+{
+"chance": 1.0,
+"item": "weeping_vines",
+"tool": "shears|silk_touch"
+},
+{
+"chance": 0.33,
+"item": "weeping_vines",
+"tool": null
+}
+],
+"wet_sponge": [
+{
+"chance": 1.0,
+"item": "wet_sponge",
+"tool": null
+}
+],
+"wheat": [
+{
+"chance": 1.0,
+"item": "wheat",
+"state": "age=7",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "wheat_seeds",
+"tool": null
+},
+{
+"chance": 1.0,
+"item": "wheat_seeds",
+"state": "age=7",
+"tool": null
+}
+],
+"white_banner": [
+{
+"chance": 1.0,
+"item": "white_banner",
+"tool": null
+}
+],
+"white_bed": [
+{
+"chance": 1.0,
+"item": "white_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"white_candle": [
+{
+"chance": 1.0,
+"item": "white_candle",
+"tool": null
+}
+],
+"white_candle_cake": [
+{
+"chance": 1.0,
+"item": "white_candle",
+"tool": null
+}
+],
+"white_carpet": [
+{
+"chance": 1.0,
+"item": "white_carpet",
+"tool": null
+}
+],
+"white_concrete": [
+{
+"chance": 1.0,
+"item": "white_concrete",
+"tool": null
+}
+],
+"white_concrete_powder": [
+{
+"chance": 1.0,
+"item": "white_concrete_powder",
+"tool": null
+}
+],
+"white_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "white_glazed_terracotta",
+"tool": null
+}
+],
+"white_shulker_box": [
+{
+"chance": 1.0,
+"item": "white_shulker_box",
+"tool": null
+}
+],
+"white_stained_glass": [
+{
+"chance": 1.0,
+"item": "white_stained_glass",
+"tool": "silk_touch"
+}
+],
+"white_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "white_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"white_terracotta": [
+{
+"chance": 1.0,
+"item": "white_terracotta",
+"tool": null
+}
+],
+"white_tulip": [
+{
+"chance": 1.0,
+"item": "white_tulip",
+"tool": null
+}
+],
+"white_wool": [
+{
+"chance": 1.0,
+"item": "white_wool",
+"tool": null
+}
+],
+"wildflowers": [
+{
+"chance": 1.0,
+"item": "wildflowers",
+"tool": null
+}
+],
+"wither_rose": [
+{
+"chance": 1.0,
+"item": "wither_rose",
+"tool": null
+}
+],
+"wither_skeleton_skull": [
+{
+"chance": 1.0,
+"item": "wither_skeleton_skull",
+"tool": null
+}
+],
+"yellow_banner": [
+{
+"chance": 1.0,
+"item": "yellow_banner",
+"tool": null
+}
+],
+"yellow_bed": [
+{
+"chance": 1.0,
+"item": "yellow_bed",
+"state": "part=head",
+"tool": null
+}
+],
+"yellow_candle": [
+{
+"chance": 1.0,
+"item": "yellow_candle",
+"tool": null
+}
+],
+"yellow_candle_cake": [
+{
+"chance": 1.0,
+"item": "yellow_candle",
+"tool": null
+}
+],
+"yellow_carpet": [
+{
+"chance": 1.0,
+"item": "yellow_carpet",
+"tool": null
+}
+],
+"yellow_concrete": [
+{
+"chance": 1.0,
+"item": "yellow_concrete",
+"tool": null
+}
+],
+"yellow_concrete_powder": [
+{
+"chance": 1.0,
+"item": "yellow_concrete_powder",
+"tool": null
+}
+],
+"yellow_glazed_terracotta": [
+{
+"chance": 1.0,
+"item": "yellow_glazed_terracotta",
+"tool": null
+}
+],
+"yellow_shulker_box": [
+{
+"chance": 1.0,
+"item": "yellow_shulker_box",
+"tool": null
+}
+],
+"yellow_stained_glass": [
+{
+"chance": 1.0,
+"item": "yellow_stained_glass",
+"tool": "silk_touch"
+}
+],
+"yellow_stained_glass_pane": [
+{
+"chance": 1.0,
+"item": "yellow_stained_glass_pane",
+"tool": "silk_touch"
+}
+],
+"yellow_terracotta": [
+{
+"chance": 1.0,
+"item": "yellow_terracotta",
+"tool": null
+}
+],
+"yellow_wool": [
+{
+"chance": 1.0,
+"item": "yellow_wool",
+"tool": null
+}
+],
+"zombie_head": [
+{
+"chance": 1.0,
+"item": "zombie_head",
+"tool": null
+}
+]
+}
+}

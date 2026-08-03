@@ -1,0 +1,496 @@
+{
+"_count": 30,
+"_source": "minecraft-client.jar",
+"depth": {
+"andesite": [
+{
+"count": 2,
+"dist": "uniform",
+"feature": "ore_andesite",
+"y_max": 60,
+"y_min": 0
+},
+{
+"count": null,
+"dist": "uniform",
+"feature": "ore_andesite",
+"y_max": 128,
+"y_min": 64
+}
+],
+"blackstone": [
+{
+"count": 2,
+"dist": "uniform",
+"feature": "ore_blackstone",
+"y_max": 31,
+"y_min": 5
+}
+],
+"clay": [
+{
+"count": 46,
+"dist": "uniform",
+"feature": "ore_clay",
+"y_max": 256,
+"y_min": -64
+}
+],
+"coal_ore": [
+{
+"count": 20,
+"dist": "trapezoid",
+"feature": "ore_coal_buried",
+"peak": 96,
+"y_max": 192,
+"y_min": 0
+},
+{
+"count": 30,
+"dist": "uniform",
+"feature": "ore_coal",
+"y_max": 320,
+"y_min": 136
+}
+],
+"copper_ore": [
+{
+"count": 16,
+"dist": "trapezoid",
+"feature": "ore_copper_small",
+"peak": 48,
+"y_max": 112,
+"y_min": -16
+},
+{
+"count": 16,
+"dist": "trapezoid",
+"feature": "ore_copper_large",
+"peak": 48,
+"y_max": 112,
+"y_min": -16
+}
+],
+"deepslate_coal_ore": [
+{
+"count": 20,
+"dist": "trapezoid",
+"feature": "ore_coal_buried",
+"peak": 96,
+"y_max": 192,
+"y_min": 0
+},
+{
+"count": 30,
+"dist": "uniform",
+"feature": "ore_coal",
+"y_max": 320,
+"y_min": 136
+}
+],
+"deepslate_copper_ore": [
+{
+"count": 16,
+"dist": "trapezoid",
+"feature": "ore_copper_small",
+"peak": 48,
+"y_max": 112,
+"y_min": -16
+},
+{
+"count": 16,
+"dist": "trapezoid",
+"feature": "ore_copper_large",
+"peak": 48,
+"y_max": 112,
+"y_min": -16
+}
+],
+"deepslate_diamond_ore": [
+{
+"count": 7,
+"dist": "trapezoid",
+"feature": "ore_diamond_small",
+"peak": -64,
+"y_max": 16,
+"y_min": -144
+},
+{
+"count": 4,
+"dist": "trapezoid",
+"feature": "ore_diamond_buried",
+"peak": -64,
+"y_max": 16,
+"y_min": -144
+},
+{
+"count": null,
+"dist": "trapezoid",
+"feature": "ore_diamond_large",
+"peak": -64,
+"y_max": 16,
+"y_min": -144
+},
+{
+"count": 2,
+"dist": "uniform",
+"feature": "ore_diamond_medium",
+"y_max": -4,
+"y_min": -64
+}
+],
+"deepslate_emerald_ore": [
+{
+"count": 100,
+"dist": "trapezoid",
+"feature": "ore_emerald",
+"peak": 232,
+"y_max": 480,
+"y_min": -16
+}
+],
+"deepslate_gold_ore": [
+{
+"count": 4,
+"dist": "trapezoid",
+"feature": "ore_gold_buried",
+"peak": -16,
+"y_max": 32,
+"y_min": -64
+},
+{
+"count": 50,
+"dist": "uniform",
+"feature": "ore_gold",
+"y_max": 256,
+"y_min": 32
+},
+{
+"count": null,
+"dist": "uniform",
+"feature": "ore_gold_buried",
+"y_max": -48,
+"y_min": -64
+}
+],
+"deepslate_iron_ore": [
+{
+"count": 10,
+"dist": "trapezoid",
+"feature": "ore_iron",
+"peak": 16,
+"y_max": 56,
+"y_min": -24
+},
+{
+"count": 10,
+"dist": "uniform",
+"feature": "ore_iron_small",
+"y_max": 72,
+"y_min": -64
+},
+{
+"count": 90,
+"dist": "trapezoid",
+"feature": "ore_iron",
+"peak": 232,
+"y_max": 384,
+"y_min": 80
+}
+],
+"deepslate_lapis_ore": [
+{
+"count": 2,
+"dist": "trapezoid",
+"feature": "ore_lapis",
+"peak": 0,
+"y_max": 32,
+"y_min": -32
+},
+{
+"count": 4,
+"dist": "uniform",
+"feature": "ore_lapis_buried",
+"y_max": 64,
+"y_min": -64
+}
+],
+"deepslate_redstone_ore": [
+{
+"count": 4,
+"dist": "uniform",
+"feature": "ore_redstone",
+"y_max": 15,
+"y_min": -64
+},
+{
+"count": 8,
+"dist": "trapezoid",
+"feature": "ore_redstone",
+"peak": -64,
+"y_max": -32,
+"y_min": -96
+}
+],
+"diamond_ore": [
+{
+"count": 7,
+"dist": "trapezoid",
+"feature": "ore_diamond_small",
+"peak": -64,
+"y_max": 16,
+"y_min": -144
+},
+{
+"count": 4,
+"dist": "trapezoid",
+"feature": "ore_diamond_buried",
+"peak": -64,
+"y_max": 16,
+"y_min": -144
+},
+{
+"count": null,
+"dist": "trapezoid",
+"feature": "ore_diamond_large",
+"peak": -64,
+"y_max": 16,
+"y_min": -144
+},
+{
+"count": 2,
+"dist": "uniform",
+"feature": "ore_diamond_medium",
+"y_max": -4,
+"y_min": -64
+}
+],
+"diorite": [
+{
+"count": 2,
+"dist": "uniform",
+"feature": "ore_diorite",
+"y_max": 60,
+"y_min": 0
+},
+{
+"count": null,
+"dist": "uniform",
+"feature": "ore_diorite",
+"y_max": 128,
+"y_min": 64
+}
+],
+"dirt": [
+{
+"count": 7,
+"dist": "uniform",
+"feature": "ore_dirt",
+"y_max": 160,
+"y_min": 0
+}
+],
+"emerald_ore": [
+{
+"count": 100,
+"dist": "trapezoid",
+"feature": "ore_emerald",
+"peak": 232,
+"y_max": 480,
+"y_min": -16
+}
+],
+"gold_ore": [
+{
+"count": 4,
+"dist": "trapezoid",
+"feature": "ore_gold_buried",
+"peak": -16,
+"y_max": 32,
+"y_min": -64
+},
+{
+"count": 50,
+"dist": "uniform",
+"feature": "ore_gold",
+"y_max": 256,
+"y_min": 32
+},
+{
+"count": null,
+"dist": "uniform",
+"feature": "ore_gold_buried",
+"y_max": -48,
+"y_min": -64
+}
+],
+"granite": [
+{
+"count": 2,
+"dist": "uniform",
+"feature": "ore_granite",
+"y_max": 60,
+"y_min": 0
+},
+{
+"count": null,
+"dist": "uniform",
+"feature": "ore_granite",
+"y_max": 128,
+"y_min": 64
+}
+],
+"gravel": [
+{
+"count": 14,
+"dist": "uniform",
+"feature": "ore_gravel",
+"y_max": 320,
+"y_min": -64
+},
+{
+"count": 2,
+"dist": "uniform",
+"feature": "ore_gravel_nether",
+"y_max": 41,
+"y_min": 5
+}
+],
+"infested_deepslate": [
+{
+"count": 14,
+"dist": "uniform",
+"feature": "ore_infested",
+"y_max": 63,
+"y_min": -64
+}
+],
+"infested_stone": [
+{
+"count": 14,
+"dist": "uniform",
+"feature": "ore_infested",
+"y_max": 63,
+"y_min": -64
+}
+],
+"iron_ore": [
+{
+"count": 10,
+"dist": "trapezoid",
+"feature": "ore_iron",
+"peak": 16,
+"y_max": 56,
+"y_min": -24
+},
+{
+"count": 10,
+"dist": "uniform",
+"feature": "ore_iron_small",
+"y_max": 72,
+"y_min": -64
+},
+{
+"count": 90,
+"dist": "trapezoid",
+"feature": "ore_iron",
+"peak": 232,
+"y_max": 384,
+"y_min": 80
+}
+],
+"lapis_ore": [
+{
+"count": 2,
+"dist": "trapezoid",
+"feature": "ore_lapis",
+"peak": 0,
+"y_max": 32,
+"y_min": -32
+},
+{
+"count": 4,
+"dist": "uniform",
+"feature": "ore_lapis_buried",
+"y_max": 64,
+"y_min": -64
+}
+],
+"magma_block": [
+{
+"count": 4,
+"dist": "uniform",
+"feature": "ore_magma",
+"y_max": 36,
+"y_min": 27
+}
+],
+"nether_gold_ore": [
+{
+"count": 20,
+"dist": "uniform",
+"feature": "ore_nether_gold",
+"y_max": 310,
+"y_min": -54
+},
+{
+"count": 10,
+"dist": "uniform",
+"feature": "ore_nether_gold",
+"y_max": 310,
+"y_min": -54
+}
+],
+"nether_quartz_ore": [
+{
+"count": 32,
+"dist": "uniform",
+"feature": "ore_quartz",
+"y_max": 310,
+"y_min": -54
+},
+{
+"count": 16,
+"dist": "uniform",
+"feature": "ore_quartz",
+"y_max": 310,
+"y_min": -54
+}
+],
+"redstone_ore": [
+{
+"count": 4,
+"dist": "uniform",
+"feature": "ore_redstone",
+"y_max": 15,
+"y_min": -64
+},
+{
+"count": 8,
+"dist": "trapezoid",
+"feature": "ore_redstone",
+"peak": -64,
+"y_max": -32,
+"y_min": -96
+}
+],
+"soul_sand": [
+{
+"count": 12,
+"dist": "uniform",
+"feature": "ore_soul_sand",
+"y_max": 31,
+"y_min": -64
+}
+],
+"tuff": [
+{
+"count": 2,
+"dist": "uniform",
+"feature": "ore_tuff",
+"y_max": 0,
+"y_min": -64
+}
+]
+}
+}

@@ -123,6 +123,33 @@ conflate them** (§7 bar). A feature is not *done* until validated live.
   the run was dominated by **G-8** (water-stuck). (3) the crash is **G-9** (root cause undetermined).
 - **Reproduce:** field run; harness = the live brain + its stderr log.
 
+### E-6 (2026-08-03) — The 26.2 harvest moves 84 % of all indices
+
+- **Method:** re-ran the full extractor set against `minecraft-client.jar` 26.2 (Loom cache;
+  `version.json` id=26.2, 1199 blockstates + 9021 `data/minecraft/` entries — the canonical unsplit
+  vanilla jar, not Loom's split common/clientonly halves). Then diffed index position per name
+  between the 26.1.2 and 26.2 tables. Report: [`reference/DATA_HARVEST_26.2_DIFF.md`](reference/DATA_HARVEST_26.2_DIFF.md).
+- **Raw:**
+
+  | table | entries | added | removed | indices shifted |
+  |---|---|---|---|---|
+  | `block_table` | 1170 → 1198 (+28) | 28 | 0 | **981 of 1170 common (83 %)** |
+  | `item_table`  | 1506 → 1537 (+31) | 31 | 0 | **1271 of 1506 common (84 %)** |
+
+  All 28/31 additions are the Sulfur Caves set 26.2 introduced (cinnabar/sulfur variants) — the same
+  content `ADVANCEMENTS_DAG.md` already flagged as the 26.1.2→26.2 delta.
+- **Interpretation:** this is risk **DR1 measured rather than argued**. Nothing was removed and no
+  name changed meaning, so a diff of *names* looks harmless; the damage is entirely positional, and
+  positions are what the ABI carries. A brain holding 26.1.2 tables against a 26.2 world would
+  misidentify roughly five blocks in six while every layer stayed internally consistent — no crash,
+  no warning, confident wrong answers. It also cost a *second* finding the same day: **G-12**, the
+  18 compile-time IDs a version gate cannot see.
+- **Reproduce:** `python tools/harvest/harvest_jar.py --jar <26.2 client.jar>` plus the
+  `tools/extract_*.py` set; then compare `index` arrays per name.
+- **Not claimed:** that the new tables are *correct*, only that they were regenerated from the 26.2
+  jar and differ as recorded. Correctness is established by the agent running against a 26.2 world,
+  which has not happened.
+
 ---
 
 ## §G — Gap / failure catalog
@@ -171,6 +198,30 @@ conflate them** (§7 bar). A feature is not *done* until validated live.
   OBSERVE→DECIDE→COMMIT FSM changes the conditions (no continuous drift; INSPECT fires deliberately, not
   413×) → may not recur; watch the next long run. Lesson: *a degenerate field run (95 % livelocked) is
   itself the bug to fix first; the crash is downstream of it.*
+- **G-12 — 18 hardcoded item IDs bypass the table layer entirely (2026-08-03, OPEN).** The 26.2
+  harvest (E-6) moved 84 % of all indices, and the DR1 mitigation as designed — a startup assert that
+  the loaded data version matches the server's — **would not have caught this**, because these IDs are
+  `constexpr` values compiled into the binary, not table lookups. A version gate cannot guard a
+  constant that never consults the table.
+  **Measured, not eyeballed:** 85 `constexpr std::uint16_t` constants across 20 files; 21 confirmed
+  as real item/block IDs by checking that the constant's NAME matches the table entry at its value;
+  **18 of those 21 are wrong for 26.2** (3 happen to be unchanged). Examples: `TORCH` 1311→1342,
+  `OBSIDIAN` 905→916, `DIAMOND` 428→438, `IRON_INGOT` 655→665, `RAW_IRON` 1096→1116. They live in
+  `Structures.hpp`, `Mining.hpp` and `Enchanting.hpp`.
+  **Why the fix is not mechanical:** they are used inside static table initialisers (e.g.
+  `Mining.hpp:141`, `{ MaintainKind::ProcessRaw, mine_item::COAL, … }`), so replacing them with
+  runtime name lookups is a design change, not a substitution. The right machinery already exists —
+  `ItemTable::id_of(name)`, documented as "a cold linear scan used at graph-build time only, never on
+  the brain hot path" — which is exactly the intended shape.
+  **Status: OPEN, and `PHYRIAGER_DATA_VERSION` deliberately NOT flipped to 26.2.** Flipping it now
+  would pair new tables with stale constants and produce precisely the silent corruption DR1
+  describes, in reverse. Naming inconsistency noted in passing: `Structures.hpp`'s `blk_id::`
+  namespace actually holds ITEM ids (you place from an item), which is why the audit matched them
+  against the item table.
+  **Lesson: a mitigation binds to the mechanism it guards.** DR1 was written for data-driven lookups
+  and is correct for those; it says nothing about compile-time constants, which are a second path to
+  the same corruption. Enumerating the paths a value can reach the code by is part of designing the
+  gate, not a detail below it.
 - **G-11 — A dead path was hiding a real planner bug (2026-08-02).** `voyager_obtain_test`'s
   Phase-C risk-pick block defaulted its data dir to `G:/phyriad/apps/voyager_agent/data` — the
   PRE-FORK canonical tree, which has not existed for this project since the fork and certainly not
