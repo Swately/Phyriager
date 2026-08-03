@@ -182,7 +182,7 @@ public final class FrameCapture {
             //   Async GPU→CPU copy; callback fires when the GPU copy completes.
             //   Delivers a top-down ARGB NativeImage; we must close() it when done.
             final ByteBuffer scoutFb = fb;   // capture for lambda
-            Screenshot.takeScreenshot(mc.getMainRenderTarget(), (NativeImage img) -> {
+            Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), (NativeImage img) -> {
                 try {
                     if (!Voyager.active || img.isClosed()) return;
                     final long cbHandle = Voyager.getHandle();
@@ -216,7 +216,7 @@ public final class FrameCapture {
 
         final long gameTick = mc.level.getGameTime();
         captureHiInFlight = true;
-        Screenshot.takeScreenshot(mc.getMainRenderTarget(), (NativeImage img) -> {
+        Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), (NativeImage img) -> {
             try {
                 if (!Voyager.active || img.isClosed()) return;
                 final long cbHandle = Voyager.getHandle();
@@ -274,3 +274,4 @@ public final class FrameCapture {
         // as a raw byte array, not a ByteBuffer position-based reader.
     }
 }
+// Made with my soul - Swately <3

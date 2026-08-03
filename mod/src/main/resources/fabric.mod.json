@@ -3,15 +3,12 @@
 	"id": "phyriager",
 	"version": "${version}",
 	"name": "Phyriager",
-	"description": "This is an example description! Tell everyone what your mod is about!",
+	"description": "The Minecraft side of Phyriager, an openly-declared LLM bot that plays as a companion player. A fixed, gated perception tap and a player-input action sink: all reasoning lives in an external brain, and this mod owns no decision logic.",
 	"authors": [
-		"Me!"
+		"Eduardo Ramos Mendoza (Swately)"
 	],
-	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
-	},
-	"license": "CC0-1.0",
+	"contact": {},
+	"license": "MIT",
 	"icon": "assets/phyriager/icon.png",
 	"environment": "*",
 	"entrypoints": {
@@ -30,8 +27,8 @@
 		}
 	],
 	"depends": {
-		"fabricloader": ">=0.19.2",
-		"minecraft": "~26.1.2",
+		"fabricloader": ">=0.19.3",
+		"minecraft": "~26.2",
 		"java": ">=25",
 		"fabric-api": "*"
 	}

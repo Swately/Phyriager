@@ -82,7 +82,9 @@ public class PhyriagerClient implements ClientModInitializer {
 
     /** Classify the client's open screen for perception (Voyager.OS_*). "A human sees their screen." */
     private static int classifyScreen(Minecraft mc) {
-        final var sc = mc.screen;
+        // MC 26.2: the open screen moved off Minecraft onto the dedicated Gui class
+        // (javap-verified against minecraft-clientonly-deobf-26.2: Gui.screen() -> Screen).
+        final var sc = mc.gui.screen();
         if (sc == null)                                return Voyager.OS_NONE;
         if (sc instanceof CraftingScreen)              return Voyager.OS_CRAFTING;
         if (sc instanceof AbstractFurnaceScreen)       return Voyager.OS_FURNACE;   // furnace/blast/smoker
