@@ -253,7 +253,12 @@ else()
 endif()
 
 if(MINGW)
-    target_link_options(phyriager_brain PRIVATE -static-libgcc -static-libstdc++)
+    # Fully self-contained: -static-libgcc/-static-libstdc++ left libwinpthread-1.dll as the ONE
+    # remaining MinGW runtime dependency (verified with objdump -p). The brain is deployed by
+    # copying the exe to a machine that has no toolchain, so a single missing DLL there means "it
+    # does not start" with no useful message. `-static` folds that last one in; everything else it
+    # imports is a Windows system DLL (KERNEL32, WINHTTP, the UCRT api-ms-win-crt-* set).
+    target_link_options(phyriager_brain PRIVATE -static-libgcc -static-libstdc++ -static)
 endif()
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
