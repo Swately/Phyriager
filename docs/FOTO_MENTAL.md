@@ -51,6 +51,37 @@ via these tasks — an SSH-spawned process lands in session 0 and sees nothing, 
   ScreenNone** (kind rides GateSpec.item). Brain builds clean. **Mod jar NOT yet rebuilt/deployed
   with OS_DEATH** — deploy pending.
 
+## OPERATOR CHANNEL — SHIPPED + VERIFIED LIVE (2026-08-06, commit 97afc50)
+
+`OperatorInbox` (brain/src+include): an LLM operator directs Phyriager via
+`state/operator_inbox.jsonl` (ops: goal/clear/pause/resume/say, item BY NAME), acked to
+`state/operator_outbox.jsonl`. Operator goal outranks all autonomous sources, NOT survival.
+PROVEN live on the OMEN: goal flipped bootstrap→operator (id 320 crafting_table) within a tick.
+Brain redeployed with it. This is the operator's HANDS; /status.json is the EYES; role file is
+the constitution. The remaining piece is chat CAPTURE (input) + the guard/operator loop.
+
+## SOCIAL + GUARD LAYER — designed, not built (docs/planning/SOCIAL_GUARD_MASTER_PLAN.md)
+
+Operator wants Phyriager social (greet strangers, chatbot-like) AND injection-resistant, Meta-
+WhatsApp-bot style: a cheap GUARD model in front of the OPERATOR model. Verified pattern (Meta
+Llama Guard + Prompt Guard). Maps onto the router's EXISTING two tiers: **Haiku = guard, Sonnet/
+Opus = operator**. Three defense layers: guard classifies → role-constrained operator decides →
+capability-bounded actuation (chat can't invoke a cheat, SR6). Phase now: Claude models via the
+router (operator's choice — budget/hallucination out of the affinity phase); local models later.
+Missing: chat capture in the mod (client hook → UUID+text carrier, likely ABI v5 stream ring; note
+ChatRingEvent is occupied by the synthetic ENV obs, disambiguate first) + the guard prompt + the
+operator loop on the OMEN.
+
+## TWO OPEN THREADS (operator picks order; they don't block each other)
+
+1. **Menu primitive** (respawn/craft/chest) — makes the BODY whole. screen::DEATH + 4 MotionScript
+   screen gates already landed (commit 281ca01), mod jar NOT yet rebuilt/redeployed with OS_DEATH.
+   Needs: mod-side atomic menu verbs (open/click-slot/close) + brain-side MotionScript scripts.
+   Respawn = ScreenIs(DEATH) → click respawn → ScreenNone. Chest deposit/withdraw wires
+   LandmarkMemory (already loads 17 landmarks) as a WorldGraph PRODUCER (the elegant point).
+2. **Social+guard layer** — makes it a PRESENCE (SOCIAL_GUARD_MASTER_PLAN). Reasonable to do #1
+   first: a bot that dies and can't respawn is a poor social presence.
+
 ## NEXT (the task in flight when context ran out)
 
 **Deep analysis of everything GUI needs**, then the menu-interaction primitive. Key facts for
