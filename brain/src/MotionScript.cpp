@@ -36,6 +36,10 @@ const char* gate_name(GateKind k) noexcept {
         case GateKind::InvHas:            return "InvHas";
         case GateKind::InvLacks:          return "InvLacks";
         case GateKind::HoldingItem:       return "HoldingItem";
+        case GateKind::ScreenIs:          return "ScreenIs";
+        case GateKind::ScreenNot:         return "ScreenNot";
+        case GateKind::ScreenAny:         return "ScreenAny";
+        case GateKind::ScreenNone:        return "ScreenNone";
     }
     return "?";
 }
@@ -122,6 +126,12 @@ constexpr int kCentreRay = (shm::RawPerception::kVisRows / 2) * shm::RawPercepti
         case GateKind::InvHas:      return inv_count_of(p, g.item) >= static_cast<std::uint32_t>(g.a);
         case GateKind::InvLacks:    return inv_count_of(p, g.item) <  static_cast<std::uint32_t>(g.a);
         case GateKind::HoldingItem: return held_item_of(p) == g.item;
+        // Screen gates: read the agent's OWN open screen (ABI v4 perception, shm::screen::*).
+        // g.item carries the screen kind, so these need no new GateSpec field.
+        case GateKind::ScreenIs:    return p.open_screen == static_cast<std::uint8_t>(g.item);
+        case GateKind::ScreenNot:   return p.open_screen != static_cast<std::uint8_t>(g.item);
+        case GateKind::ScreenAny:   return p.open_screen != shm::screen::NONE;
+        case GateKind::ScreenNone:  return p.open_screen == shm::screen::NONE;
     }
     return false;
 }

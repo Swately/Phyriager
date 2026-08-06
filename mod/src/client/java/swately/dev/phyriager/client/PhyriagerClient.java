@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractFurnaceScreen;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
@@ -86,6 +87,10 @@ public class PhyriagerClient implements ClientModInitializer {
         // (javap-verified against minecraft-clientonly-deobf-26.2: Gui.screen() -> Screen).
         final var sc = mc.gui.screen();
         if (sc == null)                                return Voyager.OS_NONE;
+        // DEATH first: it is the one screen whose meaning changes what the agent should DO, and it
+        // used to fall through to OS_OTHER alongside pause and chat. A dead agent whose stall reads
+        // as generic "some screen open" cannot tell a paused game from a corpse.
+        if (sc instanceof DeathScreen)                 return Voyager.OS_DEATH;
         if (sc instanceof CraftingScreen)              return Voyager.OS_CRAFTING;
         if (sc instanceof AbstractFurnaceScreen)       return Voyager.OS_FURNACE;   // furnace/blast/smoker
         if (sc instanceof InventoryScreen)             return Voyager.OS_INVENTORY; // own E screen

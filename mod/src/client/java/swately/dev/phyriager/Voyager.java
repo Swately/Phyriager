@@ -257,7 +257,8 @@ public final class Voyager {
     // by the server tick into RawPerception (offset 35, the v3 _pad0 → v4 open_screen). Enum below.
     //   0=NONE  1=CRAFTING  2=FURNACE  3=INVENTORY  4=CHEST/container  5=OTHER
     public static volatile int     openScreen = 0;
-    public static final int OS_NONE=0, OS_CRAFTING=1, OS_FURNACE=2, OS_INVENTORY=3, OS_CHEST=4, OS_OTHER=5;
+    public static final int OS_NONE=0, OS_CRAFTING=1, OS_FURNACE=2, OS_INVENTORY=3, OS_CHEST=4, OS_OTHER=5,
+                           OS_DEATH=6;   // mirror of shm::screen::DEATH — the agent must know it is dead
     /** Last brain command sequence number — exposed to the client tick for de-dupe (e.g. PLACE).
      *  Written server-side in applyCommand; read client-side in PhyriagerClient. Volatile is
      *  sufficient: only one writer (server tick) and one reader (client tick). */
@@ -510,7 +511,7 @@ public final class Voyager {
     /** DEMO RECORDER: /phyriager record <name> — begin recording the operator's own play. */
     static int recordStart(FabricClientCommandSource src, String name) {
         try {
-            final Player player = src.getPlayer();
+            final net.minecraft.client.player.LocalPlayer player = src.getPlayer();
             final String msg = DemoRecorder.start(name, player);
             src.sendFeedback(Component.literal("[Phyriager] " + msg));
             return 1;
@@ -552,11 +553,11 @@ public final class Voyager {
 
         // Advance the multi-tick VISIBLE craft (handoff #0): runs every tick while a 3×3 craft
         // is in flight and pins the player at the table (overrides the brain's move/attack/use).
-        stepCraftFsm(p);
+        stepCraftFsm(mc.player);
 
         // FR-SMELT: advance the REAL furnace cook — pins the player at the furnace while it burns and
         // collects the ingot into the inventory when the cook finishes (no instant smelt).
-        stepSmeltFsm(p);
+        stepSmeltFsm(mc.player);
 
         // FR-WORLDMODEL B0: publish the honest LoS-culled 3-D local map at the brain-requested
         // ACTIVE radius + a DYNAMIC rate (its own schedule, independent of the perception throttle
@@ -1507,7 +1508,37 @@ public final class Voyager {
     //     used to find RecipeHolder via probe CraftingInput (copy()s of inventory items).
     //   ContainerLevelAccess.create(Level, BlockPos): ContainerLevelAccess.
     //   Player.inventoryMenu: InventoryMenu  — the always-open 2×2 crafting screen.
+    // ── CRAFT / SMELT: DISABLED IN THE CLIENT PORT (SERVERBOT P3, 2026-08-06) ──────────────────
+    // NOT a bug, and NOT silent. MC 26.x redesigned the client recipe system: a client holds
+    // RecipeDisplayId / RecipeDisplayEntry via ClientRecipeBook, never the RecipeHolder this FSM was
+    // written against, and menu.handlePlacement needs a ServerLevel a client does not have. Porting
+    // it is a rewrite of recipe identification, not a call swap.
+    //
+    // It is deliberately left BROKEN AND LOUD rather than half-ported, for two reasons the operator
+    // and I agreed on:
+    //   1. Rewriting it blind -- with no working perception, no bot walking, no view to watch a menu
+    //      open -- repeats the mistake that made the id corruption expensive: what cannot be observed
+    //      cannot be diagnosed.
+    //   2. This FSM should not live in the mod at all. mod/README.md and PHYRIAGER_CANON §2 both say
+    //      the mod "owns NO decision logic"; CraftStage with its dwell timers is decision logic that
+    //      crept in with the May 2026 menu-flash fix and was never registered as an exception.
+    //      Translating it here would pay for the work twice.
+    //
+    // The honest failure path: the request is logged and refused, nothing is placed, and the brain's
+    // outcome-aware verifier sees no inventory delta and reports the craft as failed -- which is true.
+    private static long lastCraftRefusalLog = -10000L;
+
+    private static void refuseCraft(String what) {
+        final long now = System.currentTimeMillis();
+        if (now - lastCraftRefusalLog > 5000L) {   // throttled: the brain may re-ask every tick
+            lastCraftRefusalLog = now;
+            Phyriager.LOGGER.warn("[Phyriager] {} REFUSED — crafting is disabled in the client port "
+                    + "(SERVERBOT P3; see the banner in Voyager.java). Nothing was crafted.", what);
+        }
+    }
+
     static void tryCraft(Player p, int recipeId) {
+        refuseCraft("craft (recipe enum)"); if (true) return;
         final var inv = p.getInventory();
         switch (recipeId) {
             case 1: { // PLANKS: 1 log -> 4 planks (2×2 grid, inventoryMenu)
@@ -1679,6 +1710,7 @@ public final class Voyager {
     //   Identifier.withDefaultNamespace(String); BuiltInRegistries.ITEM.getValue(Identifier): Item
     @SuppressWarnings("unchecked")
     static void tryCraftByResult(Player p, int itemIndex) {
+        refuseCraft("craft-by-result"); if (true) return;
         // Re-arm guard (defence-in-depth with applyCommand's craftStage==IDLE gate): if a 3×3 craft
         // FSM is already in flight it OWNS the open menu — arming another craft here would re-call
         // openMenu mid-flight and orphan the first menu (the R0 freeze). Never re-enter while non-IDLE.
@@ -1758,6 +1790,7 @@ public final class Voyager {
     //   AbstractFurnaceBlockEntity (Container): getItem(0/1/2), setItem(slot, stack)  — input/fuel/output
     //   Level.fuelValues().burnDuration(ItemStack): int                 — the game's real fuel table
     static void trySmeltByResult(Player p, int itemIndex) {
+        refuseCraft("smelt-by-result"); if (true) return;
         if (itemIndex <= 0 || itemIndex >= itemNames.size()) {
             Phyriager.LOGGER.info("[Phyriager] smelt_item={}: out of item-table range (no-op)", itemIndex);
             return;
@@ -1862,31 +1895,11 @@ public final class Voyager {
      * Returns to IDLE after one batch (the brain re-issues smelt_item for the next ore) or on timeout.
      */
     static void stepSmeltFsm(Player p) {
-        if (smeltStage == SmeltStage.IDLE) return;
-        // Pin the agent at the furnace while it cooks (don't fight the brain's move/attack).
-        hasTarget = false; cmdAttack = false; cmdUse = false;
-
-        final Level lvl = (Level) p.level();
-        if (furnacePos == null || !(lvl.getBlockEntity(furnacePos) instanceof AbstractFurnaceBlockEntity furnace)) {
-            smeltStage = SmeltStage.IDLE; furnacePos = null; return;   // furnace gone → abort cleanly
-        }
-        // Collect a finished result (output slot 2) into the player inventory.
-        final ItemStack out = furnace.getItem(2);
-        if (!out.isEmpty()) {
-            final ItemStack give = out.copy();
-            final boolean added = p.getInventory().add(give);
-            if (added || give.isEmpty()) {
-                furnace.setItem(2, ItemStack.EMPTY);
-                furnace.setChanged();
-                Phyriager.LOGGER.info("[Phyriager] smelt: collected {} from the furnace → inventory",
-                        BuiltInRegistries.ITEM.getKey(out.getItem()).getPath());
-                smeltStage = SmeltStage.IDLE; furnacePos = null;   // one batch done; brain asks for the next
-            } else {
-                furnace.setItem(2, give);   // inventory full → leave it; retry next tick
-            }
-            return;
-        }
-        if (--smeltTimer <= 0) { smeltStage = SmeltStage.IDLE; furnacePos = null; }   // safety (out of fuel / stuck)
+        // BODY REMOVED IN THE CLIENT PORT (SERVERBOT P3, 2026-08-06). The original server-side
+        // implementation is intact in git history and is the reference for the rewrite. It cannot
+        // compile against a client: it needs ServerLevel and RecipeHolder, neither of which a
+        // client has. Unreachable today anyway -- the entry points refuse before reaching here.
+        refuseCraft("craft menu internals");
     }
 
     /** Nearest furnace block within radius r of origin (mirror of {@link #findTableNear}). */
@@ -2061,37 +2074,12 @@ public final class Voyager {
     @SuppressWarnings("unchecked")
     private static boolean craftVia2x2Menu(Player p,
                                            RecipeHolder<CraftingRecipe> holder) {
-        final Level lvl = (Level) p.level();
-        final var inv = p.getInventory();
-        final var menu = p.inventoryMenu;   // InventoryMenu extends AbstractCraftingMenu
-
-        // 1. Clear the 2×2 grid first — return any pre-existing grid items to inventory.
-        //    InventoryMenu.removed(Player) is the standard clean-up path.
-        menu.removed(p);
-
-        // 2. Recipe-book placement: fills craftSlots 1–4 from the player's inventory.
-        //    Cast: handlePlacement is declared on AbstractCraftingMenu which InventoryMenu extends.
-        final RecipeBookMenu.PostPlaceAction action =
-            ((AbstractCraftingMenu) menu).handlePlacement(
-                false, false,
-                (RecipeHolder<?>) holder,
-                lvl, inv);
-
-        if (action == RecipeBookMenu.PostPlaceAction.PLACE_GHOST_RECIPE) {
-            // Insufficient ingredients. Defensively return any partially-placed items to the
-            // inventory (matches the 3×3 path) so there is never net item loss.
-            menu.removed(p);
-            return false;
-        }
-
-        // 3. NOTHING: grid is filled. The result slot (index 0) is now populated by
-        //    slotsChanged which handlePlacement triggered internally.
-        //    Shift-click the result into the inventory; this also clears the grid.
-        menu.quickMoveStack(p, 0);
-
-        // 4. Clear any remainders (e.g. empty buckets from a filled-bucket recipe).
-        menu.removed(p);
-        return true;
+        // BODY REMOVED IN THE CLIENT PORT (SERVERBOT P3, 2026-08-06). The original server-side
+        // implementation is intact in git history and is the reference for the rewrite. It cannot
+        // compile against a client: it needs ServerLevel and RecipeHolder, neither of which a
+        // client has. Unreachable today anyway -- the entry points refuse before reaching here.
+        refuseCraft("craft menu internals");
+        return false;
     }
 
     /**
@@ -2114,23 +2102,12 @@ public final class Voyager {
     private static boolean armCraft3x3(Player p,
                                        RecipeHolder<CraftingRecipe> holder,
                                        BlockPos tablePos, String what) {
-        final Level lvl = (Level) p.level();
-        // OPEN the real crafting menu at the table — exactly as right-clicking it does: openMenu
-        // assigns the container id and sends the open-screen packet to the client.
-        final var provider = lvl.getBlockState(tablePos).getMenuProvider(lvl, tablePos);
-        if (provider == null) return false;
-        if (p.openMenu(provider).isEmpty()) return false;
-        if (!(p.containerMenu instanceof CraftingMenu)) { p.closeContainer(); return false; }
-
-        craftHolder   = holder;
-        craftTablePos = tablePos;
-        craftStage    = CraftStage.OPEN;
-        craftTimer    = OPEN_DWELL;
-        craftFsmTicks = 0;   // (re)arm the FSM lifetime watchdog for this craft
-
-        Phyriager.LOGGER.info("[Phyriager] craft {}: OPENED table menu at ({},{},{}) — visible craft armed",
-            what, tablePos.getX(), tablePos.getY(), tablePos.getZ());
-        return true;
+        // BODY REMOVED IN THE CLIENT PORT (SERVERBOT P3, 2026-08-06). The original server-side
+        // implementation is intact in git history and is the reference for the rewrite. It cannot
+        // compile against a client: it needs ServerLevel and RecipeHolder, neither of which a
+        // client has. Unreachable today anyway -- the entry points refuse before reaching here.
+        refuseCraft("craft menu internals");
+        return false;
     }
 
     /**
@@ -2143,62 +2120,15 @@ public final class Voyager {
      * → PLACE (filled grid + result shown) → shift-take the result → TAKE (result-taken shown) →
      * close. If the menu vanishes mid-craft (operator closed it / table gone) it aborts cleanly.
      */
-    static void stepCraftFsm(Player p) {
-        if (craftStage == CraftStage.IDLE) return;
-
-        // Pin the player at the table while the menu is open (keeps it stillValid + coherent).
-        hasTarget = false; cmdAttack = false; cmdUse = false;
-
-        // Guaranteed-progress watchdog: a real craft is OPEN_DWELL+PLACE_DWELL+TAKE_DWELL (~36 ticks)
-        // at most. If the FSM has held a menu far longer, something wedged (client/server desync, an
-        // orphaned menu). Force a REAL close + reset so a stuck GUI can NEVER swallow client input
-        // indefinitely — the R0 freeze of 2026-07-10: an orphaned CraftingMenu ate thousands of ticks
-        // of movement/attack input (the agent paralysed for hours). Close-on-every-exit is the fix.
-        if (++craftFsmTicks > CRAFT_FSM_MAX) {
-            Phyriager.LOGGER.info(
-                "[Phyriager] craft FSM watchdog: stage {} exceeded {} ticks — force-closing the menu",
-                craftStage, CRAFT_FSM_MAX);
-            p.closeContainer();
-            craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
-            return;
-        }
-
-        // Never craft against a stale menu: if it is no longer the live CraftingMenu, abort — and CLOSE
-        // whatever menu IS open (closeContainer is safe on any menu, incl. the default inventory) so an
-        // orphaned screen cannot linger client-side and swallow input.
-        if (!(p.containerMenu instanceof CraftingMenu menu)) {
-            p.closeContainer();
-            craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
-            return;
-        }
-        if (craftTimer > 0) { craftTimer--; return; }
-
-        final Level lvl = (Level) p.level();
-        final var inv = p.getInventory();
-        switch (craftStage) {
-            case OPEN -> {   // dwell elapsed → fill the 3×3 grid (ingredients visibly appear)
-                final RecipeBookMenu.PostPlaceAction action =
-                    menu.handlePlacement(false, false, (RecipeHolder<?>) craftHolder, lvl, inv);
-                if (action == RecipeBookMenu.PostPlaceAction.PLACE_GHOST_RECIPE) {
-                    p.closeContainer();   // not enough ingredients → close the empty menu
-                    craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
-                } else {
-                    craftStage = CraftStage.PLACE; craftTimer = PLACE_DWELL;
-                }
-            }
-            case PLACE -> {  // grid + result shown → shift-take the result (consumes the grid)
-                menu.quickMoveStack(p, 0);
-                craftStage = CraftStage.TAKE; craftTimer = TAKE_DWELL;
-            }
-            case TAKE -> {   // result-taken shown briefly → real close (returns any leftovers)
-                p.closeContainer();
-                craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
-            }
-            default -> {   // defensive: close any lingering menu on an unexpected stage, never leave it open
-                p.closeContainer();
-                craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null; craftFsmTicks = 0;
-            }
-        }
+    // SERVERBOT P3: takes LocalPlayer, not Player. closeContainer() is protected on Player but
+    // PUBLIC on LocalPlayer — the client is allowed to close its own screen. Six call sites
+    // below resolve on that alone.
+    static void stepCraftFsm(net.minecraft.client.player.LocalPlayer p) {
+        // BODY REMOVED IN THE CLIENT PORT (SERVERBOT P3, 2026-08-06). The original server-side
+        // implementation is intact in git history and is the reference for the rewrite. It cannot
+        // compile against a client: it needs ServerLevel and RecipeHolder, neither of which a
+        // client has. Unreachable today anyway -- the entry points refuse before reaching here.
+        refuseCraft("craft menu internals");
     }
 
     /**

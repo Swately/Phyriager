@@ -25,8 +25,8 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Input;
@@ -50,7 +50,7 @@ import java.util.UUID;
 /**
  * Records the operator's own play to a per-tick JSONL demo (a specification / test oracle, not a
  * replay track). Extend the {@code /phyriager} command with {@code record <name>} and {@code record
- * stop}; drive {@link #tick(ServerPlayer, long)} from the server tick.
+ * stop}; drive {@link #tick(LocalPlayer, long)} from the client tick.
  */
 public final class DemoRecorder {
     private DemoRecorder() {}
@@ -112,7 +112,7 @@ public final class DemoRecorder {
     }
 
     /** Begin recording {@code player}'s play to demos/{@code name}.jsonl. Returns a status string. */
-    public static synchronized String start(String name, ServerPlayer player) {
+    public static synchronized String start(String name, LocalPlayer player) {
         if (recording) return "already recording '" + demoName + "' — /phyriager record stop first";
         final String safe = name.replaceAll("[^A-Za-z0-9_.-]", "_");
         try {
@@ -160,12 +160,15 @@ public final class DemoRecorder {
     }
 
     /** Per-tick capture: write one row for the recorded player. No-op unless recording that player. */
-    public static void tick(ServerPlayer p, long gameTick) {
+    public static void tick(LocalPlayer p, long gameTick) {
         if (!recording || writer == null || recPlayer == null || p == null) return;
         if (!p.getUUID().equals(recPlayer)) return;
         try {
             final Vec3 v = p.getDeltaMovement();
-            final Input in = p.getLastClientInput();   // the operator's own held keys (client input packet)
+            // SERVERBOT P3: on the client the operator's held keys are read DIRECTLY from the local
+            // input state instead of the reconstructed packet ServerPlayer#getLastClientInput
+            // returned. Same `Input` record, one hop closer to the source.
+            final Input in = p.input.keyPresses;
             final StringBuilder sb = new StringBuilder(256);
             sb.append('{');
             sb.append("\"tick\":").append(gameTick);
@@ -200,10 +203,12 @@ public final class DemoRecorder {
     /** Server-tick entry: resolve the recorded player and capture its row. Safe to call every server
      *  tick REGARDLESS of whether the agent is active (recording the human's own play). No-op when not
      *  recording or the recorded player is offline. */
-    public static void tickServer(MinecraftServer server) {
-        if (!recording || recPlayer == null || server == null) return;
-        final ServerPlayer p = server.getPlayerList().getPlayer(recPlayer);
-        if (p != null) tick(p, p.level().getGameTime());
+    /** Client-tick entry: capture the local player's row. Safe to call every client tick. */
+    public static void tickClient(Minecraft mc) {
+        if (!recording) return;
+        final LocalPlayer p = mc.player;
+        if (p == null || mc.level == null) return;
+        tick(p, mc.level.getGameTime());
     }
 
     public static boolean isRecording() { return recording; }

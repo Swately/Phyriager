@@ -81,6 +81,24 @@ enum class GateKind : std::uint8_t {
     InvHas,             // inventory count(item) >= a
     InvLacks,           // inventory count(item) <  a   (HONEST abort: no bucket → abort)
     HoldingItem,        // held item (gear[0]/held_cat) == item
+
+    // ── screen gates (2026-08-06) ────────────────────────────────────────────────────────────
+    // MotionScript could express "walk until you land" but had no way to say "wait until the menu
+    // is actually open" or "you are dead — stop pretending this is a movement problem". Every gate
+    // above reads the world; these read the AGENT'S OWN SCREEN, which the perception contract has
+    // carried since ABI v4 and which no gate consumed.
+    //
+    // They are what makes a whole class of routine expressible: a screen that is open swallows ALL
+    // movement input, so any script that ignores screen state is one orphaned GUI away from looking
+    // like a navigation failure. That conflation is measured, not hypothetical -- the first live
+    // 26.2 session logged 2 deaths and 64 NoMove stucks, and the 2026-07-10 run lost hours to a
+    // stuck crafting GUI that every machine channel reported as "not moving".
+    //
+    // `item` carries the screen kind (shm::screen::*) so no new field is needed.
+    ScreenIs,           // open_screen == item  (e.g. screen::DEATH, screen::CRAFTING)
+    ScreenNot,          // open_screen != item  (e.g. "wait until nothing is open" with NONE)
+    ScreenAny,          // open_screen != screen::NONE — SOMETHING is open, kind unknown
+    ScreenNone,         // open_screen == screen::NONE — the agent has its hands back
 };
 
 [[nodiscard]] const char* gate_name(GateKind k) noexcept;

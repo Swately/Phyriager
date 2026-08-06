@@ -1149,6 +1149,12 @@ class Server(ThreadingHTTPServer):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Phyriager VISION_UI bridge (read-only supervision).")
     ap.add_argument('--port', type=int, default=8877)
+    ap.add_argument('--bind', default='127.0.0.1',
+                    help="interface to serve on. 0.0.0.0 exposes the view to the LAN, which is what "
+                         "you want when the bot runs on one machine and you watch from another -- a "
+                         "DELIBERATE choice, never the default. The bridge is read-only (it opens SHM "
+                         "with FILE_MAP_READ and only tails files) but it does show the agent's camera "
+                         "and position to anyone who can reach the port.")
     ap.add_argument('--telemetry-dir', default=str(phyriager_paths.telemetry_dir()),
                     help="dir of events_*.jsonl (newest is tailed)")
     ap.add_argument('--state-dir', default=os.path.dirname(os.path.abspath(__file__)),
@@ -1164,8 +1170,8 @@ def main(argv=None):
 
     Handler.sources = Sources(args)
     Handler.state_dir = args.state_dir
-    httpd = Server(('127.0.0.1', args.port), Handler)
-    sys.stderr.write("[bridge] serving on http://127.0.0.1:%d  (ABI auto-detect: v%s)\n"
+    httpd = Server((args.bind, args.port), Handler)
+    sys.stderr.write("[bridge] serving on http://" + args.bind + ":%d  (ABI auto-detect: v%s)\n"
                      "[bridge]   /            index.html (%s)\n"
                      "[bridge]   /events      SSE: perception 10Hz | telemetry live | mind/digest/status 1Hz\n"
                      "[bridge]   /frame.png   latest frame.v1 (404 if absent; X-Frame-Seq guarded, 304 on match)\n"

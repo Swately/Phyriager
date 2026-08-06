@@ -108,6 +108,14 @@ inline constexpr std::uint8_t FURNACE   = 2u;
 inline constexpr std::uint8_t INVENTORY = 3u;
 inline constexpr std::uint8_t CHEST     = 4u;  // chest / barrel / container
 inline constexpr std::uint8_t OTHER     = 5u;
+// DEATH (added 2026-08-06). Was folded into OTHER, and that conflation cost real runs: a dead
+// agent shows a screen that swallows ALL movement input, so the brain kept commanding a corpse
+// and the watchdog read plain NoMove. Measured on the first live 26.2 session: 2 deaths, 64 of
+// 95 stuck events NoMove. The agent could see "a screen is open" but not that it was DEAD, which
+// is the difference between a stall it can explain and one it cannot.
+// Honest: a human sees this screen too — it is the most unmissable thing on their monitor.
+// No ABI size change: a new value in an existing uint8_t enum, not a new field.
+inline constexpr std::uint8_t DEATH     = 6u;
 } // namespace screen
 
 // ── Shared seqlock header (ipc::ShmRegion Header concept) ───────────────────────
