@@ -5,9 +5,11 @@
 // SHM grifo that the external brain drives.
 package swately.dev.phyriager;
 
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import static swately.dev.phyriager.PhyriagerPaths.DATA_VERSION;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -315,27 +317,32 @@ public final class Voyager {
         loadItemTable();    // FR-PHYRIAGER-11: cold path — load the canonical item table once.
         DemoRecorder.init();// DEMO RECORDER: register the block break/place capture callbacks once.
 
-        CommandRegistrationCallback.EVENT.register((dispatcher, registry, env) ->
+        // CLIENT commands (SERVERBOT P3). These register into the CLIENT's own dispatcher, so
+        // `/phyriager start` exists on the player's machine and never travels to the server — the
+        // remote server neither knows nor needs to know the command. The previous
+        // CommandRegistrationCallback registered server-side, which on a dedicated server meant
+        // registering into a dispatcher we do not share: the command was simply absent in-game.
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) ->
             dispatcher.register(
-                Commands.literal("phyriager")
-                    .then(Commands.literal("start").executes(ctx -> start(ctx.getSource())))
-                    .then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())))
+                ClientCommands.literal("phyriager")
+                    .then(ClientCommands.literal("start").executes(ctx -> start(ctx.getSource())))
+                    .then(ClientCommands.literal("stop").executes(ctx -> stop(ctx.getSource())))
                     // DEMO RECORDER: /phyriager record <name>  ·  /phyriager record stop
                     // Records the OPERATOR's own per-tick play to demos/<name>.jsonl (spec/oracle, not
                     // a replay). Runs while the agent is INACTIVE — his own inputs, no perception widen.
-                    .then(Commands.literal("record")
-                        .then(Commands.literal("stop").executes(ctx -> recordStop(ctx.getSource())))
-                        .then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word())
+                    .then(ClientCommands.literal("record")
+                        .then(ClientCommands.literal("stop").executes(ctx -> recordStop(ctx.getSource())))
+                        .then(ClientCommands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word())
                             .executes(ctx -> recordStart(ctx.getSource(),
                                 com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "name")))))));
 
-        ServerTickEvents.END_SERVER_TICK.register(Voyager::onServerTick);
+        ClientTickEvents.END_CLIENT_TICK.register(Voyager::onClientTick);
 
-        // FR-WORLDMODEL A.2: dump the game's runtime FuelValues once the server (and thus the
-        // registries + level) is up — this is the only point fuelValues() is available. Honest +
-        // version-exact: the GAME'S complete table, not a hand-curated list. No agent needed (runs
-        // on every server start regardless of /phyriager start), so the brain's graph (A1) has it.
-        ServerLifecycleEvents.SERVER_STARTED.register(Voyager::dumpFuels);
+        // FR-WORLDMODEL A.2 — the runtime FuelValues dump is GONE from here. It required
+        // Level.fuelValues() on a started SERVER, which a client does not have. It was build-time
+        // data masquerading as a runtime hook; it belongs in the offline extractor set alongside the
+        // other harvested tables (SERVERBOT S3c). Until that lands the brain uses the harvested
+        // fuels_<ver>.json, which is where it read from anyway.
     }
 
     /**
@@ -432,16 +439,16 @@ public final class Voyager {
         }
     }
 
-    static int start(CommandSourceStack src) {
+    static int start(FabricClientCommandSource src) {
         try {
-            final Player player = src.getPlayerOrException();
+            final Player player = src.getPlayer();
             if (!VoyagerBridge.isLoaded() && !VoyagerBridge.tryLoad(DLL)) {
-                src.sendFailure(Component.literal("[Phyriager] bridge dll not loaded: " + DLL));
+                src.sendError(Component.literal("[Phyriager] bridge dll not loaded: " + DLL));
                 return 0;
             }
             if (handle == 0L) handle = VoyagerBridge.create();
             if (handle == 0L) {
-                src.sendFailure(Component.literal("[Phyriager] grifo create failed (perception region?)"));
+                src.sendError(Component.literal("[Phyriager] grifo create failed (perception region?)"));
                 return 0;
             }
             playerId = player.getUUID();
@@ -471,18 +478,17 @@ public final class Voyager {
             }
 
             active = true;
-            src.sendSuccess(() -> Component.literal(
+            src.sendFeedback(Component.literal(
                 "[Phyriager] active — the agent now CONTROLS this player (start "
-                + "phyriager_brain.exe). Use /phyriager stop to take back control."),
-                false);
+                + "phyriager_brain.exe). Use /phyriager stop to take back control."));
             return 1;
         } catch (Throwable t) {
-            src.sendFailure(Component.literal("[Phyriager] start error: " + t));
+            src.sendError(Component.literal("[Phyriager] start error: " + t));
             return 0;
         }
     }
 
-    static int stop(CommandSourceStack src) {
+    static int stop(FabricClientCommandSource src) {
         active = false;
         hasTarget = false; hasLook = false; cmdAttack = false; cmdUse = false;
         craftStage = CraftStage.IDLE; craftHolder = null; craftTablePos = null;  // drop any in-flight craft
@@ -497,37 +503,48 @@ public final class Voyager {
             handle = 0L;
         }
         playerId = null;
-        src.sendSuccess(() -> Component.literal("[Phyriager] stopped — you have control."), false);
+        src.sendFeedback(Component.literal("[Phyriager] stopped — you have control."));
         return 1;
     }
 
     /** DEMO RECORDER: /phyriager record <name> — begin recording the operator's own play. */
-    static int recordStart(CommandSourceStack src, String name) {
+    static int recordStart(FabricClientCommandSource src, String name) {
         try {
-            final Player player = src.getPlayerOrException();
+            final Player player = src.getPlayer();
             final String msg = DemoRecorder.start(name, player);
-            src.sendSuccess(() -> Component.literal("[Phyriager] " + msg), false);
+            src.sendFeedback(Component.literal("[Phyriager] " + msg));
             return 1;
         } catch (Throwable t) {
-            src.sendFailure(Component.literal("[Phyriager] record error: " + t));
+            src.sendError(Component.literal("[Phyriager] record error: " + t));
             return 0;
         }
     }
 
     /** DEMO RECORDER: /phyriager record stop — flush + close the current demo. */
-    static int recordStop(CommandSourceStack src) {
+    static int recordStop(FabricClientCommandSource src) {
         final String msg = DemoRecorder.stop();
-        src.sendSuccess(() -> Component.literal("[Phyriager] " + msg), false);
+        src.sendFeedback(Component.literal("[Phyriager] " + msg));
         return 1;
     }
 
-    static void onServerTick(MinecraftServer server) {
+    /**
+     * The agent tick. Was {@code onServerTick(MinecraftServer)} driven by
+     * {@code ServerTickEvents.END_SERVER_TICK}; since SERVERBOT P3 it runs on the CLIENT tick,
+     * because Phyriager plays as a client connected to a dedicated server and that server event
+     * never fires without an integrated server.
+     *
+     * <p>The player is now {@code mc.player} — the local player — rather than a lookup by UUID in
+     * the server's player list. That is not merely a different way to reach the same object: it is
+     * the honesty frontier moving from simulated to enforced. A client only holds what the server
+     * chose to send it.
+     */
+    static void onClientTick(net.minecraft.client.Minecraft mc) {
         // DEMO RECORDER: capture the operator's OWN play — this runs REGARDLESS of `active` (the human
         // is at the controls while recording), so it must precede the agent-active early-return below.
-        if (DemoRecorder.isRecording()) DemoRecorder.tickServer(server);
+        if (DemoRecorder.isRecording()) DemoRecorder.tickClient(mc);
 
-        if (!active || handle == 0L || playerId == null) return;
-        final Player p = server.getPlayerList().getPlayer(playerId);
+        if (!active || handle == 0L) return;
+        final Player p = mc.player;
         if (p == null) return;
 
         // Read the brain's latest command every tick (cheap) → shared input state + log.

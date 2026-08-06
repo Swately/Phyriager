@@ -120,6 +120,9 @@ public class PhyriagerClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        // SERVERBOT P3: the agent registers HERE now, not from the common entrypoint. Its tick and
+        // its command are client-side, because Phyriager plays as a client on a dedicated server.
+        swately.dev.phyriager.Voyager.register();
         ClientTickEvents.END_CLIENT_TICK.register(PhyriagerClient::onClientTick);
         // FR-PHYRIAGER-5b: Vista-2 frame capture hook (LevelRenderEvents.END_MAIN).
         // Registers once; fires only while Voyager.active and handle != 0.

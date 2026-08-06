@@ -183,8 +183,25 @@ to happen every tick. An LLM in the motor loop is a defect, not a feature.
 
 ## §7. The growth cycle (unchanged mechanics, retired label)
 
-All change happens OUTSIDE Minecraft, brain-side; the game never restarts (the SHM
-grifo survives brain restarts — verified, by design).
+**The invariant is the SERVER, not the game (amended 2026-08-06).** The old rule read "all
+change happens outside Minecraft; the game never restarts", and it was correct for what it
+was written against: a singleplayer integrated server, where restarting Minecraft threw away
+the world session, the loaded chunks and the run. Under the network-client architecture that
+cost is gone — the world lives on the dedicated server, the agent's position and inventory
+are server-side player data, and restarting the bot's client is **a relog**. No other player
+notices.
+
+So the constraint is re-aimed at what actually hurts:
+
+- **The SERVER MUST NOT be restarted for a change to the agent.** Other people are playing on
+  it; that is a real interruption. Anything requiring a server-side component is expensive by
+  policy, which is also what keeps the bot honestly client-side.
+- **The brain restarts freely** — the SHM grifo survives it, verified, by design.
+- **The bot's client may restart freely.** Mod iteration is now cheap: rebuild the jar, relog.
+
+What this does NOT relax: the honesty gates. §4 and §4.1 are untouched — a perception field is
+still an amendment with an FR and an ABI bump, and cheap iteration is not permission to widen
+the channel quietly. Only the *ceremony cost of touching mod code at all* changed.
 
 - **N1 — composition (runtime):** the LLM combines existing catalog routines. No new code.
 - **N2 — parametric generalization:** two same-shaped routines surface an FR →
