@@ -24,7 +24,7 @@ using RP = shm::RawPerception;
 
 // ── Compile-time ABI guards (gate 1): the contract is exactly the pinned v4 layout. ──
 static_assert(sizeof(RP) == 2904, "ABI v4: RawPerception must be 2904 bytes (fan v2: vision 55→231 = +1408)");
-static_assert(shm::kChannelVersion == 4u, "ABI v4: kChannelVersion must be 4 (fan v2 + open_screen)");
+static_assert(shm::kChannelVersion == 5u, "ABI v5: kChannelVersion must be 5 (menu channel; RawPerception unchanged at v4 fan+open_screen)");
 static_assert(sizeof(RP::GearSlot) == 4 && sizeof(RP::Interact) == 16 && sizeof(RP::ContainerSlot) == 4,
               "ABI v4: nested perception struct sizes pinned (only vision[] element COUNT changed)");
 static_assert(RP::kVisCols == 21 && RP::kVisRows == 11 && RP::kVisRays == 231,
@@ -59,7 +59,7 @@ int main() {
 
     // ── T0: the ABI break, runtime-mirrored (the static_asserts above are the build gate). ──
     check(sizeof(RP) == 2904,            "T0: sizeof(RawPerception) == 2904 (ABI v4 fan v2)");
-    check(shm::kChannelVersion == 4u,    "T0: kChannelVersion == 4 (perception ABI v4)");
+    check(shm::kChannelVersion == 5u,    "T0: kChannelVersion == 5 (command ABI v5 menu channel; perception unchanged)");
     check(RP::kGearSlots == 5 && RP::kMaxInteract == 8 && RP::kMaxContainer == 27,
           "T0: capacities pinned (gear 5, interact 8, container 27)");
 

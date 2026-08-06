@@ -1,7 +1,50 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
-**Stamped:** 2026-08-06, mid-session, ~99% context. This file is the live thread carrier
-(MENTAL_SNAPSHOT_PROTOCOL); supersedes nothing, expires when superseded by the next snapshot.
+**Stamped:** 2026-08-06, post-compaction resume (operator AFK, no system access). This file is the
+live thread carrier (MENTAL_SNAPSHOT_PROTOCOL); supersedes nothing, expires when the next snapshot does.
+
+## THIS SESSION (resume): MENU PRIMITIVE P1 (respawn) — IMPLEMENTED, mod verified, C++ + deploy pending
+
+Built the ABI v5 menu-verb channel + the kRespawn MotionScript routine (design =
+`docs/planning/MENU_PRIMITIVE_MASTER_PLAN.md`, T1, grounded in a 4-way code map + `javap` vs the
+26.2 named jar). **Working tree is DIRTY, NOT committed** (see WHY below). What changed:
+- `ShmChannels.hpp` — ABI **v5**: `RawCommand` 112→120 (menu_op@112/menu_slot@113/menu_button@114/
+  menu_click@115/menu_arg u16@116/_pad@118), `namespace menu_op`+`menu_click`, `kChannelVersion=5`.
+- `MotionScript.hpp/.cpp` — `F_MENU=1<<9`, `MotionStep` menu fields, `apply_fields` F_MENU case
+  (pulse-edge emit), `script_id::kRespawn=4`, the `ms:respawn` def (enter ScreenIs(DEATH) → F_MENU
+  pulse menu_op=RESPAWN → success ScreenNone; 40-tick abort → self-heal re-request).
+- `phyriager_brain.cpp` — SEAM 1: `const bool dead = open_screen==DEATH`; survival stands down when
+  dead (`&& !dead` on reflex/vitals/shelter/homeostat, else a health≤0 flee would abort respawn);
+  respawn auto-requester (lease 100, p0=20) before the MLG requester.
+- `Voyager.java` — cmdBuf 112→120, decode menu_op@112.., `applyMenuVerb` (RESPAWN→`lp.respawn()`,
+  CLICK→`mc.gameMode.handleContainerInput(menu.containerId,slot,btn,ContainerInput,lp)`,
+  CLOSE→`lp.closeContainer()`), `lastMenuSeq` de-dupe, 4 imports.
+
+**VERIFIED (compile + tests, this session):** `javap` confirmed every 26.2 API used
+(gameMode=MultiPlayerGameMode, LocalPlayer.respawn, ContainerInput enum {PICKUP,QUICK_MOVE,...},
+AbstractContainerMenu.containerId public). All THREE v5 artifacts BUILD GREEN:
+- `mod/build/libs/phyriager-1.0.0.jar` — `./gradlew build` BUILD SUCCESSFUL (v5).
+- `build-ninja/brain/phyriager_brain.exe` — compiles + links; **ctest 84/85**, the 1 failure is the
+  pre-existing **G-11** (`voyager_obtain_test` risk-method pick, unrelated to this change — no
+  regression). My new assertions pass: `sizeof(RawCommand)==120`, `kChannelVersion==5`, and the whole
+  kRespawn catalog (1 step, F_MENU, menu_op RESPAWN, pulse, enter ScreenIs(DEATH), success ScreenNone).
+- `mod/native/build/libphyriager_bridge.dll` — recompiled against ShmChannels v5, links.
+
+**TOOLCHAIN (correction):** the `.33` build machine's C++ toolchain was NOT missing — it is
+**MinGW-w64 (g++ 16.1.0) + Ninja**, installed via winget but OUTSIDE PATH (in
+`%LOCALAPPDATA%\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_.../mingw64/bin` + `WinGet\Links`).
+The brain builds from the **top-level `Phyriager/CMakeLists.txt`** (NOT `brain/` standalone — that
+path's `../../framework` fallback is broken; the top-level wires `framework/` correctly). Configure:
+`cmake -S . -B build-ninja -G Ninja -DCMAKE_CXX_COMPILER=<mingw>/g++.exe -DBUILD_TESTING=ON` then
+`cmake --build build-ninja -j`. My earlier "NO toolchain" note was wrong (looked only in standard dirs).
+
+**NEEDS THE OPERATOR (the live half — can't run unattended without the game + oversight):**
+1. **Coordinated v5 deploy to the OMEN — ALL THREE (brain.exe + dll + the new jar) or NONE.** A
+   v4/v5 mismatch fails `open()` by design (down-loud, not corrupt-silent). Do NOT deploy the v5 jar
+   against the live v4 brain. Targets: `%APPDATA%\.minecraft\brain\phyriager_brain.exe`,
+   `…\.minecraft\mod\native\build\libphyriager_bridge.dll`, the jar into `…\.minecraft\mods\`. Then
+   relaunch the session-1 tasks (PhyriagerBrain/PhyriagerView) + relog the client.
+2. **In-game death test:** force a death, watch respawn within ~2 s at `http://192.168.100.63:8877`.
 
 ## OBJECTIVE
 
@@ -46,10 +89,10 @@ via these tasks — an SSH-spawned process lands in session 0 and sees nothing, 
   boolean)` · `handleContainerInput(int,int,int, ContainerInput, Player)` (QUICK_MOVE = shift-click)
   · `LocalPlayer.closeContainer()` is public.
 - 2 deaths + 64/95 NoMove stucks in first live run = **dead-agent-commanded corpse**. Perception
-  fix landed: `screen::DEATH=6` (no ABI bump — new enum value in existing uint8_t) + DeathScreen
-  classified in PhyriagerClient + **4 new MotionScript gates: ScreenIs/ScreenNot/ScreenAny/
-  ScreenNone** (kind rides GateSpec.item). Brain builds clean. **Mod jar NOT yet rebuilt/deployed
-  with OS_DEATH** — deploy pending.
+  fix landed earlier: `screen::DEATH=6` + DeathScreen classified + 4 MotionScript screen gates.
+  **This session closes the loop:** the kRespawn routine + SEAM 1 (survival stands down when dead)
+  turn a dead corpse into a respawn — IMPLEMENTED, mod-verified, C+++deploy pending (top section).
+  The pending "redeploy jar with OS_DEATH" is SUBSUMED — the v5 jar is rebuilt and carries it.
 
 ## OPERATOR CHANNEL — SHIPPED + VERIFIED LIVE (2026-08-06, commit 97afc50)
 
@@ -72,15 +115,20 @@ Missing: chat capture in the mod (client hook → UUID+text carrier, likely ABI 
 ChatRingEvent is occupied by the synthetic ENV obs, disambiguate first) + the guard prompt + the
 operator loop on the OMEN.
 
-## TWO OPEN THREADS (operator picks order; they don't block each other)
+## OPEN THREADS (operator picks order; they don't block each other)
 
-1. **Menu primitive** (respawn/craft/chest) — makes the BODY whole. screen::DEATH + 4 MotionScript
-   screen gates already landed (commit 281ca01), mod jar NOT yet rebuilt/redeployed with OS_DEATH.
-   Needs: mod-side atomic menu verbs (open/click-slot/close) + brain-side MotionScript scripts.
-   Respawn = ScreenIs(DEATH) → click respawn → ScreenNone. Chest deposit/withdraw wires
-   LandmarkMemory (already loads 17 landmarks) as a WorldGraph PRODUCER (the elegant point).
-2. **Social+guard layer** — makes it a PRESENCE (SOCIAL_GUARD_MASTER_PLAN). Reasonable to do #1
-   first: a bot that dies and can't respawn is a poor social presence.
+1. **Menu primitive** (respawn/craft/chest) — makes the BODY whole. **P1 (respawn) IMPLEMENTED this
+   session** (see top section) — the ABI v5 menu channel + `applyMenuVerb` (RESPAWN+CLICK+CLOSE) are
+   done + mod-verified, so P2/P3 are pure brain-side MotionScript now.
+   - **P2 — chest deposit/withdraw:** brain-side script (approach→F_USE-open→`menu_op=CLICK
+     menu_click=QUICK_MOVE`→CLOSE). Wires LandmarkMemory (loads 17 landmarks) as a WorldGraph
+     PRODUCER (the elegant point). **Blocked on** the landmark/worldgraph code map (the 4th workflow
+     agent failed its schema — re-read `LandmarkMemory.*` + the WorldGraph producer/WeightFn first).
+   - **P3 — craft/smelt as menu routines:** retire `refuseCraft`; rebuild 2×2/3×3/furnace as menu-click
+     routines (or the recipe-book `handlePlaceRecipe` path). FSM bodies in the mod's own git history.
+2. **Social+guard layer** — makes it a PRESENCE (SOCIAL_GUARD_MASTER_PLAN). Doing #1 first was the
+   right call: a bot that dies and can't respawn is a poor social presence — that gap is now closed
+   (pending the v5 build+deploy).
 
 ## NEXT (the task in flight when context ran out)
 

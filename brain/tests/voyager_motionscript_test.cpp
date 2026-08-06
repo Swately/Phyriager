@@ -4,8 +4,8 @@
 // Validates the tick-precise movement executor + its P0 scripts against deterministic synthetic
 // perception fixtures, plus the ChannelSim model of the latest-value SHM channel:
 //
-//   CATALOG        (a) build_p0_catalog → 3 scripts (mlg/melee/swim); EVERY step carries a
-//                      NON-ZERO max_ticks (the MANDATORY per-step timeout, MASTER_PLAN §7 R3).
+//   CATALOG        (a) build_p0_catalog → 4 scripts (mlg/melee/swim + respawn, ABI v5); EVERY step
+//                      carries a NON-ZERO max_ticks (the MANDATORY per-step timeout, MASTER_PLAN §7 R3).
 //   COOLDOWNS      (b) load the real weapon_cooldowns_26.1.2.json → sword/pickaxe/hand lookups;
 //                      an unknown id falls back to the bare-hand gap.
 //   MELEE          (c) press-edges spaced >= cooldown(weapon): NO two edges < the cooldown apart
@@ -106,11 +106,20 @@ struct ChannelSim {
 void test_catalog() {
     ms::MotionCatalog cat;
     ms::build_p0_catalog(cat);
-    check(cat.n == 3u, "catalog: 3 P0 scripts built");
+    check(cat.n == 4u, "catalog: 4 P0 scripts built (mlg/melee/swim + respawn)");
     const auto* mlg   = cat.find(ms::script_id::kMlgBucket);
     const auto* melee = cat.find(ms::script_id::kMeleeChain);
     const auto* swim  = cat.find(ms::script_id::kSwimOut);
+    const auto* resp  = cat.find(ms::script_id::kRespawn);
     check(mlg && melee && swim, "catalog: mlg + melee + swim all present by id");
+    // ABI v5 (MENU_PRIMITIVE_MASTER_PLAN P1): respawn is one F_MENU-pulse step gated on the DEATH screen.
+    check(resp && resp->n_steps == 1u, "catalog: respawn has 1 step (F_MENU pulse → mc.player.respawn)");
+    check(resp && (resp->steps[0].field_mask & ms::F_MENU) != 0u, "catalog: respawn step owns F_MENU");
+    check(resp && resp->steps[0].menu_op == sh::menu_op::RESPAWN, "catalog: respawn step emits menu_op RESPAWN");
+    check(resp && resp->steps[0].pulse == 1u, "catalog: respawn step is a de-duped pulse (one respawn edge)");
+    check(resp && resp->steps[0].enter.kind == ms::GateKind::ScreenIs
+               && resp->steps[0].enter.item == sh::screen::DEATH, "catalog: respawn enter-gate = ScreenIs(DEATH)");
+    check(resp && resp->steps[0].success.kind == ms::GateKind::ScreenNone, "catalog: respawn success-gate = ScreenNone");
     bool all_timeouts = true, steps_ok = true;
     for (std::uint8_t i = 0; i < cat.n; ++i) {
         const auto& d = cat.defs[i];

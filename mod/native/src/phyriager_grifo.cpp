@@ -184,8 +184,8 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_publishPerception(
 }
 
 // pollCommand(handle, out) -> 1 if a NEW command was copied into `out` (a direct
-// ByteBuffer of >= sizeof(RawCommand) = 104 B incl. FR-11 craft_item @100), 0 if
-// none / unchanged / brain not up.
+// ByteBuffer of >= sizeof(RawCommand) = 120 B at ABI v5, incl. the menu channel @112),
+// 0 if none / unchanged / brain not up. The memcpy below is sizeof-based (offset-agnostic).
 JNIEXPORT jint JNICALL
 Java_swately_dev_phyriager_bridge_VoyagerBridge_pollCommand(
     JNIEnv* env, jclass, jlong h, jobject outBuf) {

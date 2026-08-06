@@ -59,6 +59,9 @@ enum FieldBit : std::uint16_t {
     F_HOLD   = 1u << 6,   // out.hold_item + out.hold_slot
     F_SNEAK  = 1u << 7,   // out.sneak  — ABI v4 @29 (writer side available for P2 techniques)
     F_SPRINT = 1u << 8,   // out.sprint — ABI v4 @30 (00 heuristic / 01 force ON / 10 veto OFF)
+    F_MENU   = 1u << 9,   // out.menu_op + menu_slot/menu_button/menu_click/menu_arg — ABI v5 menu-verb
+                          // channel (MENU_PRIMITIVE_MASTER_PLAN). ALWAYS pulsed (pulse=1): a menu click is a
+                          // single discrete edge; menu_op is written ONLY on the pulse tick, 0 otherwise.
 };
 
 // ── Gate predicates over HONEST perception (MASTER_PLAN §1.1). `a`/`b` are raw thresholds;
@@ -118,6 +121,12 @@ struct MotionStep {
     float         yaw = 0.0f, pitch = 0.0f, move_x = 0.0f, move_z = 0.0f;
     std::uint16_t hold_item      = 0u;   // item-table id to hold (F_HOLD)
     std::uint8_t  hold_slot_bits = 0u;   // RawCommand.hold_slot bits (F_HOLD; 0 = none)
+    // ── F_MENU (ABI v5) commanded values — the atomic menu verb this step emits on its pulse edge ──
+    std::uint8_t  menu_op     = 0u;   // shm::menu_op::* (RESPAWN / CLICK / CLOSE); 0 = none
+    std::uint8_t  menu_slot   = 0u;   // CLICK: target slot in the open menu (0..53)
+    std::uint8_t  menu_button = 0u;   // CLICK: mouse button (0 left / 1 right)
+    std::uint8_t  menu_click  = 0u;   // CLICK: shm::menu_click::* (QUICK_MOVE = shift-click stack)
+    std::uint16_t menu_arg    = 0u;   // CLICK/SWAP: secondary arg (SWAP hotbar source); else 0
     std::uint8_t  pulse = 0u;            // 1 = de-dupe by seq (PLACE pattern); >=2-tick spacing forced
     GateSpec      enter{};               // bounded wait before the step "arms"
     GateSpec      success{};             // step done → advance (last step → Succeeded)
@@ -182,6 +191,7 @@ inline constexpr std::uint16_t kNone       = 0u;
 inline constexpr std::uint16_t kMlgBucket  = 1u;   // MLG water bucket (anti fall-death)
 inline constexpr std::uint16_t kMeleeChain = 2u;   // critical-chain melee (edges spaced to cooldown)
 inline constexpr std::uint16_t kSwimOut    = 3u;   // swim-out (DEGRADED until P1 — client auto-jump)
+inline constexpr std::uint16_t kRespawn    = 4u;   // ABI v5: DEATH screen → mc.player.respawn() (F_MENU pulse)
 } // namespace script_id
 
 // P0 item ids the scripts key on (verified first-hand vs item_table_26.1.2.json).

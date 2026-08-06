@@ -32,6 +32,10 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.AbstractCraftingMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
@@ -186,10 +190,11 @@ public final class Voyager {
     static final ByteBuffer visBuf   = ByteBuffer.allocateDirect(VIS_RAYS * 8).order(ByteOrder.LITTLE_ENDIAN);
     static final ByteBuffer vitalsBuf = ByteBuffer.allocateDirect(VITALS_BYTES).order(ByteOrder.LITTLE_ENDIAN);
     static final ByteBuffer sndBuf   = ByteBuffer.allocateDirect(MAX_SND * 32).order(ByteOrder.LITTLE_ENDIAN);  // heard sounds {dx,dz,text[24]}
-    // RawCommand is 112 B since FR-SMELT (smelt_item@104 + tail pad). The native pollCommand memcpys
-    // sizeof(RawCommand)=112, so this buffer MUST be ≥112 or the copy overruns it (it was 104 — a latent
-    // 8-byte heap overrun whenever the brain is v2+; fixed here alongside the v3 perception bump).
-    static final ByteBuffer cmdBuf   = ByteBuffer.allocateDirect(112).order(ByteOrder.LITTLE_ENDIAN);  // RawCommand (say[64]+craft u16+hold_slot@102+map_range@103+smelt_item@104)
+    // RawCommand is 120 B since ABI v5 (menu channel menu_op@112..menu_arg@116 + _pad@118; was 112 in v4).
+    // The native pollCommand memcpys sizeof(RawCommand), so this buffer MUST equal it or the copy overruns
+    // (it was 104→112→120; a buffer smaller than the struct is a latent heap overrun — keep in LOCKSTEP with
+    // ShmChannels.hpp static_assert(sizeof(RawCommand)==120) + kChannelVersion=5).
+    static final ByteBuffer cmdBuf   = ByteBuffer.allocateDirect(120).order(ByteOrder.LITTLE_ENDIAN);  // RawCommand (…smelt@104 + ABI v5 menu_op@112/menu_slot@113/menu_button@114/menu_click@115/menu_arg@116)
     // ── WAVE 1b (v3) substrate buffers (mirror the new RawPerception fields) ──────
     static final ByteBuffer gearBuf  = ByteBuffer.allocateDirect(GEAR_SLOTS * 4).order(ByteOrder.LITTLE_ENDIAN);     // {u16 item_id; u8 dura%; u8 slot_kind}
     static final ByteBuffer interBuf = ByteBuffer.allocateDirect(MAX_INTERACT * 16).order(ByteOrder.LITTLE_ENDIAN);  // {f32 dx,dy,dz; u8 kind; u8 state; u16 _pad}
@@ -259,6 +264,8 @@ public final class Voyager {
     public static volatile int     openScreen = 0;
     public static final int OS_NONE=0, OS_CRAFTING=1, OS_FURNACE=2, OS_INVENTORY=3, OS_CHEST=4, OS_OTHER=5,
                            OS_DEATH=6;   // mirror of shm::screen::DEATH — the agent must know it is dead
+    // ABI v5 — menu-verb ids (mirror of shm::menu_op::*). Atomic GUI actuation; the SEQUENCE lives brain-side.
+    public static final int MENU_NONE=0, MENU_RESPAWN=1, MENU_CLICK=2, MENU_CLOSE=3;
     /** Last brain command sequence number — exposed to the client tick for de-dupe (e.g. PLACE).
      *  Written server-side in applyCommand; read client-side in PhyriagerClient. Volatile is
      *  sufficient: only one writer (server tick) and one reader (client tick). */
@@ -268,6 +275,7 @@ public final class Voyager {
     // INV-C de-dupe counters (one pulse per brain command seq, mirroring craft/smelt).
     static long   lastHotbarSeq = -1L; // last seq for which ensureHotbar fired (curate-hotbar pulse)
     static long   lastDropSeq   = -1L; // last seq for which dropStack fired (drop-item pulse)
+    static long   lastMenuSeq    = -1L; // ABI v5: last seq for which applyMenuVerb fired (menu-verb pulse)
     // Pre-allocated scratch buffer for single-item curate calls so applyCommand avoids allocation.
     private static final int[] kCurateBuf = new int[9];
 
@@ -496,6 +504,7 @@ public final class Voyager {
         smeltStage = SmeltStage.IDLE; furnacePos = null;  // FR-SMELT: drop any in-flight cook
         lastCraftSeq = -1L; lastSmeltSeq = -1L; cmdSeq = 0L;  // reset de-dupe counters on stop
         lastHotbarSeq = -1L; lastDropSeq = -1L;               // INV-C: reset hotbar/drop de-dupe
+        lastMenuSeq = -1L;                                    // ABI v5: reset menu-verb de-dupe
         mapRange = 0; holdSlotReq = -1;  // FR-WORLDMODEL: stop filling the map / forcing the held slot
         // FR-PHYRIAGER-5b: FrameCapture self-cleans on next render tick when it sees
         // !Voyager.active. We cannot call client-only code from this server-side class.
@@ -685,7 +694,10 @@ public final class Voyager {
         //   curate_item u16@106 (INV-C lateral: item_id to move to hotbar when hold_slot bit 0x20)
         //   drop_item   u16@108 (INV-C lateral: item_id to drop one stack; 0=none)
         //   hold_item   u16@110 (BUILD-B lateral: item_id to hold in hand when hold_slot bit 0x10; 0=none)
-        //   →  sizeof==112 preserved (tail pad now fully used)
+        //   ABI v5 (menu channel, MENU_PRIMITIVE_MASTER_PLAN — appended after hold_item@110):
+        //     menu_op u8@112 (0 none/1 respawn/2 click/3 close)  menu_slot u8@113  menu_button u8@114
+        //     menu_click u8@115 (ContainerInput ordinal)  menu_arg u16@116  _pad@118
+        //   →  sizeof==120 (v5; every v4 offset unchanged)
         final long  seq     = cmdBuf.getLong(0);
         cmdSeq = seq;   // BUILD-C: expose to client tick for PLACE de-dupe
         final byte  hasMove = cmdBuf.get(28);
@@ -805,8 +817,56 @@ public final class Voyager {
             dropStack(p, dropItemId);
         }
 
+        // ── ABI v5 — MENU VERB (MENU_PRIMITIVE_MASTER_PLAN §3.2): the atomic GUI-actuation surface.
+        //   menu_op@112 (0 none / 1 respawn / 2 click / 3 close), menu_slot@113, menu_button@114,
+        //   menu_click@115 (ContainerInput ordinal), menu_arg u16@116. De-duped once per command seq
+        //   like craft/smelt/drop — the brain emits menu_op ONLY on a MotionScript pulse edge, so one
+        //   seq-bump == one click; lastMenuSeq guards a re-poll of the same command.
+        final int menuOp = cmdBuf.get(112) & 0xFF;
+        if (menuOp != 0 && seq != lastMenuSeq) {
+            lastMenuSeq = seq;
+            final int menuSlot   = cmdBuf.get(113) & 0xFF;
+            final int menuButton = cmdBuf.get(114) & 0xFF;
+            final int menuClick  = cmdBuf.get(115) & 0xFF;
+            final int menuArg    = cmdBuf.getShort(116) & 0xFFFF;
+            applyMenuVerb(menuOp, menuSlot, menuButton, menuClick, menuArg);
+        }
+
         Phyriager.LOGGER.info("[Phyriager] brain seq={} move={} target=({},{}) atk={} use={} say={} craft={} inspect={} hold={} mapR={} curate={} drop={} holdItem={}",
             seq, hasMove, mx, mz, cmdBuf.get(10), cmdBuf.get(11), say, craftId, cmdInspect ? 1 : 0, holdSlotReq, mapRange, curateItemId, dropItemId, holdItemId);
+    }
+
+    /** ABI v5 — execute ONE atomic menu verb against the CURRENTLY-OPEN menu (MENU_PRIMITIVE_MASTER_PLAN
+     *  §3.2). The brain names a slot; we resolve the live container id. Menu clicks go through mc.gameMode
+     *  (NOT keybinds), so they sidestep the keyUse PLACE de-dupe and the dead-man key release entirely.
+     *  De-dupe is the caller's (one call per command seq). menu_arg is reserved for SWAP (unused until the
+     *  chest routine). The mod owns NO decision logic here (PHYRIAGER_CANON §2) — the SEQUENCE lives in the
+     *  brain's MotionScript scripts; this only executes the atomic verb. */
+    static void applyMenuVerb(int op, int slot, int button, int click, int arg) {
+        final Minecraft mc = Minecraft.getInstance();
+        final LocalPlayer lp = mc.player;
+        if (lp == null) return;
+        switch (op) {
+            case MENU_RESPAWN -> {
+                // Exactly what the DeathScreen "Respawn" button calls (LocalPlayer.respawn()): honest player
+                // parity, no fragile widget lookup. Harmless server-side if already alive.
+                lp.respawn();
+                Phyriager.LOGGER.info("[Phyriager] menu: RESPAWN");
+            }
+            case MENU_CLICK -> {
+                final AbstractContainerMenu menu = lp.containerMenu;
+                if (menu == null || mc.gameMode == null) return;
+                final ContainerInput[] kinds = ContainerInput.values();
+                final ContainerInput ci = (click >= 0 && click < kinds.length) ? kinds[click] : ContainerInput.PICKUP;
+                mc.gameMode.handleContainerInput(menu.containerId, slot, button, ci, lp);
+                Phyriager.LOGGER.info("[Phyriager] menu: CLICK slot={} btn={} type={} (menu {})", slot, button, ci, menu.containerId);
+            }
+            case MENU_CLOSE -> {
+                lp.closeContainer();
+                Phyriager.LOGGER.info("[Phyriager] menu: CLOSE");
+            }
+            default -> Phyriager.LOGGER.warn("[Phyriager] menu: unknown op {}", op);
+        }
     }
 
     /** Ensure the BEST pickaxe (highest mining tier, then most remaining durability) is in the held

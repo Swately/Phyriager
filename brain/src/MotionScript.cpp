@@ -175,6 +175,17 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
     }
     if (m & F_USE)    out.use    = s.pulse ? (fire ? s.use    : 0u) : s.use;      // pulsed place / interact
     if (m & F_ATTACK) out.attack = s.pulse ? (fire ? s.attack : 0u) : s.attack;   // spaced press-edge
+    if (m & F_MENU) {
+        // ABI v5 menu verb (MENU_PRIMITIVE_MASTER_PLAN) — a single discrete click. Emit menu_op ONLY on
+        // the pulse edge (NONE otherwise) so the mod fires exactly once per seq-bump; slot/button/click/arg
+        // ride along for CLICK. A step that sets F_MENU without pulse leaves fire=false → menu_op=NONE
+        // every tick (harmless no-op) — F_MENU is ALWAYS pulsed by contract.
+        out.menu_op     = fire ? s.menu_op : shm::menu_op::NONE;
+        out.menu_slot   = s.menu_slot;
+        out.menu_button = s.menu_button;
+        out.menu_click  = s.menu_click;
+        out.menu_arg    = s.menu_arg;
+    }
     return true;
 }
 
@@ -500,6 +511,26 @@ void build_p0_catalog(MotionCatalog& cat) noexcept {
         // signal for a DEGRADED swim-out. P1 (commanded jump=1) makes the ascent real.
         s0.success    = { GateKind::NotInWater, 0, 0, 0 };
         s0.abort      = { GateKind::HealthBelow, 4.0f, 0, 0 };
+        ++cat.n;
+    }
+
+    // ── ms:respawn (ABI v5, MENU_PRIMITIVE_MASTER_PLAN P1) ── the DEATH screen swallows all movement
+    // input, so a dead agent is not a navigation problem; it has exactly one meaningful act. ONE F_MENU
+    // pulse → mc.player.respawn() (what the DeathScreen "Respawn" button calls). Success = the screen is
+    // gone (respawned); on timeout it Aborts and the brain's dead-gate re-requests it → self-healing retry.
+    {
+        MotionScriptDef& d = cat.defs[cat.n];
+        d = MotionScriptDef{};
+        d.id = script_id::kRespawn; set_name(d, "respawn"); d.n_steps = 1u;
+
+        MotionStep& s0 = d.steps[0];
+        s0.max_ticks  = 40u;                    // ~2 s; timeout → Aborted → re-requested while still dead
+        s0.field_mask = F_MENU;
+        s0.menu_op    = shm::menu_op::RESPAWN;   // → mc.player.respawn()
+        s0.pulse      = 1u;                     // ONE de-duped respawn edge (menu_op emitted only on the pulse)
+        s0.enter      = { GateKind::ScreenIs,   0.0f, 0.0f, shm::screen::DEATH };  // arm only while actually dead
+        s0.success    = { GateKind::ScreenNone, 0.0f, 0.0f, 0u };                  // screen gone = respawned
+        s0.abort      = { GateKind::None,       0.0f, 0.0f, 0u };                  // timeout is the only other end
         ++cat.n;
     }
 }

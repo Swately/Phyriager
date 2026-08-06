@@ -703,6 +703,15 @@ int main() {
         ctx.command.craft_item = 0u; ctx.command.smelt_item = 0u; ctx.command.hold_slot = 0u;
         ctx.command.curate_item = 0u; ctx.command.drop_item = 0u;   // INV-B lateral fields — only the driver that decides sets them
         ctx.command.hold_item = 0u;                                 // BUILD-B hold-by-id lateral field
+        ctx.command.menu_op = 0u;                                   // ABI v5 menu-verb — only a MotionScript F_MENU pulse sets it
+
+        // ── DEATH → respawn preempt (SEAM 1, MENU_PRIMITIVE_MASTER_PLAN §3.3). A dead agent's screen swallows
+        // ALL movement input, so the whole decision cascade below commands a corpse and the watchdog misreads
+        // it as NoMove (measured: 2 deaths, 64/95 NoMove stucks, first live 26.2 session). When dead the only
+        // meaningful act is to respawn: survival stands down (each override gains `&& !dead` below) so it cannot
+        // abort the respawn routine, and the MotionScript block requests+drives kRespawn at a lease above every
+        // URG_*/VAL_*. Reads open_screen (ABI v4) — carried since 26.2 but consumed nowhere until now.
+        const bool dead = ctx.have_perception && ctx.perception.open_screen == sh::screen::DEATH;
 
         PlanKind plan_kind = PlanKind::NoPlan;   // FR-PHYRIAGER-11: the planner's verdict this tick
         if (ctx.have_perception) {
@@ -1821,7 +1830,7 @@ int main() {
         // outweighs the VALUE of what the planner is doing (arb::*). So the agent endures a
         // safe nuisance to finish something worthwhile (chop a tree → it stops being killed
         // mid-chop), but always drops everything to flee real danger (drowning, lava, low HP).
-        const bool reflex_overriding = bb.has_override && bb.threat_urgency > ctx.action_value;
+        const bool reflex_overriding = bb.has_override && bb.threat_urgency > ctx.action_value && !dead;
         if (reflex_overriding) {
             ctx.command.move_x = bb.override_x;
             ctx.command.move_z = bb.override_z;
@@ -1867,7 +1876,7 @@ int main() {
         // hunger (25) yields to it. Runs only when the reflex did not already take the wheel.
         bool survival_overriding = false;
         bool melee_struck = false;   // OLA-2 combat("melee"): did a combat Fight command a strike this tick?
-        if (ctx.have_perception && !reflex_overriding) {
+        if (ctx.have_perception && !reflex_overriding && !dead) {   // dead → survival stands down (respawn owns the tick)
             const VitalsDecision vd = survival_vitals_decide(ctx.perception, vitals_state);
             const CombatDecision cd = combat_decide(ctx.perception, combat_state);
             const bool  vitals_win = (vd.act != VitalsAct::None) && (vd.urgency >= cd.urgency);
@@ -1923,7 +1932,7 @@ int main() {
 
         // ── SURVIVAL · Shelter: a night-defence override BELOW combat (only when survival did not
         //    already take the wheel). Night + exposed + no bed + a placeable block → wall up / dig in.
-        if (!survival_overriding && ctx.have_perception && !reflex_overriding) {
+        if (!survival_overriding && ctx.have_perception && !reflex_overriding && !dead) {
             const sh::LocalMapPayload* lm_s =
                 (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) ? &lm_snapshot : nullptr;
             const ShelterDecision sd = shelter_decide(ctx.perception, lm_s, shelter_state);
@@ -2046,7 +2055,7 @@ int main() {
                                     || (stuck.reason == StallReason::MoveIneffective);
             if (stuck.level > 0u && (escape_boxed || honest_frozen)
                     && stuck.escalated_urg > best) { best = stuck.escalated_urg; which = 7; }
-            if (which != 0) {
+            if (which != 0 && !dead) {   // dead → homeostat stands down (respawn owns the tick, SEAM 1)
                 survival_overriding = true;
                 ctx.command.has_move = 0u; ctx.command.walk = 0u; ctx.command.attack = 0u;
                 ctx.command.use = 0u; ctx.command.jump = 0u; ctx.command.inspect = 0u;
@@ -2188,6 +2197,19 @@ int main() {
                 motionscript::descent_guard(ctx.perception, mlg_active, descent_state);
             bb.descent_hazard = ds.hazard;
             bb.descent_drop   = ds.accum_drop;
+
+            // Respawn auto-requester (SEAM 1, MENU_PRIMITIVE_MASTER_PLAN P1): dead → request kRespawn at a
+            // lease above every URG_* (acute max 95) and every VAL_* action value (max 55) so it ALWAYS takes
+            // the wheel. Survival is gated off while dead (the `&& !dead` overrides above), so nothing preempts
+            // it; the routine's 40-tick timeout Aborts and — still dead — this re-requests it (self-healing).
+            // Placed before the MLG requester so death outranks a mid-fall MLG.
+            if (ms_state.active_id == 0u && !bb.script_request.active && dead) {
+                bb.script_request.script_id = motionscript::script_id::kRespawn;
+                bb.script_request.urgency   = 100.0f;   // above URG_AIR/URG_DROWN_CRIT(95); nothing outranks respawn
+                bb.script_request.p0 = 20.0f;           // pulse gap ~1 s: first respawn() immediate, retry every 1 s
+                bb.script_request.p1 = bb.script_request.p2 = 0.0f;  // (de-dupes duplicate respawn packets while waiting for ScreenNone)
+                bb.script_request.active = true;
+            }
 
             // MLG auto-requester → POST to the blackboard ScriptRequest slot (the requester pattern the
             // plan mandates; any drive/LLM-tier requester posts here the same way).

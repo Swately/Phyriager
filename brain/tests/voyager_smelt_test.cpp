@@ -26,8 +26,9 @@
 
 using namespace phyriad::voyager;
 
-// Compile-time ABI guard (gate 1): the contract is exactly the pinned v2 layout.
-static_assert(sizeof(shm::RawCommand) == 112, "FR-SMELT: RawCommand must be 112 bytes (v2)");
+// Compile-time ABI guard (gate 1): smelt_item stays @104; RawCommand grew 112→120 at ABI v5
+// (MENU_PRIMITIVE_MASTER_PLAN appended the menu channel @112). The smelt seam is unchanged.
+static_assert(sizeof(shm::RawCommand) == 120, "FR-SMELT: RawCommand must be 120 bytes (v5: menu channel @112; smelt_item still @104)");
 
 namespace {
 int failures = 0;
@@ -65,8 +66,8 @@ int main() {
     std::puts("=== voyager_smelt_test (FR-SMELT — furnace seam: raw ore → ingots, ABI v2) ===");
 
     // ── T0: the ABI break, runtime-mirrored (the static_assert above is the build gate). ──
-    check(sizeof(shm::RawCommand) == 112, "T0: sizeof(RawCommand) == 112 (v2 ABI: smelt_item @104 + tail pad)");
-    check(shm::kChannelVersion == 4u,     "T0: kChannelVersion == 4 (shared monotonic counter; ABI v4 fan v2)");
+    check(sizeof(shm::RawCommand) == 120, "T0: sizeof(RawCommand) == 120 (v5 ABI: smelt_item still @104; menu channel @112)");
+    check(shm::kChannelVersion == 5u,     "T0: kChannelVersion == 5 (shared monotonic counter; ABI v5 menu channel)");
 
     ItemTable  items;
     RecipeBook recipes;

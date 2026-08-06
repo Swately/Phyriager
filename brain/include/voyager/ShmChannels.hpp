@@ -312,6 +312,35 @@ inline constexpr std::uint16_t STONE_PICKAXE  = 5u;   // 3 cobble + 2 sticks    
 inline constexpr std::uint16_t FURNACE        = 6u;   // 8 cobble                     (3x3, needs table)
 } // namespace recipe
 
+// ── Menu-verb ids (RawCommand.menu_op values, ABI v5) — the atomic GUI actuation surface ──
+// SINGLE SOURCE (D-16) for the body's menu interaction. The mod owns NO decision logic here
+// (PHYRIAGER_CANON §2): these are ATOMIC verbs; the SEQUENCE (respawn / craft / chest deposit)
+// lives brain-side in MotionScript scripts with the screen gates. 0 = no menu action this command.
+// The verb runs against the CURRENTLY-OPEN menu, so the brain names a slot and the mod resolves the
+// live container id — the brain never carries a container handle (it already perceives container[]).
+namespace menu_op {
+inline constexpr std::uint8_t NONE    = 0u;
+inline constexpr std::uint8_t RESPAWN = 1u;   // dead → mc.player.respawn() (what the DeathScreen button calls)
+inline constexpr std::uint8_t CLICK   = 2u;   // mc.gameMode.handleContainerInput(id, menu_slot, menu_button,
+                                              //   ContainerInput[menu_click], player) — QUICK_MOVE = shift-click
+inline constexpr std::uint8_t CLOSE   = 3u;   // mc.player.closeContainer()
+// OPEN is NOT a verb: right-clicking a chest/table is an ordinary F_USE pulse against the crosshair
+// block, gated for success by ScreenIs(shm::screen::CHEST). Kept out of the enum on purpose.
+} // namespace menu_op
+
+// Menu click-type ordinals (RawCommand.menu_click) — MUST mirror net.minecraft.world.inventory
+// .ContainerInput (26.2 rename of ClickType), verified vs the named jar. QUICK_MOVE is the chest
+// deposit/withdraw workhorse (one shift-click moves a whole stack between inventory and container).
+namespace menu_click {
+inline constexpr std::uint8_t PICKUP     = 0u;   // left-click: pick up / place down (fine placement)
+inline constexpr std::uint8_t QUICK_MOVE = 1u;   // shift-click: move the whole stack (chest deposit/withdraw)
+inline constexpr std::uint8_t SWAP       = 2u;   // number keys 1..9 → hotbar
+inline constexpr std::uint8_t CLONE      = 3u;   // middle-click (creative)
+inline constexpr std::uint8_t THROW      = 4u;   // Q: drop
+inline constexpr std::uint8_t QUICK_CRAFT= 5u;   // drag
+inline constexpr std::uint8_t PICKUP_ALL = 6u;   // double-click: gather
+} // namespace menu_click
+
 // ── RawCommand — brain -> Minecraft (latest input intent) ───────────────────────
 // The mod applies this as real input each tick (PhyriagerClient): hold keys, set look,
 // or walk toward a target. The brain rewrites it whenever it decides.
@@ -363,12 +392,24 @@ struct alignas(8) RawCommand {
     std::uint16_t hold_item;         // BUILD-B @110: hold THIS item_id in hand (mod ensureHeldSlot — swaps it
                                      // into the selected slot from ANYWHERE in the inventory), gated by
                                      // hold_slot bit 0x10. 0 = none. Used to hold a build block / flint&steel
-                                     // before a Place/Activate. → smelt@104 + curate@106 + drop@108 + hold@110
-                                     // exactly fill the alignas(8) tail → sizeof(RawCommand) == 112, zero pad.
+                                     // before a Place/Activate. smelt@104 + curate@106 + drop@108 + hold@110
+                                     // filled the v4 alignas(8) tail; the v5 menu channel appends below.
+    // ── ABI v5 (2026-08-06): MENU-VERB channel — the atomic GUI-actuation surface (MENU_PRIMITIVE_MASTER_PLAN) ──
+    // A whole class of routine (respawn / craft / chest deposit-withdraw) needs to CLICK a menu, which no
+    // v4 field can express (apply_fields emitted movement/look/hold only). Appended additively after
+    // hold_item@110; every v4 offset is unchanged. Emitted ONLY on a MotionScript pulse edge (one seq-bump
+    // per click) and de-duped mod-side by lastMenuSeq — a spurious/stale click is triple-guarded.
+    std::uint8_t  menu_op;           // @112: menu_op::* (0 none / 1 respawn / 2 click / 3 close). 0 = no menu action.
+    std::uint8_t  menu_slot;         // @113: CLICK target slot index in the OPEN menu (0..53).
+    std::uint8_t  menu_button;       // @114: CLICK mouse button (0 left / 1 right).
+    std::uint8_t  menu_click;        // @115: CLICK type = menu_click::* / ContainerInput ordinal (0 PICKUP..6 PICKUP_ALL).
+    std::uint16_t menu_arg;          // @116: CLICK/SWAP secondary arg (SWAP hotbar source slot; else 0).
+    std::uint8_t  _pad_menu[2];      // @118-119: → sizeof(RawCommand) == 120, alignas(8) preserved (zero pad tail again).
 };
-static_assert(sizeof(RawCommand) == 112,
-              "RawCommand must be 112 bytes (smelt @104 + INV-B curate @106 / drop @108 + BUILD-B hold_item @110). "
-              "The mod (cmdBuf) + the native bridge memcpy this size — keep them in lockstep.");
+static_assert(sizeof(RawCommand) == 120,
+              "RawCommand must be 120 bytes (ABI v5: menu channel menu_op@112 / menu_slot@113 / menu_button@114 / "
+              "menu_click@115 / menu_arg@116 / _pad_menu@118 appended after v4's hold_item@110). "
+              "The mod (cmdBuf = allocateDirect(120)) + the native bridge memcpy this size — keep them in lockstep.");
 static_assert(std::is_standard_layout_v<RawCommand>, "RawCommand must be standard-layout (POD seam)");
 
 // ── Region types + identity ─────────────────────────────────────────────────────
@@ -396,7 +437,13 @@ inline constexpr std::uint32_t kCommandMagic    = 0x50484344u;  // "PHCD"
 //        open_screen (in-place, no size change); RawCommand named _pad[3] → sneak @29 / sprint @30 /
 //        _pad_jump @31 (sizeof 112 UNCHANGED — the mod already reads them by offset; jump @9 now honored).
 //        ONE coordinated relaunch (jar + dll + brain together); a v3/v4 mismatch fails open() by design.
-inline constexpr std::uint32_t kChannelVersion  = 4u;
+//   v5 — MENU-VERB channel (MENU_PRIMITIVE_MASTER_PLAN): the atomic GUI-actuation surface for respawn /
+//        craft / chest routines. RawCommand grew, ADDITIVELY (all v4 offsets unchanged), an 8-byte tail —
+//        menu_op@112 / menu_slot@113 / menu_button@114 / menu_click@115 / menu_arg@116 / _pad_menu@118 —
+//        so sizeof(RawCommand) 112 → 120. The mod (cmdBuf allocateDirect 112→120) + brain + native dll
+//        relaunch together; a v4/v5 mismatch fails open() by design (a partial deploy is down-loud, not
+//        corrupt-silent). RawPerception is UNCHANGED (open_screen shipped in v4; the screen gates read it).
+inline constexpr std::uint32_t kChannelVersion  = 5u;
 
 // ── FR-PHYRIAGER-5 (slice 5a) — frame transport contract (D-16 SINGLE SOURCE) ──
 // The frame region carries a captured (or synthetic) player-view frame from the mod

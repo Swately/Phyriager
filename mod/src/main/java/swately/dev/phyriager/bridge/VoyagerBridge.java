@@ -67,12 +67,13 @@ public final class VoyagerBridge {
 
     /**
      * Read the brain's latest command. Returns 1 and copies a {@code sizeof(RawCommand)}-byte
-     * RawCommand into {@code out} (a direct ByteBuffer of AT LEAST that size — currently 112 B
-     * since FR-SMELT) if a NEW command is available; 0 otherwise (no new command, or the brain is
-     * not up yet). The native side memcpys exactly sizeof(RawCommand), so the buffer MUST be ≥ that.
+     * RawCommand into {@code out} (a direct ByteBuffer of AT LEAST that size — currently 120 B
+     * since ABI v5's menu channel) if a NEW command is available; 0 otherwise (no new command, or
+     * the brain is not up yet). The native side memcpys exactly sizeof(RawCommand), buffer MUST be ≥ that.
      * Layout: seq@0 walk@8 jump@9 attack@10 use@11 yaw@12 pitch@16 move_x@20 move_z@24
-     *         has_move@28 _pad[3]@29 say[64]@32 craft(u16)@96 inspect(u8)@98 _pad_c0@99
-     *         craft_item(u16)@100 hold_slot@102 map_range@103 smelt_item(u16)@104 → sizeof 112
+     *         has_move@28 sneak@29 sprint@30 say[64]@32 craft(u16)@96 inspect(u8)@98 _pad_c0@99
+     *         craft_item(u16)@100 hold_slot@102 map_range@103 smelt_item(u16)@104 curate@106 drop@108
+     *         hold_item@110 menu_op@112 menu_slot@113 menu_button@114 menu_click@115 menu_arg@116 → sizeof 120
      */
     public static native int pollCommand(long handle, java.nio.ByteBuffer out);
 
