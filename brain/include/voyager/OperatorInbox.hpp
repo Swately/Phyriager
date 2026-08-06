@@ -1,0 +1,77 @@
+// brain/include/voyager/OperatorInbox.hpp
+// The LLM-operator command channel — routine-level actuation over a FILE, no ABI change.
+//
+// WHY (2026-08-06): the Phyriager premise is that an LLM occupies the role (role/PHYRIAGER_ROLE.md).
+// It already had eyes — the view bridge's /status.json, telemetry, screen_peek — but no HANDS at the
+// right altitude: the brain ran fully autonomous (maintenance goals + advancement curriculum) with no
+// way for an operator LLM to say "pursue THIS now" short of recompiling. Chat task-intake (VISION §3)
+// is the eventual channel; this file is the same seam delivered TODAY, without the chat capture, the
+// tier ladder enforcement, or an ABI bump: a JSONL inbox the brain polls at slow cadence.
+//
+// CONTRACT
+//   inbox : <state_dir>/operator_inbox.jsonl  — append-only; one JSON object per line:
+//       {"op":"goal","item":"iron_pickaxe","count":1}   pursue item (name, not id — ids shift, names don't)
+//       {"op":"clear"}                                   drop the operator goal → autonomy resumes
+//       {"op":"pause"}                                   goal-level idle (survival drives STAY live)
+//       {"op":"resume"}
+//       {"op":"say","text":"hola"}                       one-shot chat narration (≤63 bytes, the ABI field)
+//   outbox: <state_dir>/operator_outbox.jsonl — one ack per consumed line:
+//       {"line":N,"op":"goal","ok":true,"item":"iron_pickaxe","id":670}
+//       {"line":N,"op":"goal","ok":false,"err":"unknown item 'iron_pickaxe2'"}
+//   The brain NEVER truncates the inbox — it remembers its read offset. Feedback loops close by the
+//   operator reading the outbox + /status.json, not by trusting the write went through.
+//
+// WHAT THIS IS NOT: not the trust boundary. Whoever can write the file IS the operator (filesystem
+// access on the bot's machine = T4 by possession). The chat ladder (VISION §5.1) governs in-game
+// strangers and is unaffected. And it is NOT tick-level control — ops set the standing GOAL; the
+// body still decides how, and survival still preempts (§3 of the role file: preemption is correct).
+//
+// Dogmas: cold path only (slow cadence), fixed buffers, noexcept; the hot loop never touches disk.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+
+namespace phyriad::voyager {
+
+class ItemTable;   // fwd — poll() resolves item names against the brain's loaded table
+
+struct OperatorTask {
+    bool          active     = false;   // an operator goal is standing
+    bool          paused     = false;   // goal-level idle (drives unaffected)
+    std::uint16_t goal_item  = 0u;      // resolved item id (0 = none)
+    std::uint16_t goal_count = 1u;
+    char          say[64]    = {};      // one-shot narration; consumed by consume_say()
+    bool          say_pending = false;
+};
+
+class OperatorInbox {
+public:
+    // Remember paths; create neither file. Missing inbox = no commands, silently fine.
+    void init(const char* state_dir) noexcept;
+
+    // Read any NEW inbox lines, apply them, ack each to the outbox. Call at slow cadence
+    // (~1 Hz); returns the number of lines consumed. Never throws, never blocks the loop
+    // meaningfully (bounded lines per call).
+    int poll(const ItemTable& items) noexcept;
+
+    [[nodiscard]] const OperatorTask& task() const noexcept { return task_; }
+
+    // If a say is pending, copy it into `dst` (the RawCommand.say field) and clear the
+    // pending flag. Returns true exactly once per say op.
+    bool consume_say(char* dst, std::size_t cap) noexcept;
+
+private:
+    void ack(long line, const char* op, bool ok, const char* extra) noexcept;
+
+    OperatorTask task_{};
+    char inbox_path_[512]  = {};
+    char outbox_path_[512] = {};
+    long offset_ = 0;   // byte offset consumed so far (persists for the process lifetime only:
+                        // on restart the whole inbox re-applies, which is idempotent — the ops
+                        // are absolute state, not deltas, so replay converges to the same task)
+    long line_no_ = 0;
+};
+
+}  // namespace phyriad::voyager
+
+// Made with my soul - Swately <3

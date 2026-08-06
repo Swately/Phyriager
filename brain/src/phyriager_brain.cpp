@@ -14,7 +14,8 @@
 // Ollama (localhost:11434). Ctrl+C joins the async worker and unmaps the regions.
 #include "voyager/ShmChannels.hpp"
 #include "voyager/ProjectPaths.hpp"
-#include "voyager/ItemIds.hpp"          // G-12: symbolic ids resolved by name   // paths::* — every default derives from the executable
+#include "voyager/ItemIds.hpp"          // G-12: symbolic ids resolved by name
+#include "voyager/OperatorInbox.hpp"     // LLM-operator command channel (file JSONL, no ABI)   // paths::* — every default derives from the executable
 #include "voyager/ShmDataTap.hpp"
 #include "voyager/ReflexHolon.hpp"
 #include "voyager/VerifierHolon.hpp"
@@ -191,6 +192,10 @@ int main() {
                              "PHYRIAGER_PLAYER_UUID to enable advancement/stat progress reading\n");
     }
     const char* state_dir = paths::state_dir();   // $PHYRIAGER_STATE_DIR, else <root>/state
+    // LLM-operator inbox (routine-level actuation; see OperatorInbox.hpp for the contract).
+    OperatorInbox op_inbox;
+    op_inbox.init(state_dir);
+    std::fprintf(stderr, "[brain] operator inbox: %s/operator_inbox.jsonl (goal/clear/pause/resume/say)\n", state_dir);
     // world key = the trailing path component of the world dir (routes_<key>.vN.json filename).
     char world_key[128];
     {
@@ -924,6 +929,21 @@ int main() {
             if (build_struct && !build_complete && build_need != 0u) {
                 goal_id = build_need; goal_want = 1u; goal_why = "build"; goal_alt_n = 0u;
             }
+            // OPERATOR (2026-08-06): the LLM-operator's standing task outranks every autonomous goal
+            // source — maintenance, frontier, backstop, even an in-flight build. It does NOT outrank
+            // survival: the drives preempt at the arbitration layer exactly as they preempt everything
+            // else, which is the role contract ("a preempted plan is not a failure"). Poll is slow
+            // cadence; the hot loop never touches disk.
+            if (loop_n % 20 == 0) op_inbox.poll(item_tbl);
+            if (op_inbox.task().active && op_inbox.task().goal_item != 0u) {
+                goal_id = op_inbox.task().goal_item; goal_want = op_inbox.task().goal_count;
+                goal_why = "operator"; goal_alt_n = 0u;
+            }
+            if (op_inbox.task().paused) {
+                // Goal-level idle: the planner sees no objective, so it emits no obtain/navigate
+                // intent. Survival drives are untouched — a paused agent still eats and flees.
+                goal_id = 0u; goal_want = 0u; goal_why = "paused"; goal_alt_n = 0u;
+            }
             // ── OLA-2 telemetry: the "goal" kind — emit on a goal-id CHANGE. why = the selecting branch;
             // stag = ticks the goal has been held while still unmet (goal-level stagnation, distinct from
             // the movement watchdog); alt = the frontier's cheapest reachable alternates (empty otherwise).
@@ -1169,6 +1189,12 @@ int main() {
             // Principle 8b: announce a rung transition the tick it fires (one-shot via de-dupe).
             if (narrate_goal_transition(ctx.command.say, sizeof(ctx.command.say),
                                          prev_goal, sizeof(prev_goal), bb.goal)) {
+                ++ctx.command.seq;
+                ctx.command_dirty = true;
+            }
+            // Operator say (one-shot): explicit narration from the LLM operator wins over the
+            // automatic transition line — it is rarer and it is a deliberate act.
+            if (op_inbox.consume_say(ctx.command.say, sizeof(ctx.command.say))) {
                 ++ctx.command.seq;
                 ctx.command_dirty = true;
             }

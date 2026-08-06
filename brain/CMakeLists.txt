@@ -55,6 +55,9 @@ add_library(phyriad_voyager_agent_lib STATIC
     # compiled-in numbers, and the 26.2 harvest moved 84% of them).
     src/ItemIds.cpp
 
+    # LLM-operator command channel — routine-level actuation over a state-dir JSONL (no ABI)
+    src/OperatorInbox.cpp
+
     # S2 — action tools (CapabilityTag::GAME_ACTION)
     src/tools/place_block.cpp
     src/tools/break_block.cpp
