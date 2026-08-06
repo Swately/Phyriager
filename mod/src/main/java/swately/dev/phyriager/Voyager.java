@@ -16,8 +16,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
@@ -434,7 +434,7 @@ public final class Voyager {
 
     static int start(CommandSourceStack src) {
         try {
-            final ServerPlayer player = src.getPlayerOrException();
+            final Player player = src.getPlayerOrException();
             if (!VoyagerBridge.isLoaded() && !VoyagerBridge.tryLoad(DLL)) {
                 src.sendFailure(Component.literal("[Phyriager] bridge dll not loaded: " + DLL));
                 return 0;
@@ -504,7 +504,7 @@ public final class Voyager {
     /** DEMO RECORDER: /phyriager record <name> — begin recording the operator's own play. */
     static int recordStart(CommandSourceStack src, String name) {
         try {
-            final ServerPlayer player = src.getPlayerOrException();
+            final Player player = src.getPlayerOrException();
             final String msg = DemoRecorder.start(name, player);
             src.sendSuccess(() -> Component.literal("[Phyriager] " + msg), false);
             return 1;
@@ -527,7 +527,7 @@ public final class Voyager {
         if (DemoRecorder.isRecording()) DemoRecorder.tickServer(server);
 
         if (!active || handle == 0L || playerId == null) return;
-        final ServerPlayer p = server.getPlayerList().getPlayer(playerId);
+        final Player p = server.getPlayerList().getPlayer(playerId);
         if (p == null) return;
 
         // Read the brain's latest command every tick (cheap) → shared input state + log.
@@ -550,13 +550,13 @@ public final class Voyager {
         if (lmR > 0) {
             final boolean fillNow = (lmR <= 8) || ((lmTick % LOCALMAP_SLOW_EVERY) == 0);
             lmTick++;
-            if (fillNow) fillAndPublishLocalMap(p, (ServerLevel) p.level(), lmR);
+            if (fillNow) fillAndPublishLocalMap(p, (Level) p.level(), lmR);
         }
 
         // Publish the raw surroundings on a throttle (the brain plans ~1 Hz).
         if ((pubTick++ % PUBLISH_EVERY) != 0) return;
 
-        final ServerLevel lvl = (ServerLevel) p.level();
+        final Level lvl = (Level) p.level();
         final BlockPos feet = p.blockPosition();
 
         // VISIBLE entities only — inside the FOV cone, unobstructed line-of-sight, lit
@@ -652,7 +652,7 @@ public final class Voyager {
     }
 
     /** Decode the RawCommand in cmdBuf into shared input state (+ log it). */
-    static void applyCommand(ServerPlayer p) {
+    static void applyCommand(Player p) {
         // Layout (mirrors ShmChannels.hpp RawCommand, sizeof=112):
         //   seq u64@0  walk@8  jump@9  attack@10  use@11  yaw f@12  pitch f@16
         //   move_x f@20  move_z f@24  has_move@28  _pad[3]@29  say[64]@32
@@ -794,7 +794,7 @@ public final class Voyager {
     /** Ensure the BEST pickaxe (highest mining tier, then most remaining durability) is in the held
      *  hotbar slot — swapped in from ANYWHERE in the inventory. No-op if already holding one, or none
      *  is owned. Keeps the agent mining when collected items bump the pickaxe out of the hotbar. */
-    static void ensurePickaxeInHand(ServerPlayer p) {
+    static void ensurePickaxeInHand(Player p) {
         final var inv = p.getInventory();
         final int sel = inv.getSelectedSlot();
         if (isPickaxe(inv.getItem(sel))) return;            // already holding a pickaxe
@@ -828,7 +828,7 @@ public final class Voyager {
      * @param p      the server player whose inventory is swapped
      * @param itemId canonical item-table index (0 = unknown/none → no-op)
      */
-    static void ensureHeldSlot(ServerPlayer p, int itemId) {
+    static void ensureHeldSlot(Player p, int itemId) {
         if (itemId <= 0) return;
         final var inv = p.getInventory();
         final int sel = inv.getSelectedSlot();
@@ -876,7 +876,7 @@ public final class Voyager {
      * @param wantIds array of canonical item-table indices (0 = skip)
      * @param n       number of entries in wantIds to process (≤ wantIds.length)
      */
-    static void ensureHotbar(ServerPlayer p, int[] wantIds, int n) {
+    static void ensureHotbar(Player p, int[] wantIds, int n) {
         final var inv = p.getInventory();
         for (int wi = 0; wi < n; wi++) {
             final int wantId = wantIds[wi];
@@ -949,7 +949,7 @@ public final class Voyager {
      * @param p      the server player
      * @param itemId canonical item-table index (0 = no-op)
      */
-    static void dropStack(ServerPlayer p, int itemId) {
+    static void dropStack(Player p, int itemId) {
         if (itemId <= 0) return;
         final var inv = p.getInventory();
         for (int i = 0; i < inv.getContainerSize(); i++) {
@@ -989,13 +989,13 @@ public final class Voyager {
         return tier * 100000 + durLeft;
     }
 
-    static boolean isDaytime(ServerLevel lvl) {
+    static boolean isDaytime(Level lvl) {
         return lvl.getSkyDarken() < 4;   // sky brightness: 0=full day .. ~11=night. Respects /time set
                                           // (getGameTime did NOT — that is world-age, not time-of-day).
     }
 
     /** Honest time-awareness: does the agent hold a CLOCK? (the only way to know the time underground). */
-    static boolean hasClock(ServerPlayer p) {
+    static boolean hasClock(Player p) {
         final var inv = p.getInventory();
         final int n = inv.getContainerSize();
         for (int i = 0; i < n; i++)
@@ -1005,7 +1005,7 @@ public final class Voyager {
 
     // ── FOV sight fan (server-side raycast = the crosshair's clip) — what the player SEES ──
     /** Cast the FOV fan from the player's eyes (look-direction cone) into visBuf. */
-    static void castVision(ServerPlayer p, ServerLevel lvl) {
+    static void castVision(Player p, Level lvl) {
         final Vec3 eye = p.getEyePosition();
         final double yaw = Math.toRadians(p.getYRot());
         final double pitch = Math.toRadians(p.getXRot());
@@ -1026,7 +1026,7 @@ public final class Voyager {
      * the hit is within VIS_DISCERN_DIST (honest visual acuity — a far block is an unreadable
      * mass → 0). The coarse `cat` is always written. MISS / beyond-discern / unknown → 0.
      */
-    static void castVisionRay(ServerPlayer p, ServerLevel lvl, Vec3 eye,
+    static void castVisionRay(Player p, Level lvl, Vec3 eye,
                               double dx, double dy, double dz, int idx) {
         final Vec3 to = eye.add(dx * RAY_MAX, dy * RAY_MAX, dz * RAY_MAX);
         final BlockHitResult hit = lvl.clip(new ClipContext(
@@ -1065,7 +1065,7 @@ public final class Voyager {
      * kWalkable(0x80) when the agent can STAND there (passable cell + passable head room + a solid
      * floor below — the mod knows the collision shapes).
      */
-    static void fillAndPublishLocalMap(ServerPlayer p, ServerLevel lvl, int R) {
+    static void fillAndPublishLocalMap(Player p, Level lvl, int R) {
         final BlockPos feet = p.blockPosition();
         final int ox = feet.getX() - LM_RMAX;
         final int oy = feet.getY() - LM_RMAX;
@@ -1145,7 +1145,7 @@ public final class Voyager {
      * first (an occluding block in front → its blockpos differs → culled). For a passable cell (a
      * walkable air pocket / water) the ray must reach the cell's distance without a nearer collider.
      */
-    static boolean seen(ServerLevel lvl, ServerPlayer p, Vec3 eye,
+    static boolean seen(Level lvl, Player p, Vec3 eye,
                         boolean cellPassable, BlockPos cellPos) {
         final int wx = cellPos.getX(), wy = cellPos.getY(), wz = cellPos.getZ();
         final Vec3 center = new Vec3(wx + 0.5, wy + 0.5, wz + 0.5);
@@ -1164,7 +1164,7 @@ public final class Voyager {
     }
 
     // ── Honest HUD / proprioception (only what a player reads off their own screen) ──
-    static void packVitals(ServerPlayer p, ServerLevel lvl, BlockPos feet) {
+    static void packVitals(Player p, Level lvl, BlockPos feet) {
         final Vec3 v = p.getDeltaMovement();
         final long tod = lvl.getGameTime() % 24000L;        // informational world-cycle position
         final boolean day = isDaytime(lvl);                 // is_day via getSkyDarken (respects /time set)
@@ -1199,7 +1199,7 @@ public final class Voyager {
     }
 
     /** Coarse "what can I do" bitmask from the inventory, for the planner's gap-analysis. */
-    static int computeCaps(ServerPlayer p) {
+    static int computeCaps(Player p) {
         int c = 0;
         final var inv = p.getInventory();
         final int n = inv.getContainerSize();
@@ -1224,7 +1224,7 @@ public final class Voyager {
         // within reach is genuinely accessible (honest: same block the agent is standing at).
         // Reuses findTableNear (already used in tryCraft for 3x3 recipes), radius 4 = same.
         if ((c & CAP_TABLE) == 0) {
-            final ServerLevel lvl = (ServerLevel) p.level();
+            final Level lvl = (Level) p.level();
             if (findTableNear(lvl, p.blockPosition(), 4) != null) c |= CAP_TABLE;
         }
         return c;
@@ -1239,7 +1239,7 @@ public final class Voyager {
     }
 
     // ── Mod-side category mapping (the minimal stable id → category) ─────────────
-    static byte categoryOf(ServerLevel lvl, BlockPos pos) {
+    static byte categoryOf(Level lvl, BlockPos pos) {
         return categoryOf(lvl.getBlockState(pos));
     }
 
@@ -1306,7 +1306,7 @@ public final class Voyager {
 
     // ── WAVE 1b (v3) MP-2: the agent's OWN gear (held tool + worn armour) — own HUD ──
     /** Fill gearBuf[5] from the player's equipment (mainhand + 4 armour). Always present (no discern gate). */
-    static void packGear(ServerPlayer p) {
+    static void packGear(Player p) {
         fillGearSlot(GK_MAINHAND, p.getItemBySlot(EquipmentSlot.MAINHAND), GK_MAINHAND);
         fillGearSlot(GK_HELMET,   p.getItemBySlot(EquipmentSlot.HEAD),     GK_HELMET);
         fillGearSlot(GK_CHEST,    p.getItemBySlot(EquipmentSlot.CHEST),    GK_CHEST);
@@ -1346,7 +1346,7 @@ public final class Voyager {
      * no X-ray), and write them into {@link #interBuf}. Returns the count. Zero-alloc selection via the
      * reusable itKind/itState/itDx.. scratch (D-2). HONEST: only what the player can SEE in reach.
      */
-    static int scanInteractables(ServerPlayer p, ServerLevel lvl, Vec3 eye) {
+    static int scanInteractables(Player p, Level lvl, Vec3 eye) {
         int count = 0;
         final BlockPos feet = p.blockPosition();
         final double px = p.getX(), py = p.getY(), pz = p.getZ();
@@ -1406,7 +1406,7 @@ public final class Voyager {
      * Returns (kind &lt;&lt; 8) | state. CROP state = age 0..7 (ripe wheat = 7); FURNACE state bit0 = lit.
      * TILLABLE_SOIL only qualifies when the block above is air/replaceable (actually plantable, MP-1b).
      */
-    static int classifyInteract(BlockState st, ServerLevel lvl, int wx, int wy, int wz) {
+    static int classifyInteract(BlockState st, Level lvl, int wx, int wy, int wz) {
         final var block = st.getBlock();
         if (block instanceof CropBlock) return (IK_CROP << 8) | (readAge(st) & 0xFF);  // wheat/carrot/potato/beetroot
         final String name = BuiltInRegistries.BLOCK.getKey(block).getPath();
@@ -1441,7 +1441,7 @@ public final class Voyager {
      * first rowCount*9 slots of the live {@link ChestMenu}); zero it otherwise. Returns true iff a
      * container is open. No through-wall / unopened-container reads — the open menu IS the honesty gate.
      */
-    static boolean packContainer(ServerPlayer p) {
+    static boolean packContainer(Player p) {
         contBuf.clear();
         contBuf.put(ZERO_CONTAINER);   // honest baseline: empty unless a container is open
         if (p.containerMenu instanceof ChestMenu cm) {
@@ -1479,7 +1479,7 @@ public final class Voyager {
     //   - NO ItemStack.split-to-remove, NO inv.add-of-result in the craft path.
     //
     // Mojmap APIs used (javap-confirmed):
-    //   AbstractCraftingMenu.handlePlacement(boolean, boolean, RecipeHolder<?>, ServerLevel,
+    //   AbstractCraftingMenu.handlePlacement(boolean, boolean, RecipeHolder<?>, Level,
     //     Inventory): RecipeBookMenu.PostPlaceAction  — fills grid from inventory; NOTHING=ok,
     //     PLACE_GHOST_RECIPE=not enough ingredients.
     //   AbstractContainerMenu.quickMoveStack(Player, int): ItemStack  — shift-takes result slot 0.
@@ -1489,8 +1489,8 @@ public final class Voyager {
     //   RecipeManager.getRecipeFor(RecipeType<T>, I, Level): Optional<RecipeHolder<T>>  —
     //     used to find RecipeHolder via probe CraftingInput (copy()s of inventory items).
     //   ContainerLevelAccess.create(Level, BlockPos): ContainerLevelAccess.
-    //   ServerPlayer.inventoryMenu: InventoryMenu  — the always-open 2×2 crafting screen.
-    static void tryCraft(ServerPlayer p, int recipeId) {
+    //   Player.inventoryMenu: InventoryMenu  — the always-open 2×2 crafting screen.
+    static void tryCraft(Player p, int recipeId) {
         final var inv = p.getInventory();
         switch (recipeId) {
             case 1: { // PLANKS: 1 log -> 4 planks (2×2 grid, inventoryMenu)
@@ -1546,7 +1546,7 @@ public final class Voyager {
                 break;
             }
             case 4: { // WOODEN_PICKAXE: 3 planks + 2 sticks (3×3, crafting table required)
-                final ServerLevel lvl4 = (ServerLevel) p.level();
+                final Level lvl4 = (Level) p.level();
                 final BlockPos origin4 = p.blockPosition();
                 BlockPos tablePos4 = findTableNear(lvl4, origin4, 4);
                 if (tablePos4 == null) tablePos4 = placeTableNear(p);
@@ -1578,7 +1578,7 @@ public final class Voyager {
                 break;
             }
             case 5: { // STONE_PICKAXE: 3 cobble + 2 sticks (3×3, crafting table required)
-                final ServerLevel lvl5 = (ServerLevel) p.level();
+                final Level lvl5 = (Level) p.level();
                 final BlockPos origin5 = p.blockPosition();
                 BlockPos tablePos5 = findTableNear(lvl5, origin5, 4);
                 if (tablePos5 == null) tablePos5 = placeTableNear(p);
@@ -1607,7 +1607,7 @@ public final class Voyager {
                 break;
             }
             case 6: { // FURNACE: 8 cobble (3×3, crafting table required)
-                final ServerLevel lvl6 = (ServerLevel) p.level();
+                final Level lvl6 = (Level) p.level();
                 final BlockPos origin6 = p.blockPosition();
                 BlockPos tablePos6 = findTableNear(lvl6, origin6, 4);
                 if (tablePos6 == null) tablePos6 = placeTableNear(p);
@@ -1661,7 +1661,7 @@ public final class Voyager {
     //   Recipe.matches(CraftingInput, Level): boolean                     — final satisfiability
     //   Identifier.withDefaultNamespace(String); BuiltInRegistries.ITEM.getValue(Identifier): Item
     @SuppressWarnings("unchecked")
-    static void tryCraftByResult(ServerPlayer p, int itemIndex) {
+    static void tryCraftByResult(Player p, int itemIndex) {
         // Re-arm guard (defence-in-depth with applyCommand's craftStage==IDLE gate): if a 3×3 craft
         // FSM is already in flight it OWNS the open menu — arming another craft here would re-call
         // openMenu mid-flight and orphan the first menu (the R0 freeze). Never re-enter while non-IDLE.
@@ -1679,7 +1679,7 @@ public final class Voyager {
             Phyriager.LOGGER.info("[Phyriager] craft_item={} ('{}'): not a known item (no-op)", itemIndex, name);
             return;
         }
-        final ServerLevel lvl = (ServerLevel) p.level();
+        final Level lvl = (Level) p.level();
         final var rm = lvl.getServer().getRecipeManager();
         final var ctxMap = SlotDisplayContext.fromLevel(lvl);
         final var inv = p.getInventory();
@@ -1740,7 +1740,7 @@ public final class Voyager {
     //   Recipe.display() -> SlotDisplay.resolveForFirstStack(ContextMap) — the recipe's result item
     //   AbstractFurnaceBlockEntity (Container): getItem(0/1/2), setItem(slot, stack)  — input/fuel/output
     //   Level.fuelValues().burnDuration(ItemStack): int                 — the game's real fuel table
-    static void trySmeltByResult(ServerPlayer p, int itemIndex) {
+    static void trySmeltByResult(Player p, int itemIndex) {
         if (itemIndex <= 0 || itemIndex >= itemNames.size()) {
             Phyriager.LOGGER.info("[Phyriager] smelt_item={}: out of item-table range (no-op)", itemIndex);
             return;
@@ -1751,7 +1751,7 @@ public final class Voyager {
             Phyriager.LOGGER.info("[Phyriager] smelt_item={} ('{}'): not a known item (no-op)", itemIndex, name);
             return;
         }
-        final ServerLevel lvl = (ServerLevel) p.level();
+        final Level lvl = (Level) p.level();
         final var rm = lvl.getServer().getRecipeManager();
         final var inv = p.getInventory();
 
@@ -1829,7 +1829,7 @@ public final class Voyager {
     }
 
     /** True if {@code r}'s result display resolves to {@code target} (works for cooking recipes too). */
-    private static boolean recipeProduces(Recipe<?> r, Item target, ServerLevel lvl) {
+    private static boolean recipeProduces(Recipe<?> r, Item target, Level lvl) {
         final var ctxMap = SlotDisplayContext.fromLevel(lvl);
         for (final var rd : r.display()) {
             final ItemStack rs = rd.result().resolveForFirstStack(ctxMap);
@@ -1844,12 +1844,12 @@ public final class Voyager {
      * near it (a player waits for the burn) and COLLECT the output into the inventory when it appears.
      * Returns to IDLE after one batch (the brain re-issues smelt_item for the next ore) or on timeout.
      */
-    static void stepSmeltFsm(ServerPlayer p) {
+    static void stepSmeltFsm(Player p) {
         if (smeltStage == SmeltStage.IDLE) return;
         // Pin the agent at the furnace while it cooks (don't fight the brain's move/attack).
         hasTarget = false; cmdAttack = false; cmdUse = false;
 
-        final ServerLevel lvl = (ServerLevel) p.level();
+        final Level lvl = (Level) p.level();
         if (furnacePos == null || !(lvl.getBlockEntity(furnacePos) instanceof AbstractFurnaceBlockEntity furnace)) {
             smeltStage = SmeltStage.IDLE; furnacePos = null; return;   // furnace gone → abort cleanly
         }
@@ -1873,7 +1873,7 @@ public final class Voyager {
     }
 
     /** Nearest furnace block within radius r of origin (mirror of {@link #findTableNear}). */
-    private static BlockPos findFurnaceNear(ServerLevel lvl, BlockPos origin, int r) {
+    private static BlockPos findFurnaceNear(Level lvl, BlockPos origin, int r) {
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
         for (int dy = -2; dy <= 2; dy++) {
@@ -1891,8 +1891,8 @@ public final class Voyager {
     }
 
     /** Place a furnace from the inventory at an adjacent spot (mirror of {@link #placeTableNear}). */
-    private static BlockPos placeFurnaceNear(ServerPlayer p) {
-        final ServerLevel lvl = (ServerLevel) p.level();
+    private static BlockPos placeFurnaceNear(Player p) {
+        final Level lvl = (Level) p.level();
         final BlockPos feet = p.blockPosition();
         final var inv = p.getInventory();
         int srcSlot = -1;
@@ -1966,7 +1966,7 @@ public final class Voyager {
      * else null. Non-mutating: operates on count-1 copies + a decrementing availability pool.
      */
     private static CraftingInput buildProbe(CraftingRecipe cr,
-            net.minecraft.world.entity.player.Inventory inv, ServerLevel lvl) {
+            net.minecraft.world.entity.player.Inventory inv, Level lvl) {
         final PlacementInfo pi = cr.placementInfo();
         if (pi.isImpossibleToPlace()) return null;
         final List<Ingredient> ingredients = pi.ingredients();
@@ -2035,16 +2035,16 @@ public final class Voyager {
      *      (remainder items produced by recipes like milk buckets) to inventory.
      *
      * Mojmap APIs used (javap-confirmed):
-     *   AbstractCraftingMenu.handlePlacement(boolean, boolean, RecipeHolder<?>, ServerLevel,
+     *   AbstractCraftingMenu.handlePlacement(boolean, boolean, RecipeHolder<?>, Level,
      *     Inventory): RecipeBookMenu.PostPlaceAction
      *   AbstractContainerMenu.quickMoveStack(Player, int): ItemStack
      *   AbstractCraftingMenu (via InventoryMenu).removed(Player) — inherited from CraftingMenu
      *     pattern; InventoryMenu.removed(Player) clears craftSlots + returns items to inventory.
      */
     @SuppressWarnings("unchecked")
-    private static boolean craftVia2x2Menu(ServerPlayer p,
+    private static boolean craftVia2x2Menu(Player p,
                                            RecipeHolder<CraftingRecipe> holder) {
-        final ServerLevel lvl = (ServerLevel) p.level();
+        final Level lvl = (Level) p.level();
         final var inv = p.getInventory();
         final var menu = p.inventoryMenu;   // InventoryMenu extends AbstractCraftingMenu
 
@@ -2091,13 +2091,13 @@ public final class Voyager {
      *
      * Mojmap APIs (already javap-confirmed in this file's craft path):
      *   BlockState.getMenuProvider(Level, BlockPos): MenuProvider
-     *   ServerPlayer.openMenu(MenuProvider): OptionalInt   — sends the open-screen packet
+     *   Player.openMenu(MenuProvider): OptionalInt   — sends the open-screen packet
      *   Player.containerMenu: AbstractContainerMenu        — the live menu after openMenu
      */
-    private static boolean armCraft3x3(ServerPlayer p,
+    private static boolean armCraft3x3(Player p,
                                        RecipeHolder<CraftingRecipe> holder,
                                        BlockPos tablePos, String what) {
-        final ServerLevel lvl = (ServerLevel) p.level();
+        final Level lvl = (Level) p.level();
         // OPEN the real crafting menu at the table — exactly as right-clicking it does: openMenu
         // assigns the container id and sends the open-screen packet to the client.
         final var provider = lvl.getBlockState(tablePos).getMenuProvider(lvl, tablePos);
@@ -2126,7 +2126,7 @@ public final class Voyager {
      * → PLACE (filled grid + result shown) → shift-take the result → TAKE (result-taken shown) →
      * close. If the menu vanishes mid-craft (operator closed it / table gone) it aborts cleanly.
      */
-    static void stepCraftFsm(ServerPlayer p) {
+    static void stepCraftFsm(Player p) {
         if (craftStage == CraftStage.IDLE) return;
 
         // Pin the player at the table while the menu is open (keeps it stillValid + coherent).
@@ -2156,7 +2156,7 @@ public final class Voyager {
         }
         if (craftTimer > 0) { craftTimer--; return; }
 
-        final ServerLevel lvl = (ServerLevel) p.level();
+        final Level lvl = (Level) p.level();
         final var inv = p.getInventory();
         switch (craftStage) {
             case OPEN -> {   // dwell elapsed → fill the 3×3 grid (ingredients visibly appear)
@@ -2189,9 +2189,9 @@ public final class Voyager {
      * The input is built from {@link #peekOne}/{@link #peekN} stack copies — inventory
      * is NOT modified. Returns the matching {@code RecipeHolder} or empty.
      */
-    private static Optional<RecipeHolder<CraftingRecipe>> recipeFor(ServerPlayer p,
+    private static Optional<RecipeHolder<CraftingRecipe>> recipeFor(Player p,
                                                                      CraftingInput input) {
-        final ServerLevel lvl = (ServerLevel) p.level();
+        final Level lvl = (Level) p.level();
         return lvl.getServer().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, lvl);
     }
 
@@ -2200,7 +2200,7 @@ public final class Voyager {
      * {@code need} planks, or runs out of logs. 1 log -> 4 planks per craft.
      * Each sub-craft goes through {@link #craftVia2x2Menu} — nothing is conjured.
      */
-    private static void ensurePlanks(ServerPlayer p, int need) {
+    private static void ensurePlanks(Player p, int need) {
         final net.minecraft.world.entity.player.Inventory inv = p.getInventory();
         while (countOf(inv, st -> st.is(h -> h.is(ItemTags.PLANKS))) < need) {
             final ItemStack logProbe = peekOne(inv, st -> st.is(h -> h.is(ItemTags.LOGS)));
@@ -2217,7 +2217,7 @@ public final class Voyager {
      * until the inventory holds {@code need} sticks, or runs out of wood.
      * 2 planks -> 4 sticks per craft. Each sub-craft goes through {@link #craftVia2x2Menu}.
      */
-    private static void ensureSticks(ServerPlayer p, int need) {
+    private static void ensureSticks(Player p, int need) {
         final net.minecraft.world.entity.player.Inventory inv = p.getInventory();
         while (countOf(inv, st -> st.getItem() == Items.STICK) < need) {
             ensurePlanks(p, 2);
@@ -2300,7 +2300,7 @@ public final class Voyager {
      * or {@code null} if none is found.
      * World API used: Level.getBlockState(BlockPos) (javap-confirmed).
      */
-    private static BlockPos findTableNear(ServerLevel lvl, BlockPos origin, int r) {
+    private static BlockPos findTableNear(Level lvl, BlockPos origin, int r) {
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
         for (int dy = -2; dy <= 2; dy++) {
@@ -2344,8 +2344,8 @@ public final class Voyager {
      *   LivingEntity.setItemInHand(InteractionHand, ItemStack)
      *   BlockHitResult(Vec3 location, Direction face, BlockPos pos, boolean inside)
      */
-    private static BlockPos placeTableNear(ServerPlayer p) {
-        final ServerLevel lvl = (ServerLevel) p.level();
+    private static BlockPos placeTableNear(Player p) {
+        final Level lvl = (Level) p.level();
         final BlockPos feet = p.blockPosition();
         final var inv = p.getInventory();
         // 1. Find a crafting_table item slot.
