@@ -676,6 +676,136 @@ void test_params() {
     std::puts("test_params OK");
 }
 
+// ── (p) MENU_PRIMITIVE P2 — the codegen'd chest routines drive a real slot sweep ──────────────
+// NOT a POD-shape assertion: this ACTIVATES chest_deposit (102) / chest_withdraw (103) out of the
+// codegen'd catalog and drives the REAL executor, recording every menu edge the mod would see.
+// The properties under test are the ones the routines' correctness actually rests on:
+//   * exactly ONE QUICK_MOVE click per swept slot — the 2-tick pulse gap vs the 2-tick iteration
+//     is load-bearing, and a regression in either would show up here as a click count != 27;
+//   * the swept slots are exactly the intended CONTIGUOUS range (27..53 deposit, 0..26 withdraw),
+//     which is the single-chest ChestMenu map (container slots first, MAX_CONTAINER=27);
+//   * satisfied_when really skips the sweep when the goal already holds (the honest resume path),
+//     which also proves the $item/$keep_below -> p0/p1 param binding reaches the executor;
+//   * the low-health guard CLOSES the chest instead of abandoning it open (an open GUI swallows
+//     all movement input — the failure mode MENU_PRIMITIVE §1 measured as 64/95 NoMove stucks).
+struct ChestRun {
+    ms::ScriptOutcome outcome     = ms::ScriptOutcome::Running;
+    int          n_click          = 0;
+    int          n_close          = 0;
+    int          ticks            = 0;
+    std::uint8_t first_slot       = 0xFFu;
+    std::uint8_t last_slot        = 0xFFu;
+    bool         contiguous       = true;   // click i landed on first_slot + i
+    bool         all_quick_move   = true;
+};
+
+// Drive routine `id` to completion against a chest screen that clears once CLOSE is emitted.
+ChestRun run_chest_routine(std::uint16_t id, float p0, float p1,
+                           std::uint16_t inv_item = 0u, std::uint16_t inv_count = 0u,
+                           float health = 20.0f) {
+    static ms::MotionCatalog cat;          // static: the def table is large for a stack frame
+    static bool built = false;
+    if (!built) { ms::build_p0_catalog(cat); ms::build_routine_catalog(cat); built = true; }
+
+    ChestRun r{};
+    ms::MotionScriptState st{};
+    if (!ms::activate(cat, id, /*lease*/40.0f, p0, p1, 0.0f, st)) return r;
+
+    sh::RawPerception p = blank_perc();
+    p.health = health;
+    p.open_screen = sh::screen::CHEST;      // already faced + open → open_chest's satisfied_when skips it
+    p.is_container_open = 1u;
+    if (inv_count > 0u) set_inv(p, inv_item, inv_count);
+
+    for (int i = 0; i < 400; ++i) {
+        sh::RawCommand cmd; std::memset(&cmd, 0, sizeof(cmd));
+        const ms::StepResult res = ms::step(cat, p, 0.0f, st, cmd, nullptr);
+        ++r.ticks;
+        if (cmd.menu_op == sh::menu_op::CLICK) {
+            if (r.n_click == 0) r.first_slot = cmd.menu_slot;
+            else if (cmd.menu_slot != static_cast<std::uint8_t>(r.first_slot + r.n_click))
+                r.contiguous = false;
+            if (cmd.menu_click != sh::menu_click::QUICK_MOVE) r.all_quick_move = false;
+            r.last_slot = cmd.menu_slot;
+            ++r.n_click;
+        } else if (cmd.menu_op == sh::menu_op::CLOSE) {
+            ++r.n_close;
+            p.open_screen = sh::screen::NONE;   // the mod closed it; perception catches up next tick
+            p.is_container_open = 0u;
+        }
+        if (res.outcome != ms::ScriptOutcome::Running) { r.outcome = res.outcome; break; }
+    }
+    return r;
+}
+
+void test_chest_routines() {
+    // The routines must actually be in the codegen'd catalog (ids 102/103, MENU_PRIMITIVE P2).
+    static ms::MotionCatalog cat;
+    ms::build_p0_catalog(cat);
+    ms::build_routine_catalog(cat);
+    const ms::MotionScriptDef* dep = cat.find(102u);
+    const ms::MotionScriptDef* wit = cat.find(103u);
+    check(dep != nullptr && wit != nullptr, "chest: ids 102 (deposit) + 103 (withdraw) in the catalog");
+    check(cat.find_by_name("chest_deposit") == dep, "chest: find_by_name resolves chest_deposit -> 102");
+    check(cat.find_by_name("chest_withdraw") == wit, "chest: find_by_name resolves chest_withdraw -> 103");
+    if (!dep || !wit) return;
+    // NO routine-level guard, deliberately — pinned so nobody "helpfully" adds one back.
+    // A goto-guard CANNOT express "on low health, close the chest and leave": guards are
+    // LEVEL-triggered and re-evaluated every tick BEFORE the current step's gates (step():
+    // the guard loop runs ahead of the ARM/ARMED blocks). A sustained `when` therefore re-fires
+    // on the very next tick, hits guard_budget_left == 0, and end_script("guard-deadlock")
+    // aborts — so the recovery step it jumps to NEVER executes and the chest is left open,
+    // which is the exact hazard the guard was meant to prevent. Measured, not theorised: an
+    // earlier revision of these routines shipped that guard and this test caught it.
+    // Survival preemption (step()'s preempt_urgency vs the lease) already owns "stop when dying".
+    check(dep->n_guards == 0u && wit->n_guards == 0u,
+          "chest: NO routine-level guard (a goto-guard cannot recover from a SUSTAINED condition)");
+
+    // (1) DEPOSIT, no early exit (item 0 / keep_below 0) → the full player main-inventory sweep.
+    const ChestRun d = run_chest_routine(102u, /*item*/0.0f, /*keep_below*/0.0f);
+    check(d.n_click == 27, "chest deposit: EXACTLY 27 QUICK_MOVE clicks (one per main-inventory slot)");
+    check(d.first_slot == 27u && d.last_slot == 53u,
+          "chest deposit: swept slots are exactly 27..53 (hotbar 54..62 deliberately untouched)");
+    check(d.contiguous, "chest deposit: slot sweep is contiguous (slot_stride 1, no gaps/repeats)");
+    check(d.all_quick_move, "chest deposit: every menu edge is QUICK_MOVE (shift-click a whole stack)");
+    check(d.ticks >= 54, "chest deposit: >=54 ticks for 27 clicks (the 2-tick channel-wall cadence holds)");
+    check(d.n_close >= 1 && d.outcome == ms::ScriptOutcome::Succeeded,
+          "chest deposit: emits CLOSE and Succeeds once the screen actually clears");
+
+    // (2) WITHDRAW, no early exit (item 0 / want 1 — item 0 is never held) → the full chest sweep.
+    const ChestRun w = run_chest_routine(103u, /*item*/0.0f, /*want*/1.0f);
+    check(w.n_click == 27, "chest withdraw: EXACTLY 27 QUICK_MOVE clicks (one per chest slot)");
+    check(w.first_slot == 0u && w.last_slot == 26u,
+          "chest withdraw: swept slots are exactly 0..26 (container slots come FIRST in ChestMenu)");
+    check(w.contiguous && w.all_quick_move, "chest withdraw: contiguous sweep, all QUICK_MOVE");
+    check(w.n_close >= 1 && w.outcome == ms::ScriptOutcome::Succeeded,
+          "chest withdraw: emits CLOSE and Succeeds once the screen actually clears");
+
+    // (3) satisfied_when SKIPS the sweep when the goal already holds — and thereby proves the
+    //     $item -> p0 / $want -> p1 binding really reaches the gate (item 894, want 2, holding 5).
+    const ChestRun already = run_chest_routine(103u, /*item*/894.0f, /*want*/2.0f, 894u, 5u);
+    check(already.n_click == 0,
+          "chest withdraw: already holding `want` of `item` → sweep SKIPPED (satisfied_when, param-bound)");
+    check(already.n_close >= 1 && already.outcome == ms::ScriptOutcome::Succeeded,
+          "chest withdraw: the skip path still CLOSES the chest and Succeeds");
+
+    // (4) The deposit twin: nothing left to deposit (inv_lacks holds) → sweep skipped, chest closed.
+    const ChestRun nothing = run_chest_routine(102u, /*item*/894.0f, /*keep_below*/1.0f);
+    check(nothing.n_click == 0,
+          "chest deposit: inventory already lacks `item` → sweep SKIPPED (inv_lacks, param-bound)");
+    check(nothing.n_close >= 1 && nothing.outcome == ms::ScriptOutcome::Succeeded,
+          "chest deposit: the skip path still CLOSES the chest and Succeeds");
+
+    // (5) With no guard, low health does NOT alter the routine — the sweep runs identically and
+    //     "stop when dying" stays where it belongs (survival preemption at the brain arbitration,
+    //     which aborts the script when a survival urgency outranks the lease).
+    const ChestRun hurt = run_chest_routine(102u, 0.0f, 0.0f, 0u, 0u, /*health*/3.0f);
+    check(hurt.n_click == 27 && hurt.outcome == ms::ScriptOutcome::Succeeded,
+          "chest deposit: low health alone does NOT abort the routine (preemption owns that, not a guard)");
+
+    std::puts("test_chest_routines OK");
+}
+
 int main() {
     test_catalog();
     test_cooldowns();
@@ -692,6 +822,7 @@ int main() {
     test_repeat();
     test_byresult_emit();
     test_params();
+    test_chest_routines();
     if (failures == 0) std::fprintf(stdout, "\nALL MOTIONSCRIPT TESTS PASSED\n");
     else               std::fprintf(stderr, "\n%d MOTIONSCRIPT TEST(S) FAILED\n", failures);
     return failures == 0 ? 0 : 1;

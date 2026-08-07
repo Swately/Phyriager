@@ -532,6 +532,75 @@ int main() {
         check(g_allocs == 0u, "T8: plan() AND next_goal() are zero-alloc on the hot path (D-2) — measured");
     }
 
+    // ── T18: a REMEMBERED chest is a producer (MENU_PRIMITIVE P2) ────────────────────────────────
+    // LmKind::Chest had no consumer anywhere in the brain: the place-book knew WHERE chests were and
+    // the graph knew how to craft/smelt/mine/hunt, and the two never met. add_chest_producers is the
+    // join. Asserted here: the no-data path is inert, an edge really appears with the perceived
+    // provenance, and the cost is distance-ordered (the graph's FIRST position-dependent input).
+    {
+        // (a) The inert gate. An unrecorded chest (count 0) or an empty list must add NOTHING —
+        //     this is what keeps a fresh place-book from perturbing any existing plan or cost.
+        const int before = count_vias(ingot, ObtainMethod::LootChest);
+        WorldGraph::ChestStock none[2] = {};
+        none[0].item_id = ingot; none[0].count = 0u;  none[0].distance = 5.0f;   // recorded nothing
+        none[1].item_id = 0u;    none[1].count = 99u; none[1].distance = 5.0f;   // no item
+        const std::uint8_t added0 = wg.add_chest_producers(none, 2u);
+        std::printf("  T18 inert gate: added=%u  ingot chest-vias before=%d after=%d\n",
+                    static_cast<unsigned>(added0), before, count_vias(ingot, ObtainMethod::LootChest));
+        check(added0 == 0u, "T18a: a chest with NO recorded stock adds no producer edge");
+        check(count_vias(ingot, ObtainMethod::LootChest) == before,
+              "T18b: the no-data path leaves the via set untouched (byte-identical gate)");
+        check(wg.add_chest_producers(nullptr, 0u) == 0u, "T18c: null/empty stock list is a safe no-op");
+
+        // (b) A recorded chest becomes a real producer edge, tagged as PERCEIVED (prov Legacy) so it
+        //     is distinguishable from jar structure-chest loot (prov Jar) on the same ObtainMethod.
+        WorldGraph::ChestStock near_chest{};
+        near_chest.item_id = ingot; near_chest.count = 12u; near_chest.distance = 10.0f;
+        check(wg.add_chest_producers(&near_chest, 1u) == 1u, "T18d: a recorded chest adds ONE edge");
+        const int after = count_vias(ingot, ObtainMethod::LootChest);
+        check(after == before + 1, "T18e: exactly one new LootChest via for the remembered item");
+
+        Via v[96]; const std::uint8_t nv = wg.vias_of(ingot, v, 96);
+        float perceived_cost = -1.0f;
+        int   n_perceived = 0;
+        for (std::uint8_t i = 0; i < nv; ++i)
+            if (v[i].method == ObtainMethod::LootChest && v[i].prov == Provenance::Legacy) {
+                perceived_cost = v[i].base_cost; ++n_perceived;
+            }
+        check(n_perceived == 1, "T18f: the new via carries Provenance::Legacy (perceived, not jar)");
+        // 0.8 (open+sweep+close) + 0.04/block * 10 blocks = 1.2 — derived from kTicksPerCostUnit.
+        const float expect = 0.8f + 0.04f * 10.0f;
+        std::printf("  T18 perceived-chest base_cost = %.3f (expected %.3f)\n", perceived_cost, expect);
+        check(perceived_cost > expect - 0.001f && perceived_cost < expect + 0.001f,
+              "T18g: base_cost == kChestBaseCost + kChestCostPerBlock*distance");
+
+        // (c) Distance ORDERS the cost — the whole point ("worth walking 50 blocks for diamonds,
+        //     not for dirt"). A far chest must price strictly higher than a near one.
+        WorldGraph::ChestStock far_chest{};
+        far_chest.item_id = ingot; far_chest.count = 12u; far_chest.distance = 200.0f;
+        check(wg.add_chest_producers(&far_chest, 1u) == 1u, "T18h: a second, distant chest adds an edge");
+        float lo = 1e30f, hi = -1e30f;
+        const std::uint8_t nv2 = wg.vias_of(ingot, v, 96);
+        for (std::uint8_t i = 0; i < nv2; ++i)
+            if (v[i].method == ObtainMethod::LootChest && v[i].prov == Provenance::Legacy) {
+                if (v[i].base_cost < lo) lo = v[i].base_cost;
+                if (v[i].base_cost > hi) hi = v[i].base_cost;
+            }
+        std::printf("  T18 near(10b)=%.2f  far(200b)=%.2f\n", lo, hi);
+        check(hi > lo, "T18i: a farther chest costs strictly more (distance-ordered)");
+        check(lo < 4.0f && hi > 4.0f,
+              "T18j: near chest undercuts a legacy branch-mine (4.0), far chest does not — the "
+              "break-even that makes 'walk vs mine' a real decision");
+
+        // (d) The graph is still usable after the post-build re-bake (finalize() re-scattered the CSR).
+        const InvEntry inv[] = { {planks, 4u} };
+        const shm::RawPerception p = inv_of(inv, 1);
+        const WorldPlan d = wg.plan(p, ingot, 1u);
+        std::printf("  T18 plan(iron_ingot) after re-bake: kind=%s\n", kind_name(d.kind));
+        check(d.kind != Primitive::NoPlan,
+              "T18k: plan() still resolves after add_chest_producers re-baked the CSR");
+    }
+
     if (failures == 0) { std::puts("\nvoyager_worldmodel_test: all checks PASS."); return 0; }
     std::fprintf(stderr, "\nvoyager_worldmodel_test: %d check(s) FAILED.\n", failures);
     return 1;

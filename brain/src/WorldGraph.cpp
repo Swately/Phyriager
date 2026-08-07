@@ -1586,6 +1586,61 @@ std::uint8_t WorldGraph::tag_members(const char* tag_name, std::uint16_t* out, s
 }
 
 // ── P5: load the measured-cost table (costs_measured.v1.json) and blend it into the WeightFn ────────
+// ── MENU_PRIMITIVE P2: a REMEMBERED chest is a producer ──────────────────────────────────────────
+// Until now the place-book knew WHERE chests were and the graph knew how to CRAFT/SMELT/MINE/HUNT,
+// and the two never met: LmKind::Chest had no consumer anywhere in the brain. A chest the agent has
+// actually had open, holding N of item X, is a genuine third way to obtain X — usually the cheapest
+// one, because the work is walking rather than mining.
+//
+// COST, derived rather than invented. The P5 blend already fixes the currency: kTicksPerCostUnit
+// (=100) ticks of primitive work ≈ one cost unit. So both constants below are just that currency
+// applied to work this codebase can already bound:
+//   * the actuation — open + a short slot sweep + close is ~80 brain ticks (chest_deposit /
+//     chest_withdraw declare tick_bound 168 for a FULL 27-slot sweep; a targeted withdraw exits
+//     early), so 80/100 = 0.8 cost units;
+//   * the walk — a sprinting agent covers ~5 blocks/s ≈ 4 ticks per block, so 4/100 = 0.04 per block.
+// This is the FIRST position-dependent input to the graph's cost (self_safety reads armour/hp/water
+// bucket, never px/pz), which is exactly the intent: "worth walking 50 blocks for diamonds, not for
+// dirt" is a statement about distance. Break-even vs a legacy branch-mine (4.0 + risk) lands around
+// 80-90 blocks at neutral safety. HONEST WALL: reasoned from the same anchors as the P5 constants,
+// NOT calibrated against a real long-run — none exists.
+constexpr float kChestBaseCost     = 0.8f;    // open + sweep + close ≈ 80 ticks / kTicksPerCostUnit
+constexpr float kChestCostPerBlock = 0.04f;   // ~4 ticks per block sprinting / kTicksPerCostUnit
+
+std::uint8_t WorldGraph::add_chest_producers(const ChestStock* stocks, std::uint8_t n) noexcept {
+    if (!impl_ || !impl_->built || !stocks || n == 0u) return 0u;
+    Impl& im = *impl_;
+
+    std::uint8_t added = 0u;
+    for (std::uint8_t i = 0u; i < n; ++i) {
+        const ChestStock& cs = stocks[i];
+        // An unrecorded chest is NOT a producer. This is the byte-identical no-data gate: a
+        // place-book where nothing has been opened yet adds zero edges and cannot move any weight.
+        if (cs.item_id == 0u || cs.count == 0u) continue;
+
+        const NodeId res  = im.get_item_node(cs.item_id);
+        const NodeId leaf = im.ensure_loot_leaf();      // AND over nothing → an obtainable leaf
+        if (res == kInvalidNode || leaf == kInvalidNode) { im.cap_overflow = true; break; }
+
+        const float dist = (cs.distance > 0.0f) ? cs.distance : 0.0f;
+        PEdge pe{};
+        pe.method      = method_u8(ObtainMethod::LootChest);
+        pe.prov        = prov_u8(Provenance::Legacy);   // PERCEIVED memory, not a jar loot table
+        pe.result_item = cs.item_id;                    // P5 measured-cost join key
+        pe.base_cost   = kChestBaseCost + kChestCostPerBlock * dist;
+        if (im.g.add_edge(res, leaf, pe) == kInvalidNode) { im.cap_overflow = true; break; }
+        ++added;
+    }
+
+    // Re-bake the CSR. Graph::finalize() recomputes row_start_ from out_deg_ (which add_edge keeps
+    // incrementing) and re-scatters ALL of tmp_ (which retains every edge ever staged), so a second
+    // finalize after post-build add_edge calls yields a correct adjacency — verified against
+    // Graph.hpp:65-80 rather than assumed. Cold only: it puts a MaxN-wide cursor array on the stack
+    // and must never run while a search is in flight.
+    if (added != 0u) im.g.finalize();
+    return added;
+}
+
 bool WorldGraph::load_measured_costs(const char* path) noexcept {
     if (!impl_ || !impl_->built) return false;
     Impl& im = *impl_;

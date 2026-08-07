@@ -167,6 +167,45 @@ inline void revisit_correct(LandmarkMemory& mem, const shm::RawPerception& p,
     }
 }
 
+// ── record_open_chest: remember WHAT the chest in front of the agent holds (MENU_PRIMITIVE P2) ───
+// The place-book has always remembered WHERE chests are (classify() maps any block whose name
+// contains "chest" to LmKind::Chest) but never WHAT is in them, so "I left 30 dirt at x,y,z" was
+// unreachable and LmKind::Chest had no consumer anywhere in the brain. This closes that: while a
+// container menu is OPEN, record its DOMINANT stack (the item with the largest total across the 27
+// perceived slots) into the nearest Chest landmark.
+//
+// HONESTY: gated on p.is_container_open, which the mod sets only for a chest the agent actually has
+// open in front of it (packContainer zeroes container[] otherwise) — there is no through-wall or
+// unopened-container read here, and none is possible. The result is explicitly a MEMORY and may go
+// stale; WorldGraph prices it as "last known", never as "currently true".
+//
+// Returns true iff a Chest landmark was found within `reach` and updated. Zero-alloc, O(27²) worst
+// case over a fixed 27-slot array, and only while a menu is open — nowhere near the hot path.
+inline bool record_open_chest(LandmarkMemory& mem, const shm::RawPerception& p,
+                              std::uint32_t now_tick, float reach = 6.0f) noexcept {
+    if (!p.is_container_open) return false;          // the mod's own honesty gate
+
+    // Dominant stack = largest TOTAL across slots (a chest with 3x20 iron beats one 32-stack of dirt).
+    std::uint16_t best_item = 0u;
+    std::uint32_t best_total = 0u;
+    for (int i = 0; i < shm::RawPerception::kMaxContainer; ++i) {
+        const std::uint16_t id = p.container[i].item_id;
+        if (id == 0u || p.container[i].count == 0u) continue;
+        std::uint32_t total = 0u;
+        for (int j = 0; j < shm::RawPerception::kMaxContainer; ++j)
+            if (p.container[j].item_id == id) total += p.container[j].count;
+        if (total > best_total) { best_total = total; best_item = id; }
+    }
+    if (best_item == 0u) return false;               // an OPEN but EMPTY chest records nothing
+
+    const int idx = mem.nearest(LmKind::Chest, p.px, p.py, p.pz, reach);
+    if (idx < 0) return false;                       // menu open but no remembered chest here
+    Landmark lm = mem.at(idx);                       // copy the anchor, then re-upsert to merge
+    lm.stock_item  = best_item;
+    lm.stock_count = static_cast<std::uint16_t>(best_total > 0xFFFFu ? 0xFFFFu : best_total);
+    return mem.upsert(lm, now_tick);
+}
+
 // ── recall: nearest matching landmark → a world (x,z) nav goal. Returns false if none. ───────────
 inline bool recall(const LandmarkMemory& mem, LmKind kind, const shm::RawPerception& p,
                    float range, std::uint16_t ref, std::uint8_t have_tier,

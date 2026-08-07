@@ -81,6 +81,11 @@ bool LandmarkMemory::upsert(const Landmark& lm, std::uint32_t now_tick) noexcept
         // Nudging (midpoint average) would drift the centroid into the merge radius of farther
         // entries, silently coalescing distinct veins — a correctness bug in practice.
         if (lm.need_tier != 0u) e.need_tier = lm.need_tier;
+        // Recorded chest stock: overwrite ONLY when the incoming record actually carries a reading.
+        // This is load-bearing, not defensive. lmwire::populate_fan re-upserts every SEEN chest about
+        // twice a second with a blank Landmark (stock_item == 0), so an unconditional copy would wipe
+        // the contents recorded by record_open_chest within a tick or two of walking away.
+        if (lm.stock_item != 0u) { e.stock_item = lm.stock_item; e.stock_count = lm.stock_count; }
         // Don't clear PINNED/CONSUMED if already set; do clear STALE on re-perception.
         e.flags = static_cast<std::uint8_t>(e.flags & ~lmflag::STALE);
         return true;
@@ -176,14 +181,17 @@ bool LandmarkMemory::save(const char* path) const noexcept {
             "{\"x\":%d,\"y\":%d,\"z\":%d"
             ",\"kind\":%d,\"need_tier\":%d,\"ref_id\":%d"
             ",\"first_seen_tick\":%u,\"last_seen_tick\":%u"
-            ",\"flags\":%d,\"hits\":%d}",
+            ",\"flags\":%d,\"hits\":%d"
+            ",\"stock_item\":%d,\"stock_count\":%d}",
             lm.x, lm.y, lm.z,
             static_cast<int>(lm.kind),
             static_cast<int>(lm.need_tier),
             static_cast<int>(lm.ref_id),
             lm.first_seen_tick, lm.last_seen_tick,
             static_cast<int>(lm.flags),
-            static_cast<int>(lm.hits));
+            static_cast<int>(lm.hits),
+            static_cast<int>(lm.stock_item),
+            static_cast<int>(lm.stock_count));
     }
     std::fprintf(f, "]}");
     std::fclose(f);
@@ -241,6 +249,14 @@ bool LandmarkMemory::load(const char* path) noexcept {
         lm.last_seen_tick  = static_cast<std::uint32_t>(read_int("\"last_seen_tick\""));
         lm.flags           = static_cast<std::uint8_t>(read_int("\"flags\""));
         lm.hits            = static_cast<std::uint8_t>(read_int("\"hits\""));
+        // Recorded chest stock (MENU_PRIMITIVE P2). FORWARD/BACKWARD compatible by construction and
+        // with no version field, which is how this format already handles change: read_int returns 0
+        // for an absent key, so a landmarks.json written before these keys existed loads as
+        // "nothing recorded" (the correct honest default) instead of failing; and the brace-depth
+        // object walk above skips keys it does not know, so a file carrying them still loads in an
+        // older binary. Neither direction is an error.
+        lm.stock_item      = static_cast<std::uint16_t>(read_int("\"stock_item\""));
+        lm.stock_count     = static_cast<std::uint16_t>(read_int("\"stock_count\""));
         lm._pad            = 0u;
 
         items_[n_++] = lm;
