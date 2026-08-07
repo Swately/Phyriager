@@ -64,6 +64,9 @@ enum FieldBit : std::uint16_t {
                           // single discrete edge; menu_op is written ONLY on the pulse tick, 0 otherwise.
     F_BYRESULT = 1u << 10,// out.craft_item / smelt_item / curate_item / drop_item — by-result actuation channels
                           // (RawCommand @100/@104/@106/@108). Pulse-edge only (mod de-dupes by seq); ALWAYS pulsed.
+    F_INSPECT  = 1u << 11,// out.inspect — hold the hi-res INSPECT capture flag (RawCommand @98, FR-PHYRIAGER-6)
+                          // while the step is armed. HOLD level like sneak (the mod captures while it sees 1);
+                          // pairs with F_YAW headings for a commanded panorama (COCKPIT: inspect as a routine).
 };
 
 // ── Gate predicates over HONEST perception (MASTER_PLAN §1.1). `a`/`b` are raw thresholds;
@@ -134,6 +137,7 @@ struct MotionStep {
     std::uint16_t field_mask = 0u;   // FieldBit OR — the fields this step drives
     std::uint8_t  attack = 0u, use = 0u, has_move = 0u, jump = 0u;   // commanded values (masked)
     std::uint8_t  sneak = 0u, sprint = 0u;   // ABI v4 masked values (F_SNEAK/F_SPRINT; default 0 = inert)
+    std::uint8_t  inspect = 0u;              // F_INSPECT held value (RawCommand.inspect @98; 0 = inert)
     std::uint8_t  capture_move = 0u;         // F_MOVE mode: 1 = capture the ABSOLUTE target (px+move_x, pz+move_z)
                                              // ONCE at arm and drive it FIXED (walk-to-a-point; pairs with
                                              // ArrivedWithin). 0 = re-base relative each tick (kite/push; default).

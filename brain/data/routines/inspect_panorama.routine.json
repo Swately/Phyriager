@@ -1,0 +1,44 @@
+{
+  "id": 105,
+  "name": "inspect_panorama",
+  "type": "coroutine",
+  "tier": 0,
+  "tags": ["world", "meta"],
+  "params": [],
+  "doc": "Commanded 360-degree hi-res look: four headings (N/E/S/W), each held ~1.25 s with the INSPECT capture flag up (RawCommand.inspect, FR-PHYRIAGER-6 — the mod writes framehi.v1 while it sees 1). This is the COCKPIT-invocable form of the behavior the ODC cycle runs autonomously; in manual mode the ODC stands down, so this is how an operator (human or LLM) asks the body to look around. Note: the autonomous panorama fine-handshakes gaze-settle per heading (inspect_panorama_drive); this routine commands fixed headings with a dwell instead — same observable sweep, simpler contract.",
+  "risk": "safe",
+  "capability": "game_action",
+  "version": "1.0",
+  "body": {
+    "shape": "routinescript.v1",
+    "tick_bound": 100,
+    "steps": [
+      {
+        "label": "look_north",
+        "doc": "Face north (yaw 180 in MC convention is south; 0 = south-negative... headings are MC yaw degrees: -180/180=north, 0=south, -90=east, 90=west). Hold INSPECT.",
+        "timeout_ticks": 25,
+        "act": { "emit": "hold", "yaw": 180, "inspect": 1 },
+        "success": { "kind": "timeout_only" }
+      },
+      {
+        "label": "look_east",
+        "timeout_ticks": 25,
+        "act": { "emit": "hold", "yaw": -90, "inspect": 1 },
+        "success": { "kind": "timeout_only" }
+      },
+      {
+        "label": "look_south",
+        "timeout_ticks": 25,
+        "act": { "emit": "hold", "yaw": 0, "inspect": 1 },
+        "success": { "kind": "timeout_only" }
+      },
+      {
+        "label": "look_west",
+        "timeout_ticks": 25,
+        "act": { "emit": "hold", "yaw": 90, "inspect": 1 },
+        "success": { "kind": "timeout_only" }
+      }
+    ]
+  },
+  "_note": "Made with my soul - Swately <3"
+}

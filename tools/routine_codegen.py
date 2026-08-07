@@ -165,6 +165,21 @@ def _emit_act(lines, sref, act, params_by_name):
             lit, prm = _uint_or_param(act[chan], params_by_name)
             set(chan, lit)
             if prm >= 0: set(f"{chan}_param", str(prm))
+    if "inspect" in act:
+        bits.append("ms::F_INSPECT"); set("inspect", f"{int(act['inspect'])}u")
+    # Admitted-but-unimplemented channels fail LOUD (the silent-drop seam class): the validator's
+    # ACT_KEY_ACTION admits these, but MotionStep has no field for them yet.
+    for k in ("say", "map_range"):
+        if k in act:
+            raise GenError(f"act.{k} is admitted by the validator but has NO executor channel yet "
+                           f"(no MotionStep field) — spec it before using it in a routine")
+    # Catch-all: an act key this emitter does not handle must never vanish silently.
+    _handled = {"emit", "attack", "use", "jump", "sneak", "sprint", "yaw", "pitch", "move",
+                "hold_item", "hold_slot_bits", "menu", "craft_item", "smelt_item", "curate_item",
+                "drop_item", "inspect", "say", "map_range"}
+    for k in act:
+        if k not in _handled:
+            raise GenError(f"act key {k!r} is not handled by the codegen (silent drop forbidden)")
     if pulse:
         set("pulse", f"{pulse}u")
     return " | ".join(bits) if bits else "0u"

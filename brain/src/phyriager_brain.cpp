@@ -2309,7 +2309,9 @@ int main() {
         // Reflex (survival) already overrode above if a hazard outranked the action. The pure
         // FSM (ObserveDecideCommit) owns the transition logic; the brain performs the side
         // effects it returns. A hazard interrupts any phase and the cycle restarts at OBSERVE.
-        {
+        // COCKPIT manual: the whole deliberate cycle stands down (it was the residual driver the
+        // operator caught live — "Inspecting (panorama)..." kept firing in manual).
+        if (!manual) {
             OdcTick t{};
             t.have_perception   = ctx.have_perception;
             t.reflex_overriding = reflex_overriding || survival_overriding || script_driving;  // survival + an active MotionScript own the wheel: no inspect/halt over them
@@ -2362,7 +2364,7 @@ int main() {
         // yields to the VLM inspect on every other idle tick (only fires on the cadence boundary).
         bool curated = false;
         static std::uint8_t curate_idx = 0u;
-        if (!reflex_overriding && !survival_overriding && !det_move && !obtain_drove
+        if (!reflex_overriding && !survival_overriding && !det_move && !obtain_drove && !manual
                 && !ctx.command_dirty && inv_rank.n_hotbar > 0u && (loop_n % kCurateEvery) == 0) {
             const std::uint8_t i = static_cast<std::uint8_t>(curate_idx % inv_rank.n_hotbar);
             curate_idx = static_cast<std::uint8_t>(curate_idx + 1u);
@@ -2379,7 +2381,7 @@ int main() {
         // The reflex can still override (life > inspection), so this check is LAST
         // in the arbitration chain (reflex already wrote its command above).
         if (planner.inspect_active() && !reflex_overriding && !survival_overriding
-                && !det_move && !obtain_drove && !build_drove && !curated) {
+                && !det_move && !obtain_drove && !build_drove && !curated && !manual) {
             // A deterministic driver (explore/obtain) outranks the periodic VLM gaze: don't freeze the
             // agent mid-pursuit to capture a frame (a moving frame is stale anyway, and with the VLM/
             // Ollama down inspect_active never clears — that froze the agent for the whole day). The VLM
@@ -2410,8 +2412,10 @@ int main() {
             }
             ++ctx.command.seq;
             ctx.command_dirty = true;
-        } else {
-            ctx.command.inspect = 0u;   // clear flag when not inspecting
+        } else if (!script_driving) {
+            // Clear the flag when not inspecting — UNLESS an active MotionScript owns the wheel:
+            // an F_INSPECT routine (inspect_panorama) writes it and this else must not wipe it.
+            ctx.command.inspect = 0u;
         }
 
         if (ctx.command_dirty) {

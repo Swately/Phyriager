@@ -188,6 +188,7 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
     if (m & F_JUMP)   out.jump   = s.jump;    // HONORED since ABI v4 (jump@9 applied by the mod)
     if (m & F_SNEAK)  out.sneak  = s.sneak;   // ABI v4 @29 (hold sneak); inert unless a step sets F_SNEAK
     if (m & F_SPRINT) out.sprint = s.sprint;  // ABI v4 @30 (sprint mode); inert unless a step sets F_SPRINT
+    if (m & F_INSPECT) out.inspect = s.inspect; // FR-6 hi-res capture flag, HELD while the step is armed
     // ── de-duped PULSE decision (the PLACE pattern), shared by whichever action field the step
     //    pulses. Gap = the weapon cooldown (st.p0) when set, else the channel-wall minimum of 2
     //    brain ticks ([ABI] §3 / MASTER_PLAN §1.4b: >=2 ticks between pulse emissions). ──
