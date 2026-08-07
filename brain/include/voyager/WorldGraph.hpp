@@ -210,6 +210,32 @@ public:
     // table. Returns true iff ≥1 active row loaded. D-11: refine from VERIFIED data, not trained weights.
     [[nodiscard]] bool load_measured_costs(const char* path) noexcept;
 
+    // ── MENU_PRIMITIVE P2: a REMEMBERED chest is a producer ───────────────────────────────────────
+    // One entry = "a Chest landmark I have actually had open records holding `count` of `item_id`,
+    // and it is `distance` blocks away". Deliberately NOT a LandmarkMemory reference: the caller
+    // projects the place-book into this flat POD, so WorldGraph gains no dependency on the place-book
+    // and the producer is unit-testable without one.
+    struct ChestStock {
+        std::uint16_t item_id  = 0u;   // item-table id the chest was last seen to hold (0 = ignored)
+        std::uint16_t count    = 0u;   // how many (0 = ignored — an unrecorded chest is NOT a producer)
+        float         distance = 0.0f; // blocks from the agent to that chest
+    };
+
+    // COLD (callable after build(), like load_measured_costs): register one LootChest producer edge
+    // per stock entry, then re-bake the CSR. Returns the number of edges added.
+    //
+    // Cost is NOT invented — it is derived from the constants already in this file's cost model, so a
+    // chest competes with mining on the same scale (see WorldGraph.cpp kChestBaseCost /
+    // kChestCostPerBlock, both expressed in the P5 kTicksPerCostUnit currency). The edge reuses
+    // ObtainMethod::LootChest, and `prov` is what distinguishes the two senses of it:
+    //   Provenance::Jar    — "a structure chest of this class MIGHT contain this" (loot tables)
+    //   Provenance::Legacy — "THIS chest, at this spot, WAS SEEN holding this" (a perceived memory)
+    //
+    // An entry with item_id == 0 or count == 0 is skipped, so a place-book with nothing recorded adds
+    // ZERO edges and leaves the weight path byte-identical to the no-data behaviour (the same gate
+    // load_measured_costs honours). Not for the hot path: it re-runs Graph::finalize().
+    std::uint8_t add_chest_producers(const ChestStock* stocks, std::uint8_t n) noexcept;
+
     // P5 introspection (cold/warm; alloc-free): the loaded measured row for (method, item) — the fine
     // (method,item) row preferred, else the coarse (method,0) fallback (mirroring the weight-path
     // lookup). Fills n / ok / avg_ticks when an ACTIVE row exists (only n ≥ threshold rows are kept);

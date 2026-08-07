@@ -24,7 +24,7 @@ enum class LmKind : std::uint8_t {
 namespace lmflag { inline constexpr std::uint8_t PINNED = 1u, CONSUMED = 2u, STALE = 4u; }
 
 // Tool tier (mirrors block_table): 0 hand · 1 wood/stone-tier · 2 iron · 3 diamond.
-struct Landmark {                    // POD, trivially-copyable, standard-layout (== 28 bytes)
+struct Landmark {                    // POD, trivially-copyable, standard-layout (== 32 bytes)
     std::int32_t  x, y, z;           // world block coord (cluster centroid)
     LmKind        kind;
     std::uint8_t  need_tier;         // DeferredOre: tier required to harvest (else 0)
@@ -33,11 +33,22 @@ struct Landmark {                    // POD, trivially-copyable, standard-layout
     std::uint32_t last_seen_tick;    // recency (salience + staleness)
     std::uint8_t  flags;             // lmflag::*
     std::uint8_t  hits;              // re-perceive count (confidence; saturates at 255)
+    // ── recorded container stock (MENU_PRIMITIVE P2) ────────────────────────────────────────────
+    // What a Chest landmark was LAST SEEN to hold. HONEST by construction: only written from
+    // shm::RawPerception.container[] while is_container_open == 1 — i.e. only from a chest the agent
+    // actually had OPEN in front of it (the mod's packContainer is the same honesty gate; there is
+    // no through-wall / unopened-container read). It is a MEMORY, so it can be STALE — another
+    // player or a hopper can empty the chest behind the agent's back, and nothing here would know.
+    // Consumers must treat it as "last known", never as "currently true".
+    // Only the DOMINANT stack is kept (the item with the largest total count across the 27 slots):
+    // one 4-byte pair instead of a 27-entry mirror, which is what keeps Landmark a small POD.
+    std::uint16_t stock_item;        // item-table id of that dominant stack; 0 = NOTHING RECORDED
+    std::uint16_t stock_count;       // how many were counted then; 0 = nothing recorded
     std::uint16_t _pad;
 };
 
-static_assert(std::is_trivially_copyable_v<Landmark> && sizeof(Landmark) == 28,
-              "Landmark must be a 28-byte trivially-copyable POD (D-8)");
+static_assert(std::is_trivially_copyable_v<Landmark> && sizeof(Landmark) == 32,
+              "Landmark must be a 32-byte trivially-copyable POD (D-8)");
 static_assert(std::is_standard_layout_v<Landmark>,
               "Landmark must be standard-layout for cross-boundary use");
 

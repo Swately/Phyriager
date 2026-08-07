@@ -260,6 +260,64 @@ static void test_save_load() {
     std::remove(tmp);
 }
 
+// ── T8: recorded chest stock (MENU_PRIMITIVE P2) — round-trip, merge-preservation, old-file compat ─
+static void test_chest_stock() {
+    std::puts("--- T8: chest stock round-trip + merge preservation ---");
+    const char* tmp = paths::temp_fixture("landmarks_stock_tmp.json");
+    const std::uint32_t tick = 4242u;
+
+    LandmarkMemory store;
+    Landmark c = make_lm(LmKind::Chest, 10, 64, 10, 229u);
+    c.stock_item  = 894u;      // "this chest was last seen holding 37 of item 894"
+    c.stock_count = 37u;
+    check(store.upsert(c, tick), "T8a: chest landmark with recorded stock upserts");
+    check(store.at(0).stock_item == 894u && store.at(0).stock_count == 37u,
+          "T8b: stock survives the initial insert");
+
+    // The load-bearing case: populate_fan re-upserts every SEEN chest ~2x/second with a BLANK
+    // Landmark (stock_item == 0). That must NOT wipe what record_open_chest measured.
+    Landmark blank = make_lm(LmKind::Chest, 10, 64, 10, 229u);   // same anchor, no stock reading
+    check(store.upsert(blank, tick + 10u), "T8c: a blank re-perception of the same chest merges");
+    check(store.size() == 1, "T8d: it merged (still one chest, not a duplicate)");
+    check(store.at(0).stock_item == 894u && store.at(0).stock_count == 37u,
+          "T8e: a stock-less re-perception PRESERVES the recorded stock (populate_fan must not wipe it)");
+
+    // A re-reading with real contents DOES overwrite (the chest changed).
+    Landmark reread = make_lm(LmKind::Chest, 10, 64, 10, 229u);
+    reread.stock_item = 894u; reread.stock_count = 5u;
+    check(store.upsert(reread, tick + 20u), "T8f: a fresh reading of the same chest merges");
+    check(store.at(0).stock_count == 5u, "T8g: a real re-reading OVERWRITES the stale count (37 -> 5)");
+
+    // Persistence round-trip.
+    check(store.save(tmp), "T8h: save() with stock succeeds");
+    LandmarkMemory loaded;
+    check(loaded.load(tmp), "T8i: load() succeeds");
+    check(loaded.size() == 1 && loaded.at(0).stock_item == 894u && loaded.at(0).stock_count == 5u,
+          "T8j: stock_item + stock_count round-trip through JSON");
+    std::remove(tmp);
+
+    // BACKWARD COMPATIBILITY: a landmarks.json written BEFORE these keys existed must still load,
+    // with the stock reading as "nothing recorded" rather than failing or reading garbage. This is
+    // how the format handles change — there is no version field, and read_int returns 0 for an
+    // absent key. Written by hand here so the test does not depend on an old binary.
+    const char* legacy = paths::temp_fixture("landmarks_legacy_tmp.json");
+    std::FILE* f = std::fopen(legacy, "wb");
+    check(f != nullptr, "T8k: legacy fixture opens for writing");
+    if (f) {
+        std::fputs("{\"_world\":\"default\",\"n\":1,\"landmarks\":["
+                   "{\"x\":10,\"y\":64,\"z\":10,\"kind\":5,\"need_tier\":0,\"ref_id\":229,"
+                   "\"first_seen_tick\":1,\"last_seen_tick\":2,\"flags\":0,\"hits\":3}]}", f);
+        std::fclose(f);
+        LandmarkMemory old;
+        check(old.load(legacy), "T8l: a pre-stock landmarks.json still loads (no version field needed)");
+        check(old.size() == 1 && old.at(0).ref_id == 229u && old.at(0).hits == 3u,
+              "T8m: its known fields still round-trip");
+        check(old.at(0).stock_item == 0u && old.at(0).stock_count == 0u,
+              "T8n: absent stock keys read as 'nothing recorded' (0), not garbage");
+        std::remove(legacy);
+    }
+}
+
 // ── T7: zero-alloc hot path ──────────────────────────────────────────────────────────────────
 static void test_zero_alloc() {
     std::puts("--- T7: zero-alloc hot path (D-2) ---");
@@ -293,7 +351,8 @@ int main() {
     std::puts("=== voyager_placebook_test (Foundation C1 — LandmarkMemory engine) ===");
 
     // Compile-time contract check (also done in the header, but belt-and-suspenders).
-    static_assert(sizeof(Landmark) == 28, "Landmark must be 28 bytes");
+    // 28 -> 32 with the MENU_PRIMITIVE P2 stock pair (stock_item + stock_count + _pad).
+    static_assert(sizeof(Landmark) == 32, "Landmark must be 32 bytes");
     static_assert(std::is_trivially_copyable_v<Landmark>, "Landmark must be trivially copyable");
 
     test_dedup();
@@ -302,6 +361,7 @@ int main() {
     test_nearest_filters();
     test_mark_consumed();
     test_save_load();
+    test_chest_stock();
     test_zero_alloc();
 
     if (failures == 0) { std::puts("\nvoyager_placebook_test: all checks PASS."); return 0; }
