@@ -948,7 +948,7 @@ int main() {
             // survival: the drives preempt at the arbitration layer exactly as they preempt everything
             // else, which is the role contract ("a preempted plan is not a failure"). Poll is slow
             // cadence; the hot loop never touches disk.
-            if (loop_n % 20 == 0) op_inbox.poll(item_tbl);
+            if (loop_n % 20 == 0) op_inbox.poll(item_tbl, &ms_catalog);
             if (op_inbox.task().active && op_inbox.task().goal_item != 0u) {
                 goal_id = op_inbox.task().goal_item; goal_want = op_inbox.task().goal_count;
                 goal_why = "operator"; goal_alt_n = 0u;
@@ -2231,6 +2231,23 @@ int main() {
                     bb.script_request.script_id = motionscript::script_id::kMlgBucket;
                     bb.script_request.urgency   = 72.0f;   // above FALL(70), below LOW_HEALTH(80)
                     bb.script_request.p0 = bb.script_request.p1 = bb.script_request.p2 = 0.0f;
+                    bb.script_request.active = true;
+                }
+            }
+            // Operator control bus (inc 8, COCKPIT): stop aborts the active routine (idempotent when
+            // idle); run posts to the SAME ScriptRequest slot every requester uses, at urgency 60 —
+            // the operator tier: above every planner action value (VAL_* max 55), below survival
+            // URG_*. It stays queued (queue of one) while survival overrides or another script runs,
+            // so an operator run waits for the wheel instead of being dropped or instantly preempted.
+            if (op_inbox.consume_stop() && ms_state.active_id != 0u)
+                motionscript::abort_active(ms_state, &event_log, ctx.perception.game_tick, "operator:stop");
+            if (ms_state.active_id == 0u && !bb.script_request.active
+                    && !reflex_overriding && !survival_overriding) {
+                std::uint16_t op_rid = 0u; float op_p0 = 0.0f, op_p1 = 0.0f, op_p2 = 0.0f;
+                if (op_inbox.consume_run(op_rid, op_p0, op_p1, op_p2)) {
+                    bb.script_request.script_id = op_rid;
+                    bb.script_request.urgency   = 60.0f;
+                    bb.script_request.p0 = op_p0; bb.script_request.p1 = op_p1; bb.script_request.p2 = op_p2;
                     bb.script_request.active = true;
                 }
             }

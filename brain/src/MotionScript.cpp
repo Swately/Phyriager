@@ -64,6 +64,14 @@ const MotionScriptDef* MotionCatalog::find(std::uint16_t id) const noexcept {
     return nullptr;
 }
 
+const MotionScriptDef* MotionCatalog::find_by_name(const char* name) const noexcept {
+    if (!name || !name[0]) return nullptr;
+    for (std::uint8_t i = 0; i < n; ++i)
+        if (std::strcmp(defs[static_cast<std::size_t>(i)].name, name) == 0)
+            return &defs[static_cast<std::size_t>(i)];
+    return nullptr;
+}
+
 // ── honest-perception readers ────────────────────────────────────────────────────────────────
 namespace {
 

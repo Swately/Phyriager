@@ -15,6 +15,12 @@
 //       {"op":"pause"}                                   goal-level idle (survival drives STAY live)
 //       {"op":"resume"}
 //       {"op":"say","text":"hola"}                       one-shot chat narration (≤63 bytes, the ABI field)
+//       {"op":"run","routine":"chop_tree","params":[6]}  run a catalog routine (name or numeric id).
+//                                                        params (≤3 floats) override the routine's declared
+//                                                        defaults. Queue of one — latest run wins; it posts
+//                                                        to the brain's ScriptRequest slot at the operator
+//                                                        tier (urgency 60) when the executor is idle.
+//       {"op":"stop"}                                    abort the active routine + drop any queued run
 //   outbox: <state_dir>/operator_outbox.jsonl — one ack per consumed line:
 //       {"line":N,"op":"goal","ok":true,"item":"iron_pickaxe","id":670}
 //       {"line":N,"op":"goal","ok":false,"err":"unknown item 'iron_pickaxe2'"}
@@ -34,6 +40,7 @@
 namespace phyriad::voyager {
 
 class ItemTable;   // fwd — poll() resolves item names against the brain's loaded table
+namespace motionscript { struct MotionCatalog; }   // fwd — poll() resolves routine names/ids (inc 8)
 
 struct OperatorTask {
     bool          active     = false;   // an operator goal is standing
@@ -42,6 +49,11 @@ struct OperatorTask {
     std::uint16_t goal_count = 1u;
     char          say[64]    = {};      // one-shot narration; consumed by consume_say()
     bool          say_pending = false;
+    // inc 8 (COCKPIT control bus) — routine-level run/stop, resolved against the MotionCatalog:
+    bool          run_pending = false;  // a run request is standing (queue of one; latest wins)
+    std::uint16_t run_script  = 0u;     // resolved script id
+    float         run_p0 = 0.0f, run_p1 = 0.0f, run_p2 = 0.0f;  // given params over the def's defaults
+    bool          stop_pending = false; // abort the active script (one-shot)
 };
 
 class OperatorInbox {
@@ -51,14 +63,22 @@ public:
 
     // Read any NEW inbox lines, apply them, ack each to the outbox. Call at slow cadence
     // (~1 Hz); returns the number of lines consumed. Never throws, never blocks the loop
-    // meaningfully (bounded lines per call).
-    int poll(const ItemTable& items) noexcept;
+    // meaningfully (bounded lines per call). `scripts` enables the run/stop ops (inc 8);
+    // nullptr keeps the goal/say subset working and acks run with an error.
+    int poll(const ItemTable& items, const motionscript::MotionCatalog* scripts = nullptr) noexcept;
 
     [[nodiscard]] const OperatorTask& task() const noexcept { return task_; }
 
     // If a say is pending, copy it into `dst` (the RawCommand.say field) and clear the
     // pending flag. Returns true exactly once per say op.
     bool consume_say(char* dst, std::size_t cap) noexcept;
+
+    // If a run is pending, copy the resolved script id + params out and clear the flag.
+    // Returns true exactly once per run op (the brain posts it to its ScriptRequest slot).
+    bool consume_run(std::uint16_t& id, float& p0, float& p1, float& p2) noexcept;
+
+    // True exactly once per stop op. Firing with no active script is fine — abort is idempotent.
+    bool consume_stop() noexcept;
 
 private:
     void ack(long line, const char* op, bool ok, const char* extra) noexcept;

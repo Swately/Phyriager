@@ -348,7 +348,8 @@ if(BUILD_TESTING OR PHYRIAD_BUILD_TESTS)
             voyager_motion_test
             voyager_eventlog_test
             voyager_motionscript_test
-            voyager_seenmap_test)
+            voyager_seenmap_test
+            voyager_operator_test)
         set(_src ${CMAKE_CURRENT_SOURCE_DIR}/tests/${_test_name}.cpp)
         if(EXISTS ${_src})
             add_executable(${_test_name} tests/${_test_name}.cpp)

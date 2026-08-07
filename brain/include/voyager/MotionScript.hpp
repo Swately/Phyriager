@@ -281,6 +281,8 @@ struct MotionCatalog {
     std::array<MotionScriptDef, kMaxScripts> defs{};
     std::uint8_t n = 0u;
     [[nodiscard]] const MotionScriptDef* find(std::uint16_t id) const noexcept;
+    // By routine name (exact match) — the operator channel addresses routines by name, not id.
+    [[nodiscard]] const MotionScriptDef* find_by_name(const char* name) const noexcept;
 };
 
 // Stable P0 script ids.

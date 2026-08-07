@@ -1,6 +1,7 @@
 // brain/src/OperatorInbox.cpp — see the header for the contract and the why.
 #include "voyager/OperatorInbox.hpp"
 #include "voyager/ItemTable.hpp"
+#include "voyager/MotionScript.hpp"   // inc 8: run/stop resolve routines against the MotionCatalog
 
 #include <cstring>
 #include <cstdlib>
@@ -37,6 +38,32 @@ long json_int(const char* line, const char* key, long fallback) noexcept {
     return std::strtol(p + 1, nullptr, 10);
 }
 
+// Extract a JSON float array ("key":[1,2.5]) into out, overwriting only the slots present.
+// Returns the count parsed (0 = absent/empty/not-an-array). Bounded by cap.
+int json_floats(const char* line, const char* key, float* out, int cap) noexcept {
+    char pat[48];
+    std::snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char* p = std::strstr(line, pat);
+    if (!p) return 0;
+    p = std::strchr(p + std::strlen(pat), ':');
+    if (!p) return 0;
+    p = std::strchr(p, '[');
+    if (!p) return 0;
+    ++p;
+    int n = 0;
+    while (n < cap) {
+        char* end = nullptr;
+        const double v = std::strtod(p, &end);
+        if (end == p) break;   // ']' or garbage — stop parsing, keep what we have
+        out[n++] = static_cast<float>(v);
+        p = end;
+        while (*p == ' ') ++p;
+        if (*p != ',') break;
+        ++p;
+    }
+    return n;
+}
+
 }  // namespace
 
 void OperatorInbox::init(const char* state_dir) noexcept {
@@ -53,7 +80,7 @@ void OperatorInbox::ack(long line, const char* op, bool ok, const char* extra) n
     std::fclose(f);
 }
 
-int OperatorInbox::poll(const ItemTable& items) noexcept {
+int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalog* scripts) noexcept {
     if (!inbox_path_[0]) return 0;
     std::FILE* f = std::fopen(inbox_path_, "rb");
     if (!f) return 0;                       // no inbox yet — not an error, just no operator
@@ -109,6 +136,39 @@ int OperatorInbox::poll(const ItemTable& items) noexcept {
             } else {
                 ack(line_no_, op, false, "\"err\":\"say without text\"");
             }
+        } else if (std::strcmp(op, "run") == 0) {
+            // inc 8 (COCKPIT): run a catalog routine by name or numeric id. ok:true means the
+            // request is QUEUED — completion feedback closes via telemetry (prim_s/prim_e) and
+            // the view, never by trusting this ack.
+            if (!scripts) { ack(line_no_, op, false, "\"err\":\"no script catalog\""); continue; }
+            const motionscript::MotionScriptDef* def = nullptr;
+            char rname[24] = {};
+            if (json_str(line, "routine", rname, sizeof(rname))) {
+                def = scripts->find_by_name(rname);
+            } else {
+                const long rid = json_int(line, "routine", -1);
+                if (rid > 0 && rid <= 0xFFFF) def = scripts->find(static_cast<std::uint16_t>(rid));
+            }
+            if (!def) {
+                char ex[96]; std::snprintf(ex, sizeof(ex), "\"err\":\"unknown routine '%s'\"",
+                                           rname[0] ? rname : "?");
+                ack(line_no_, op, false, ex); continue;
+            }
+            float pv[3] = { def->p0, def->p1, def->p2 };   // declared defaults; given params overwrite
+            json_floats(line, "params", pv, 3);
+            task_.run_script = def->id;
+            task_.run_p0 = pv[0]; task_.run_p1 = pv[1]; task_.run_p2 = pv[2];
+            task_.run_pending = true;
+            char ex[160]; std::snprintf(ex, sizeof(ex),
+                                        "\"routine\":\"%s\",\"id\":%u,\"p\":[%g,%g,%g]",
+                                        def->name, def->id,
+                                        static_cast<double>(pv[0]), static_cast<double>(pv[1]),
+                                        static_cast<double>(pv[2]));
+            ack(line_no_, op, true, ex);
+        } else if (std::strcmp(op, "stop") == 0) {
+            task_.stop_pending = true;
+            task_.run_pending  = false;   // "stop" also cancels a queued run — stop means stop
+            ack(line_no_, op, true, "\"detail\":\"abort active routine; queued run cleared\"");
         } else {
             char ex[64]; std::snprintf(ex, sizeof(ex), "\"err\":\"unknown op '%s'\"", op);
             ack(line_no_, op, false, ex);
@@ -122,6 +182,20 @@ bool OperatorInbox::consume_say(char* dst, std::size_t cap) noexcept {
     if (!task_.say_pending || !dst || cap == 0) return false;
     std::snprintf(dst, cap, "%s", task_.say);
     task_.say_pending = false;
+    return true;
+}
+
+bool OperatorInbox::consume_run(std::uint16_t& id, float& p0, float& p1, float& p2) noexcept {
+    if (!task_.run_pending) return false;
+    id = task_.run_script;
+    p0 = task_.run_p0; p1 = task_.run_p1; p2 = task_.run_p2;
+    task_.run_pending = false;
+    return true;
+}
+
+bool OperatorInbox::consume_stop() noexcept {
+    if (!task_.stop_pending) return false;
+    task_.stop_pending = false;
     return true;
 }
 
