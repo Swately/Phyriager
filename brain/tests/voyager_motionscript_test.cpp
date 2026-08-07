@@ -648,6 +648,34 @@ void test_byresult_emit() {
     std::puts("test_byresult_emit OK");
 }
 
+// ── (p) RoutineScript v1 parameterized routines: $param binding on a gate + a by-result act ──
+void test_params() {
+    // Activate with p0 = item id 42. A by-result act craft_item_param=0 emits craft_item = p0 = 42; an
+    // inv_has(item_param=0) success gate resolves the item to 42 and fires when the agent holds it.
+    ms::MotionCatalog cat; cat.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat.defs[cat.n]; d = ms::MotionScriptDef{};
+        d.id = 960u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 5u; s0.field_mask = ms::F_BYRESULT; s0.pulse = 2u;   // once
+        s0.craft_item_param = 0;   // craft_item = params[0] = p0
+        s0.success = { ms::GateKind::InvHas, 1.0f, 0.0f, 0u, -1, 0 };   // a=1, item = params[0]
+        ++cat.n;
+    }
+    ms::MotionScriptState st{}; ms::activate(cat, 960u, 50.0f, /*p0*/42.0f, 0, 0, st);
+    sh::RawCommand cmd{}; sh::RawPerception p = blank_perc();
+    cmd.craft_item = 0u;
+    (void)ms::step(cat, p, 0.0f, st, cmd, nullptr);   // pulse fires → craft_item = param-resolved 42
+    check(cmd.craft_item == 42u, "params: by-result craft_item resolves p0 (42)");
+
+    p.inv_count = 1u; p.inv[0].item_id = 42u; p.inv[0].count = 1u;   // now holds item 42
+    ms::ScriptOutcome o = ms::ScriptOutcome::Running;
+    for (int i = 0; i < 5 && o == ms::ScriptOutcome::Running; ++i) o = ms::step(cat, p, 0.0f, st, cmd, nullptr).outcome;
+    check(o == ms::ScriptOutcome::Succeeded, "params: inv_has(item_param) resolves p0=42 → success when held");
+
+    std::puts("test_params OK");
+}
+
 int main() {
     test_catalog();
     test_cooldowns();
@@ -663,6 +691,7 @@ int main() {
     test_milestones();
     test_repeat();
     test_byresult_emit();
+    test_params();
     if (failures == 0) std::fprintf(stdout, "\nALL MOTIONSCRIPT TESTS PASSED\n");
     else               std::fprintf(stderr, "\n%d MOTIONSCRIPT TEST(S) FAILED\n", failures);
     return failures == 0 ? 0 : 1;

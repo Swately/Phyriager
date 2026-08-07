@@ -123,6 +123,10 @@ struct GateSpec {
     float         a    = 0.0f;
     float         b    = 0.0f;
     std::uint16_t item = 0u;
+    // RoutineScript v1 param binding: if >=0, resolve the value at runtime from the routine's params
+    // (index 0/1/2 → p0/p1/p2) instead of the literal above. -1 = use the literal. (parameterized routines.)
+    std::int8_t   a_param    = -1;   // a    = params[a_param]    when >= 0
+    std::int8_t   item_param = -1;   // item = (u16)params[item_param] when >= 0 (inv/holding gates only)
 };
 
 struct MotionStep {
@@ -152,6 +156,13 @@ struct MotionStep {
     std::uint16_t smelt_item  = 0u;   // smelt-by-result (RawCommand.smelt_item@104)
     std::uint16_t curate_item = 0u;   // ensure-in-hotbar (RawCommand.curate_item@106)
     std::uint16_t drop_item   = 0u;   // drop one stack (RawCommand.drop_item@108)
+    // RoutineScript v1 param binding for the item-id channels: if >=0, take the id from params[idx] (0/1/2
+    // → p0/p1/p2) instead of the literal above — e.g. "craft $result", "deposit $item". -1 = use the literal.
+    std::int8_t   hold_item_param   = -1;
+    std::int8_t   craft_item_param  = -1;
+    std::int8_t   smelt_item_param  = -1;
+    std::int8_t   curate_item_param = -1;
+    std::int8_t   drop_item_param   = -1;
     std::uint8_t  pulse = 0u;            // emit mode: 0 = HOLD (drive every tick) / 1 = PULSE (de-duped edge,
                                          // repeated every >=2-tick gap) / 2 = ONCE (exactly ONE edge, then never
                                          // until re-arm). F_MENU / F_BYRESULT require 1 or 2 (a single seq per act).

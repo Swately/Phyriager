@@ -96,51 +96,60 @@ constexpr int kCentreRay = (shm::RawPerception::kVisRows / 2) * shm::RawPercepti
     return p.vision[kCentreRay].dist;   // == kRayMax when nothing hit (open)
 }
 
+// Resolve a routine param by index (RoutineScript v1 parameterized routines): 0→p0, 1→p1, 2→p2, else 0.
+[[nodiscard]] float param_at(const MotionScriptState& st, std::int8_t idx) noexcept {
+    switch (idx) { case 0: return st.p0; case 1: return st.p1; case 2: return st.p2; default: return 0.0f; }
+}
+
 // Evaluate a gate against perception + the live executor state (for delta/inference gates + the
-// target captured at arm, used by ArrivedWithin). Returns true = the predicate holds.
+// target captured at arm, used by ArrivedWithin). Returns true = the predicate holds. `a`/`item` are
+// param-resolved first (a_param/item_param >= 0 → read from p0/p1/p2), else the literal (parameterized routines).
 [[nodiscard]] bool gate_holds(const GateSpec& g, const shm::RawPerception& p,
                               const MotionScriptState& st,
                               [[maybe_unused]] const MotionStep& step) noexcept {   // `step` reserved (PosWithin retired; ArrivedWithin reads st)
+    const float        a_eff    = (g.a_param    >= 0) ? param_at(st, g.a_param) : g.a;
+    const std::uint16_t item_eff = (g.item_param >= 0)
+                                 ? static_cast<std::uint16_t>(param_at(st, g.item_param)) : g.item;
     switch (g.kind) {
         case GateKind::None:          return false;   // "no gate" never fires on its own
         case GateKind::TimeoutOnly:   return false;   // handled by the timeout path, not here
-        case GateKind::FallDistAbove: return p.vitals.fall_distance >  g.a;
-        case GateKind::FallDistBelow: return p.vitals.fall_distance <  g.a;
+        case GateKind::FallDistAbove: return p.vitals.fall_distance >  a_eff;
+        case GateKind::FallDistBelow: return p.vitals.fall_distance <  a_eff;
         case GateKind::GroundBelowWithin: {
             const float d = ground_ray_dist(p);
-            return (d < shm::RawPerception::kRayMax) && (d <= g.a);
+            return (d < shm::RawPerception::kRayMax) && (d <= a_eff);
         }
         case GateKind::OnGroundInferred:
             // First-hand correction to [ABI]: RawPerception DOES carry on_ground (ShmChannels.hpp:173),
             // so use it directly; keep the delta-y inference (MASTER_PLAN §1.1) as the fallback. Does
             // NOT count in_water (a swimmer is not "on ground" — swim_out needs NotInWater instead).
             return (p.on_ground != 0u) || (st.ground_ticks >= kGroundTicks);
-        case GateKind::SpeedBelow:  return horiz_speed(p) < g.a;
+        case GateKind::SpeedBelow:  return horiz_speed(p) < a_eff;
         case GateKind::ArrivedWithin: {
             // Honest arrival: distance to the target CAPTURED ONCE at step arm (st.move_tx/tz), NOT a
             // re-based offset. Until the step arms + captures (capture_move), there is no target → not arrived.
             if (!st.move_captured) return false;
             const float dx = p.px - st.move_tx;
             const float dz = p.pz - st.move_tz;
-            return std::sqrt(dx * dx + dz * dz) <= g.a;
+            return std::sqrt(dx * dx + dz * dz) <= a_eff;
         }
         case GateKind::InWater:     return p.in_water != 0u;
         case GateKind::NotInWater:  return p.in_water == 0u;
-        case GateKind::AirBelow:    return p.vitals.air < static_cast<std::int32_t>(g.a);
-        case GateKind::HealthBelow: return p.health < g.a;
-        case GateKind::FoodAbove:   return static_cast<float>(p.food) > g.a;
-        case GateKind::InvHas:      return inv_count_of(p, g.item) >= static_cast<std::uint32_t>(g.a);
-        case GateKind::InvLacks:    return inv_count_of(p, g.item) <  static_cast<std::uint32_t>(g.a);
-        case GateKind::HoldingItem: return held_item_of(p) == g.item;
-        // Screen gates: read the agent's OWN open screen (ABI v4 perception, shm::screen::*).
-        // g.item carries the screen kind, so these need no new GateSpec field.
-        case GateKind::ScreenIs:    return p.open_screen == static_cast<std::uint8_t>(g.item);
-        case GateKind::ScreenNot:   return p.open_screen != static_cast<std::uint8_t>(g.item);
+        case GateKind::AirBelow:    return p.vitals.air < static_cast<std::int32_t>(a_eff);
+        case GateKind::HealthBelow: return p.health < a_eff;
+        case GateKind::FoodAbove:   return static_cast<float>(p.food) > a_eff;
+        case GateKind::InvHas:      return inv_count_of(p, item_eff) >= static_cast<std::uint32_t>(a_eff);
+        case GateKind::InvLacks:    return inv_count_of(p, item_eff) <  static_cast<std::uint32_t>(a_eff);
+        case GateKind::HoldingItem: return held_item_of(p) == item_eff;
+        // Screen gates: read the agent's OWN open screen. item_eff carries the screen kind (item_param is
+        // never set for screen gates → item_eff == the literal g.item).
+        case GateKind::ScreenIs:    return p.open_screen == static_cast<std::uint8_t>(item_eff);
+        case GateKind::ScreenNot:   return p.open_screen != static_cast<std::uint8_t>(item_eff);
         case GateKind::ScreenAny:   return p.open_screen != shm::screen::NONE;
         case GateKind::ScreenNone:  return p.open_screen == shm::screen::NONE;
-        // Milestone bits are pre-computed once per tick in step() (never recursively); read them here.
-        case GateKind::MilestoneHolds: return (g.item < kMaxMilestones) && st.ms_holds_now[g.item];
-        case GateKind::MilestoneLost:  return (g.item < kMaxMilestones) && st.ms_lost[g.item];
+        // Milestone bits are pre-computed once per tick in step() (item_eff = the milestone index).
+        case GateKind::MilestoneHolds: return (item_eff < kMaxMilestones) && st.ms_holds_now[item_eff];
+        case GateKind::MilestoneLost:  return (item_eff < kMaxMilestones) && st.ms_lost[item_eff];
     }
     return false;
 }
@@ -165,7 +174,7 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
         }
     }
     if (m & F_HOLD) {
-        out.hold_item = s.hold_item;
+        out.hold_item = (s.hold_item_param >= 0) ? static_cast<std::uint16_t>(param_at(st, s.hold_item_param)) : s.hold_item;
         out.hold_slot = s.hold_slot_bits;
     }
     if (m & F_JUMP)   out.jump   = s.jump;    // HONORED since ABI v4 (jump@9 applied by the mod)
@@ -203,10 +212,14 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
         out.menu_arg    = s.menu_arg;
     }
     if (m & F_BYRESULT) {   // by-result actuation — written ONLY on the pulse edge (mod de-dupes by seq), 0 otherwise
-        out.craft_item  = fire ? s.craft_item  : 0u;
-        out.smelt_item  = fire ? s.smelt_item  : 0u;
-        out.curate_item = fire ? s.curate_item : 0u;
-        out.drop_item   = fire ? s.drop_item   : 0u;
+        const std::uint16_t craft  = (s.craft_item_param  >= 0) ? static_cast<std::uint16_t>(param_at(st, s.craft_item_param))  : s.craft_item;
+        const std::uint16_t smelt  = (s.smelt_item_param  >= 0) ? static_cast<std::uint16_t>(param_at(st, s.smelt_item_param))  : s.smelt_item;
+        const std::uint16_t curate = (s.curate_item_param >= 0) ? static_cast<std::uint16_t>(param_at(st, s.curate_item_param)) : s.curate_item;
+        const std::uint16_t drop   = (s.drop_item_param   >= 0) ? static_cast<std::uint16_t>(param_at(st, s.drop_item_param))   : s.drop_item;
+        out.craft_item  = fire ? craft  : 0u;
+        out.smelt_item  = fire ? smelt  : 0u;
+        out.curate_item = fire ? curate : 0u;
+        out.drop_item   = fire ? drop   : 0u;
     }
     return true;
 }
