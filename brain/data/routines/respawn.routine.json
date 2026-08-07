@@ -1,0 +1,27 @@
+{
+  "id": 4,
+  "name": "respawn",
+  "type": "coroutine",
+  "tier": 0,
+  "tags": ["meta"],
+  "params": [],
+  "doc": "Dead → click the DeathScreen respawn button. Mirrors MotionCatalog script_id::kRespawn (id 4).",
+  "risk": "safe",
+  "capability": "game_action",
+  "version": "1.0",
+  "body": {
+    "shape": "routinescript.v1",
+    "tick_bound": 80,
+    "steps": [
+      {
+        "label": "do_respawn",
+        "doc": "Arm only while actually dead, emit ONE respawn menu edge (mc.player.respawn()), succeed when the screen is gone. Mirrors ms:respawn s0 (max_ticks 40, F_MENU pulse RESPAWN, enter ScreenIs death, success ScreenNone).",
+        "timeout_ticks": 40,
+        "enter": { "kind": "screen_is", "screen": "death" },
+        "act": { "emit": "once", "menu": { "op": "respawn" } },
+        "success": { "kind": "screen_none" }
+      }
+    ]
+  },
+  "_note": "Made with my soul - Swately <3"
+}

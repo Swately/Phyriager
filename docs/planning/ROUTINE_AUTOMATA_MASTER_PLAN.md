@@ -108,3 +108,59 @@ measured. It does not claim MotionScript generalises cleanly; that is a hypothes
 would have to test. And it is explicitly sequenced **after** the agent has been seen running in the
 26.2 network-client architecture, because a routine layer over an unverified stack is scaffolding
 for a building nobody has watched stand up.
+
+## §9 — DECISION (2026-08-06): the §5 shape is chosen — "RoutineScript v1"
+
+The precondition in §8 is now MET (the agent ran live in 26.2: menu-primitive respawn works in-game,
+the brain drives the v5 grifo). The §5 search was run via ARCHITECTURE_ANALYSIS_PROTOCOL: a Fable
+tournament adversarially scored two candidates — **STRUCT-SEQ** (flat labeled step-list) and
+**GOAP-REMNANT** (milestone-lattice + selection), both generalisations of MotionScript, not pure
+HSM/BT/GOAP. A completion pass then judged pure HSM/BT **not worth a further scoring round** and
+synthesised the winner.
+
+**Decision: RoutineScript v1** — a flat, labeled step-list (the MotionScript spine, widened 8→24
+steps) + recovery organs + a bounded loop + four mandated fixes.
+
+**Why (decisive, ranked):**
+1. **Verifiability is the frozen top priority (§2), and the flattest shape verifies best** — STRUCT-SEQ
+   scored M1=5 with a proven-sound segment-charged tick bound; a general HSM digraph needs
+   reachability/livelock analysis to bound at all, an M1 tax.
+2. **Preemption (M2) has zero discriminating power** — it is an *executor* property (the urgency lease,
+   MotionScript.cpp:243-247), orthogonal to body shape; HSM/BT's classic preemption edge buys nothing.
+3. **HSM/BT's real payoffs are importable as flat grafts** — hierarchy's group-transition → flat
+   `guards` (O(1) orthogonal concerns under one lease); BT's loop decorator → a bounded `repeat`
+   construct — while their distinctive mechanisms (arbitrary predicate digraph; reactive tree
+   re-evaluation that duplicates the arbiter — the §5 warning) tax verifiability. Neither beats the
+   flat frontier under the frozen priority ordering.
+
+**Composition:** STRUCT-SEQ spine (labeled steps, enter/success/abort triple, mandatory timeout, honest
+abort, the channel-wall pulse discipline, the preemption lease — all verbatim from MotionScript) +
+GOAP-REMNANT organs (`guards`, `milestones` = perception-audited verified-expectation bits that
+self-clear on divergence → edge-free recovery, `satisfied_when` skip, the static slot-sweep check,
+named deadlock-abort, 4-bit-packed budgets) + one BT graft (bounded `repeat` — solves multi-slot
+chest deposit as ONE step) + **four fixes**: (a) **`arrived_within`** replaces the broken `PosWithin`
+(capture the target position ONCE at step arm; `PosWithin` is a verified bug — MotionScript.cpp:116-119
+computes the constant `-move_x`, and `apply_fields` re-bases the target every tick); (b) **by-result
+payload channels** (`craft_item`/`smelt_item`/`curate_item`/`drop_item`) so craft/smelt are reachable
+(GOAP-REMNANT's FATAL was a MotionStep-verbatim payload with no such field); (c) **labels, not numeric
+indices**, for jump targets (edit-stable under the repair loop); (d) **`emit:"once"`** — the single
+de-duped click idiom (the T=2 folklore) promoted to a first-class contract.
+
+**The concrete body sub-schema** lands in `brain/data/routines/routine.schema.json` (the envelope is
+unchanged); the shape-aware half of the validator (label resolution, leaf checks, param discipline,
+pulse discipline, slot sweep, **tick-bound recompute**, reachability) lands in `tools/validate_routine.py`.
+
+**Honest caveats (do not lose):**
+- **HSM/BT were REASONED against the two scorecards, NOT adversarially scored** — weaker evidence by
+  ARCHITECTURE_ANALYSIS_PROTOCOL's own standard. Mitigation: the body carries a `shape` discriminator
+  (`"routinescript.v1"`), so a future §5 can add a shape without rewriting anything.
+- The M3 (emittability) fixes (labels / `repeat` / `emit:once`) are **designed, not measured** — the
+  first live LLM-authoring run (P3) is the real test.
+- The **tick-bound formula's soundness for the composed construct set** (repeat × enter × guard-gotos)
+  is argued, not machine-checked — the validator needs a fuzz testbench (property: runtime ticks ≤
+  computed bound) before any routine is admitted.
+- This settles the **shape**; the **executor** (widening `motionscript::step` in C++ + the `PosWithin`
+  fix) is P1 and, being a coordinated C++ rebuild+redeploy, is checkpointed with the operator before it starts.
+
+This decision supersedes §5's "not yet decided" status; §5's candidate framing stands as the record of
+the search. Phases §6 renumber under it: P0 (format + validator) is in progress; P1 (executor) next.

@@ -1,0 +1,322 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "phyriager.routine.schema.v1",
+  "title": "Phyriager declarative routine — envelope + RoutineScript v1 body (P0)",
+  "_note": "ROUTINE_AUTOMATA_MASTER_PLAN P0 / COCKPIT §3.2. Types the metadata ENVELOPE and — as of the ROUTINE_AUTOMATA §5 shape decision — the automaton BODY shape 'RoutineScript v1': a flat, labelled step-list (a Mealy-style labelled FSM, generalising MotionScript from movement to general routines). The schema fixes the SHAPE; the shape-aware admission checks the schema alone cannot express (label/goto resolution, backward-budget, segment-charged tick-bound recompute, param discipline, reachability) live in tools/validate_routine.py. Made with my soul - Swately <3",
+  "$defs": {
+    "label_name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,22}$",
+      "description": "Step / milestone / guard label. All jump targets are labels, NEVER indices. <=23 chars so it fits the POD char[24] (+NUL)."
+    },
+    "param_ref": {
+      "type": "string",
+      "pattern": "^\\$[a-z][a-z0-9_]*$",
+      "description": "Reference to an envelope params[] entry, written $name. float->u16 coercion is FORBIDDEN (validator PARAM discipline): a float param may occupy only a float slot."
+    },
+    "num_or_param": {
+      "description": "A float slot: a literal number OR a $param reference.",
+      "oneOf": [
+        { "type": "number" },
+        { "$ref": "#/$defs/param_ref" }
+      ]
+    },
+    "uint_or_param": {
+      "description": "A uint slot (item_id / screen / count / index): a non-negative integer OR a $param reference. A float param here is rejected (float->u16 forbidden).",
+      "oneOf": [
+        { "type": "integer", "minimum": 0 },
+        { "$ref": "#/$defs/param_ref" }
+      ]
+    },
+    "gate": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "description": "A predicate over HONEST perception (or over a declared milestone). Every kind maps onto perception_fields.json (validator LEAF check).",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "none", "timeout_only",
+            "fall_dist_above", "fall_dist_below", "ground_below_within", "on_ground",
+            "speed_below", "arrived_within", "in_water", "not_in_water",
+            "air_below", "health_below", "food_above",
+            "inv_has", "inv_lacks", "holding_item",
+            "screen_is", "screen_not", "screen_any", "screen_none",
+            "milestone_holds", "milestone_lost"
+          ]
+        },
+        "a": {
+          "$ref": "#/$defs/num_or_param",
+          "description": "Threshold / radius for the numeric gates."
+        },
+        "item": {
+          "$ref": "#/$defs/uint_or_param",
+          "description": "Item-table id for inv_has / inv_lacks / holding_item."
+        },
+        "screen": {
+          "type": "string",
+          "enum": ["none", "crafting", "furnace", "inventory", "chest", "other", "death"],
+          "description": "Screen kind for screen_is / screen_not (shm::screen::*)."
+        },
+        "milestone": {
+          "$ref": "#/$defs/label_name",
+          "description": "Milestone name for milestone_holds / milestone_lost."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "enum": ["fall_dist_above", "fall_dist_below", "ground_below_within", "speed_below", "arrived_within", "air_below", "health_below", "food_above", "inv_has", "inv_lacks"] } } },
+          "then": { "required": ["a"] }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["inv_has", "inv_lacks", "holding_item"] } } },
+          "then": { "required": ["item"] }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["screen_is", "screen_not"] } } },
+          "then": { "required": ["screen"] }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["milestone_holds", "milestone_lost"] } } },
+          "then": { "required": ["milestone"] }
+        }
+      ]
+    },
+    "milestone": {
+      "type": "object",
+      "required": ["name", "holds_when"],
+      "additionalProperties": false,
+      "description": "A named latch a gate can test (milestone_holds / milestone_lost). Its holds_when MUST NOT be a milestone_* gate — no milestone-on-milestone (validator-enforced).",
+      "properties": {
+        "name": { "$ref": "#/$defs/label_name" },
+        "holds_when": { "$ref": "#/$defs/gate" },
+        "doc": { "type": "string" }
+      }
+    },
+    "guard": {
+      "type": "object",
+      "required": ["when", "do"],
+      "additionalProperties": false,
+      "description": "A body-wide interrupt: when `when` holds, `do` fires (abort, or a budgeted goto). Evaluated every tick, at every step.",
+      "properties": {
+        "name": { "$ref": "#/$defs/label_name" },
+        "when": { "$ref": "#/$defs/gate" },
+        "do": {
+          "oneOf": [
+            { "const": "abort" },
+            {
+              "type": "object",
+              "required": ["goto", "budget"],
+              "additionalProperties": false,
+              "properties": {
+                "goto": { "$ref": "#/$defs/label_name" },
+                "budget": { "type": "integer", "minimum": 1, "maximum": 15 }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "repeat": {
+      "type": "object",
+      "required": ["max"],
+      "additionalProperties": false,
+      "description": "Bounded re-execution of the owning step. `max` bounds the iterations (POD-capped at 54); `until` short-circuits; `slot_stride` sweeps a menu slot across iterations.",
+      "properties": {
+        "max": { "type": "integer", "minimum": 1, "maximum": 54 },
+        "count": { "$ref": "#/$defs/uint_or_param" },
+        "until": { "$ref": "#/$defs/gate" },
+        "slot_stride": { "type": "integer", "minimum": 0, "maximum": 53 }
+      }
+    },
+    "act": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "The RawCommand channels a step drives this tick. Every channel key maps onto permitted_actions.json (validator LEAF check). `emit` selects held vs de-duped-pulse vs single-shot.",
+      "properties": {
+        "emit": { "type": "string", "enum": ["hold", "pulse", "once"], "default": "hold" },
+        "attack": { "type": "integer", "enum": [0, 1] },
+        "use": { "type": "integer", "enum": [0, 1] },
+        "jump": { "type": "integer", "enum": [0, 1] },
+        "sneak": { "type": "integer", "enum": [0, 1] },
+        "sprint": { "type": "integer", "enum": [0, 1, 2] },
+        "yaw": { "$ref": "#/$defs/num_or_param" },
+        "pitch": { "$ref": "#/$defs/num_or_param" },
+        "move": {
+          "type": "object",
+          "required": ["dx", "dz"],
+          "additionalProperties": false,
+          "properties": {
+            "dx": { "$ref": "#/$defs/num_or_param" },
+            "dz": { "$ref": "#/$defs/num_or_param" }
+          }
+        },
+        "hold_item": { "$ref": "#/$defs/uint_or_param" },
+        "hold_slot_bits": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "menu": {
+          "type": "object",
+          "required": ["op"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "type": "string", "enum": ["respawn", "click", "close"] },
+            "slot": { "$ref": "#/$defs/uint_or_param" },
+            "button": { "type": "integer", "enum": [0, 1] },
+            "click": { "type": "string", "enum": ["pickup", "quick_move", "swap", "clone", "throw", "quick_craft", "pickup_all"] },
+            "arg": { "$ref": "#/$defs/uint_or_param" }
+          }
+        },
+        "craft_item": { "$ref": "#/$defs/uint_or_param" },
+        "smelt_item": { "$ref": "#/$defs/uint_or_param" },
+        "curate_item": { "$ref": "#/$defs/uint_or_param" },
+        "drop_item": { "$ref": "#/$defs/uint_or_param" },
+        "say": { "type": "string", "maxLength": 63 },
+        "inspect": { "type": "integer", "enum": [0, 1] },
+        "map_range": { "type": "integer", "minimum": 0, "maximum": 24 }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["label", "timeout_ticks", "success"],
+      "additionalProperties": false,
+      "description": "One labelled state. Mandatory per-step timeout + a success gate; optional enter/abort/satisfied_when gates, an act, a repeat, and labelled success/fail transitions.",
+      "properties": {
+        "label": { "$ref": "#/$defs/label_name" },
+        "doc": { "type": "string" },
+        "timeout_ticks": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "satisfied_when": { "$ref": "#/$defs/gate" },
+        "enter": { "$ref": "#/$defs/gate" },
+        "success": { "$ref": "#/$defs/gate" },
+        "abort": { "$ref": "#/$defs/gate" },
+        "act": { "$ref": "#/$defs/act" },
+        "repeat": { "$ref": "#/$defs/repeat" },
+        "on_success": {
+          "default": "next",
+          "oneOf": [
+            { "type": "string", "enum": ["next", "done", "fail"] },
+            {
+              "type": "object",
+              "required": ["goto"],
+              "additionalProperties": false,
+              "properties": {
+                "goto": { "$ref": "#/$defs/label_name" },
+                "budget": { "type": "integer", "minimum": 1, "maximum": 15 }
+              }
+            }
+          ]
+        },
+        "on_fail": {
+          "default": "abort",
+          "oneOf": [
+            { "const": "abort" },
+            {
+              "type": "object",
+              "required": ["goto"],
+              "additionalProperties": false,
+              "properties": {
+                "goto": { "$ref": "#/$defs/label_name" },
+                "budget": { "type": "integer", "minimum": 1, "maximum": 15 }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "type": "object",
+  "required": [
+    "id", "name", "type", "tier", "tags", "params",
+    "doc", "risk", "capability", "version", "body"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Stable numeric routine id (the Playbook / MotionCatalog key, COCKPIT §3.2). Never reused."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "snake_case routine name; matches the <name> in <name>.routine.json."
+    },
+    "type": {
+      "type": "string",
+      "enum": ["primitive", "coroutine", "composite", "operator"],
+      "description": "Executor family: primitive=ToolRegistry tool; coroutine=MotionCatalog script; composite=WorldGraph goal/obtain plan; operator=OperatorInbox meta op (COCKPIT §3.2)."
+    },
+    "tier": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3,
+      "description": "Complexity tier 0..3 (0 = trivial one-shot; 3 = deep multi-stage). Orthogonal to `type`."
+    },
+    "tags": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["movement", "combat", "craft", "inventory", "nav", "social", "meta", "world"]
+      },
+      "description": "Domain labels for catalog filtering."
+    },
+    "params": {
+      "type": "array",
+      "description": "Formal parameters (mirrors MotionScriptDef p0/p1/p2 but named). May be empty.",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "doc"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "description": "parameter name" },
+          "kind": {
+            "type": "string",
+            "enum": ["int", "float", "bool", "string", "item_id", "block_id", "screen"],
+            "description": "value domain of the parameter"
+          },
+          "default": {
+            "description": "default value (any JSON type, or null for required-at-call)"
+          },
+          "doc": { "type": "string", "description": "one-line human description" }
+        }
+      }
+    },
+    "doc": {
+      "type": "string",
+      "description": "One-line human description of what the routine does."
+    },
+    "risk": {
+      "type": "string",
+      "enum": ["safe", "reversible", "destructive"],
+      "description": "safe=no world mutation; reversible=undoable world change; destructive=permanent/hazardous."
+    },
+    "capability": {
+      "type": "string",
+      "description": "Coarse capability tag mirroring ToolDescriptor CapabilityTag (e.g. game_action | game_perception | meta). The routine may not exceed it (COCKPIT §6 capability-bounding)."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+(\\.\\d+)?$",
+      "description": "Routine version (semver-ish). The routine file itself is <name>.routine.json; this field carries the version the data-table <name>_<ver>.json convention keeps in the filename."
+    },
+    "body": {
+      "type": "object",
+      "required": ["shape", "steps", "tick_bound"],
+      "additionalProperties": false,
+      "description": "The RoutineScript v1 automaton: a flat labelled step-list (ROUTINE_AUTOMATA §5 decision).",
+      "properties": {
+        "shape":      { "const": "routinescript.v1" },
+        "tick_bound": { "type": "integer", "minimum": 1, "maximum": 6000, "description": "Author-declared worst-case brain-tick bound; the validator RECOMPUTES (segment-charging) and rejects on mismatch. 6000 = 5 min @20Hz." },
+        "milestones": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/milestone" } },
+        "guards":     { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/guard" } },
+        "steps":      { "type": "array", "minItems": 1, "maxItems": 24, "items": { "$ref": "#/$defs/step" } }
+      }
+    },
+    "_note": {
+      "type": "string",
+      "description": "Authorship / free-note field (JSON has no comments)."
+    }
+  }
+}

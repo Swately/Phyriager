@@ -143,10 +143,17 @@ OFFSETS_V4 = {
     },
 }
 
+# ABI v5 — RawCommand grew 112->120 (the menu-verb channel, MENU_PRIMITIVE_MASTER_PLAN), which bumped the
+# SHARED kChannelVersion to 5. RawPerception is UNCHANGED from v4 (still 2904 B), so the v5 perception layout
+# IS the v4 layout — only the header version NUMBER differs. Clone V4, relabel 5. Without this the bridge
+# REFUSES the live v5 perception grifo ("ABI version 5 unsupported") and the whole perception stream goes dark.
+OFFSETS_V5 = dict(OFFSETS_V4)
+OFFSETS_V5['version'] = 5
+
 # Version → profile. The perception reader auto-detects the live grifo's ABI (header version field) and
-# selects the matching layout, so ONE bridge serves both the v3 grifo (still live pre-Ola-3 restart) and
-# the v4 grifo (after the coordinated jar+dll+brain relaunch). Frame/localmap ABIs are version-independent.
-PROFILES = {3: OFFSETS_V3, 4: OFFSETS_V4}
+# selects the matching layout, so ONE bridge serves the v3, v4, and v5 grifos (v5 perception is byte-identical
+# to v4). Frame/localmap ABIs are version-independent (frame v1 / localmap v2).
+PROFILES = {3: OFFSETS_V3, 4: OFFSETS_V4, 5: OFFSETS_V5}
 SUPPORTED_ABI = tuple(sorted(PROFILES))
 
 # Standing / sneaking eye height (MC 1.20+). The mod raycasts from p.getEyePosition();

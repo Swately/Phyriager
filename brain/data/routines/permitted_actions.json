@@ -1,0 +1,39 @@
+{
+  "_schema": "phyriager.permitted_actions.v1",
+  "_note": "The CLOSED actuation set a routine body MAY emit (ROUTINE_AUTOMATA §2 verifiability: 'check every action is in the permitted primitive set'). Derived first-hand, no invention, from four ground-truth sources: RawCommand fields + FrameHi/menu (ShmChannels.hpp), MotionScript FieldBit enum (MotionScript.hpp), the ToolRegistry GAME_ACTION tools (ToolCatalog.cpp / ActionTranslator.cpp), and the ABI v5 menu verbs (menu_op::*). `source` names the ground-truth origin. The validator's leaf-check accepts only these `action` names. Made with my soul - Swately <3",
+  "version": "1.0",
+  "actions": [
+    { "action": "F_ATTACK", "source": "motionscript-fieldbit", "doc": "Hold attack (mine / fight). RawCommand.attack. FieldBit 1<<0." },
+    { "action": "F_USE",     "source": "motionscript-fieldbit", "doc": "Hold use (place / interact / right-click). RawCommand.use. FieldBit 1<<1." },
+    { "action": "F_MOVE",    "source": "motionscript-fieldbit", "doc": "Walk toward a world target with auto-yaw. RawCommand.has_move + move_x + move_z. FieldBit 1<<2." },
+    { "action": "F_JUMP",    "source": "motionscript-fieldbit", "doc": "Hold jump (honored since ABI v4). RawCommand.jump. FieldBit 1<<3." },
+    { "action": "F_YAW",     "source": "motionscript-fieldbit", "doc": "Set camera yaw. RawCommand.yaw. FieldBit 1<<4." },
+    { "action": "F_PITCH",   "source": "motionscript-fieldbit", "doc": "Set camera pitch. RawCommand.pitch. FieldBit 1<<5." },
+    { "action": "F_HOLD",    "source": "motionscript-fieldbit", "doc": "Force-hold a hotbar/inventory item before mine/attack/place. RawCommand.hold_item + hold_slot. FieldBit 1<<6." },
+    { "action": "F_SNEAK",   "source": "motionscript-fieldbit", "doc": "Hold sneak (shift). RawCommand.sneak (ABI v4 @29). FieldBit 1<<7." },
+    { "action": "F_SPRINT",  "source": "motionscript-fieldbit", "doc": "Sprint control (00 heuristic / 01 force ON / 10 veto OFF). RawCommand.sprint (ABI v4 @30). FieldBit 1<<8." },
+    { "action": "F_MENU",    "source": "motionscript-fieldbit", "doc": "Emit one atomic menu verb on a pulse edge. RawCommand.menu_op + menu_slot/menu_button/menu_click/menu_arg (ABI v5). FieldBit 1<<9." },
+
+    { "action": "walk",         "source": "rawcommand-field", "doc": "Hold 'forward' (raw, not target-seeking). RawCommand.walk @8." },
+    { "action": "say",          "source": "rawcommand-field", "doc": "Narrate the decision into MC chat. RawCommand.say[64] @32." },
+    { "action": "craft",        "source": "rawcommand-field", "doc": "Execute a fixed recipe:: enum this command (PLANKS/STICKS/TABLE/…). RawCommand.craft @96." },
+    { "action": "smelt_item",   "source": "rawcommand-field", "doc": "Smelt-by-result: item-table id of the ingot/result; mod runs a real furnace cook. RawCommand.smelt_item @104." },
+    { "action": "curate_item",  "source": "rawcommand-field", "doc": "Ensure this item_id is in the hotbar (gated by hold_slot 0x20). RawCommand.curate_item @106." },
+    { "action": "drop_item",    "source": "rawcommand-field", "doc": "Drop ONE stack of this item_id to free a slot. RawCommand.drop_item @108." },
+    { "action": "inspect",      "source": "rawcommand-field", "doc": "Capture a hi-res INSPECT frame this tick (stop-and-look). RawCommand.inspect @98." },
+    { "action": "map_range",    "source": "rawcommand-field", "doc": "Request the localmap.v1 ACTIVE radius this command (dynamic spatial attention). RawCommand.map_range @103." },
+
+    { "action": "menu:respawn", "source": "menu-verb", "doc": "Dead → mc.player.respawn() (the DeathScreen button). menu_op::RESPAWN=1." },
+    { "action": "menu:click",   "source": "menu-verb", "doc": "handleContainerInput(slot,button,click) against the OPEN menu; QUICK_MOVE = shift-click stack. menu_op::CLICK=2." },
+    { "action": "menu:close",   "source": "menu-verb", "doc": "mc.player.closeContainer(). menu_op::CLOSE=3." },
+
+    { "action": "move_to",       "source": "tool", "doc": "Move player to world-space (x,y,z). ToolRegistry GAME_ACTION; ActionTranslator kActionMoveTo." },
+    { "action": "break_block",   "source": "tool", "doc": "Break the block at grid (x,y,z) and drop it to inventory. ToolRegistry GAME_ACTION; kActionBreakBlock." },
+    { "action": "place_block",   "source": "tool", "doc": "Place a block at grid (x,y,z). ToolRegistry GAME_ACTION; kActionPlaceBlock." },
+    { "action": "look_at",       "source": "tool", "doc": "Set camera yaw/pitch. ToolRegistry GAME_ACTION; kActionLookAt." },
+    { "action": "attack_entity", "source": "tool", "doc": "Attack the entity with the given id. ToolRegistry GAME_ACTION; kActionAttack." },
+    { "action": "craft_item",    "source": "tool", "doc": "Craft items by recipe_id/result. ToolRegistry GAME_ACTION (kActionCraft), backed by RawCommand.craft_item @100 for craft-by-result." },
+    { "action": "send_chat",     "source": "tool", "doc": "Broadcast a chat message (text out-of-band). ToolRegistry GAME_ACTION; kActionChat (actuates via RawCommand.say)." },
+    { "action": "sleep_in_bed",  "source": "tool", "doc": "Sleep until dawn (requires BED within reach). ToolRegistry GAME_ACTION; kActionSleep." }
+  ]
+}

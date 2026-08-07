@@ -75,7 +75,10 @@ enum class GateKind : std::uint8_t {
     GroundBelowWithin,  // the centre-down vision ray dist <= a AND finite (< kRayMax): ground in place-range
     OnGroundInferred,   // on_ground!=0 OR |delta-y| < eps sustained (M ticks) — landed
     SpeedBelow,         // horizontal speed sqrt(vx^2+vz^2) < a
-    PosWithin,          // horiz dist from (px,pz) to the step's (move_x,move_z) <= a  (arrival)
+    ArrivedWithin,      // horiz dist from (px,pz) to the target CAPTURED at step arm <= a (arrival).
+                        // Fixes the retired PosWithin bug (it compared a CONSTANT offset, never real arrival,
+                        // while apply_fields re-based the target every tick — a moving carrot). Needs a step
+                        // with F_MOVE + capture_move=1 (the executor snapshots px+move_x,pz+move_z once at arm).
     InWater,            // in_water != 0
     NotInWater,         // in_water == 0
     AirBelow,           // vitals.air < a  (drowning self-check)
@@ -118,6 +121,9 @@ struct MotionStep {
     std::uint16_t field_mask = 0u;   // FieldBit OR — the fields this step drives
     std::uint8_t  attack = 0u, use = 0u, has_move = 0u, jump = 0u;   // commanded values (masked)
     std::uint8_t  sneak = 0u, sprint = 0u;   // ABI v4 masked values (F_SNEAK/F_SPRINT; default 0 = inert)
+    std::uint8_t  capture_move = 0u;         // F_MOVE mode: 1 = capture the ABSOLUTE target (px+move_x, pz+move_z)
+                                             // ONCE at arm and drive it FIXED (walk-to-a-point; pairs with
+                                             // ArrivedWithin). 0 = re-base relative each tick (kite/push; default).
     float         yaw = 0.0f, pitch = 0.0f, move_x = 0.0f, move_z = 0.0f;
     std::uint16_t hold_item      = 0u;   // item-table id to hold (F_HOLD)
     std::uint8_t  hold_slot_bits = 0u;   // RawCommand.hold_slot bits (F_HOLD; 0 = none)
@@ -156,6 +162,9 @@ struct MotionScriptState {
     // delta / inference references (captured at step entry):
     float         ref_y = 0.0f;          // y when the step armed (delta-y gates)
     float         last_y = 0.0f;         // previous tick y (OnGroundInferred inference)
+    float         move_tx = 0.0f;        // ABSOLUTE move target x captured at arm (capture_move steps)
+    float         move_tz = 0.0f;        // ABSOLUTE move target z captured at arm
+    bool          move_captured = false; // a target has been captured for the CURRENT step (reset on step change)
     std::uint16_t ground_ticks = 0u;     // consecutive ticks with |delta-y| < eps
     bool          entered = false;       // the enter gate has fired for this step
     // pulse spacing (the channel wall):

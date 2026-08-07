@@ -1,9 +1,52 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
-**Stamped:** 2026-08-06, post-compaction resume (operator AFK, no system access). This file is the
-live thread carrier (MENTAL_SNAPSHOT_PROTOCOL); supersedes nothing, expires when the next snapshot does.
+**Stamped:** 2026-08-06 night (Mexico City). This file is the live thread carrier
+(MENTAL_SNAPSHOT_PROTOCOL); supersedes nothing, expires when the next snapshot does.
 
-## THIS SESSION (resume): MENU PRIMITIVE P1 (respawn) — IMPLEMENTED, mod verified, C++ + deploy pending
+## LATEST STATE (2026-08-06 night — supersedes the dated sections below)
+
+The whole v5 stack is **LIVE and verified** on the OMEN. This session shipped a lot:
+
+1. **MENU PRIMITIVE P1 (respawn) — DONE + LIVE-VERIFIED.** ABI v5 menu channel + kRespawn routine +
+   SEAM 1. Brain compiles (MinGW g++ 16.1.0 + Ninja from the TOP-LEVEL CMakeLists; toolchain was
+   never missing, just off-PATH in winget dirs), ctest 84/85 (the 1 = pre-existing G-11). Committed
+   `74cef38`. Deployed to the OMEN + **operator confirmed respawn works in-game.** PVP is ON on the
+   server. The brain is driving live (v5 grifo handshake good).
+2. **SMB file bridge `.33`↔OMEN** — `\\192.168.100.63\PhyriagerShare` ↔ `C:\PhyriagerShare`, account
+   `physhare` (low-priv), cred in `.33` Credential Manager (see [[phyriager-live-topology]]). This is
+   how deploys ship now. GOTCHA (bit twice): `schtasks /end` orphans the child proc — `taskkill` it
+   then `/run` once, or a stale process serves old code.
+3. **P0 view fix (ABI v5)** — `bridge.py` capped at v4 and REFUSED the v5 perception grifo; added
+   `OFFSETS_V5` (= v4 layout, version 5). Deployed; view serves v5 live at `:8877`.
+4. **COCKPIT** (`docs/planning/COCKPIT_MASTER_PLAN.md`, T2, name ACCEPTED) — the operator-control +
+   live-view surface: **Playbook** (routine catalog) + **Dashboard** (the view) + **Control bus**
+   (OperatorInbox extended). Keystone: LLM+human drive at the ROUTINE level (not tick — the tool call
+   != executed action). Surprise: the view already has SSE; most plumbing exists. Reuse/build split
+   in the doc. `docs/reference/REPO_MAP.md` = the full where-is-everything inventory.
+5. **Routine format standardization = ROUTINE_AUTOMATA P0** (the operator's own Aug-5 plan; its
+   precondition "agent seen running in 26.2" is now MET). Opus-5 agent built + I VERIFIED the
+   shape-independent half: `brain/data/routines/` (routine.schema.json envelope [body opaque],
+   permitted_actions.json [29], perception_fields.json [43], respawn/chop_tree stubs) +
+   `tools/validate_routine.py` (2/2 PASS). Home = `brain/data/routines/`, one `<name>.routine.json`
+   per routine, typed {type: primitive|coroutine|composite|operator; tier 0-3; tags; risk; …}.
+6. **§5 automaton-shape decision** (ROUTINE_AUTOMATA §5, via ARCHITECTURE_ANALYSIS_PROTOCOL) — a Fable
+   tournament scored 2 candidates (STRUCT-SEQ flat-list; GOAP-REMNANT milestone-selection — both
+   MotionScript generalizations, NOT pure HSM/BT/GOAP) then the orchestrator hit the 5h limit before
+   synthesizing. RELAUNCHED a Fable completion agent (fed the 2 scorecards) after the limit reset.
+   **Both adversaries confirmed: PosWithin is BROKEN in the real MotionScript** (arrival never
+   measured) — fix it with the executor once §5 defines capture-at-arm arrival semantics.
+7. **CLIENT-RESTART tooling** — `PhyriagerClient` scheduled task (session-1, cloned from PhyriagerBrain)
+   + `.minecraft\tools\restart_client{,_launch}.bat` (replays the captured MC javaw command; cmd saved
+   at `C:\PhyriagerShare\mc_launch_cmd.txt`). BUILT, NOT yet test-relogged (awaiting operator OK — a
+   test relogs the live bot). Viable: MC launch cmd is self-contained (absolute paths, baked offline auth).
+
+**PENDING operator decisions:** (a) test the client-restart relog now? (b) the §5 result → finalize the
+routine body format. **NEXT after §5:** write the routine.schema.json body sub-schema + the executor
+(generalize MotionScript, fix PosWithin) + the body-aware validator; then Cockpit P1 (Playbook visible).
+
+---
+
+## (earlier this session) MENU PRIMITIVE P1 (respawn) — now DONE + LIVE (see LATEST above)
 
 Built the ABI v5 menu-verb channel + the kRespawn MotionScript routine (design =
 `docs/planning/MENU_PRIMITIVE_MASTER_PLAN.md`, T1, grounded in a 4-way code map + `javap` vs the

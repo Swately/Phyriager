@@ -365,6 +365,60 @@ void test_zero_alloc() {
 
 } // namespace
 
+// ── (j) ArrivedWithin — capture-at-arm arrival (the PosWithin-bug fix, ROUTINE_AUTOMATA §5 fix 1) ──
+void test_arrived_within() {
+    // One-step "walk to a fixed point": F_MOVE + capture_move, success = ArrivedWithin(1.5 blocks).
+    ms::MotionCatalog cat; cat.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat.defs[cat.n]; d = ms::MotionScriptDef{};
+        d.id = 900u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 100u; s0.field_mask = ms::F_MOVE; s0.has_move = 1u;
+        s0.capture_move = 1u;                 // snapshot the ABSOLUTE target once at arm
+        s0.move_x = 10.0f; s0.move_z = 0.0f;  // target = arm_pos + (10, 0)
+        s0.success = { ms::GateKind::ArrivedWithin, 1.5f, 0.0f, 0u };
+        ++cat.n;
+    }
+    ms::MotionScriptState st{};
+    check(ms::activate(cat, 900u, /*lease*/50.0f, 0, 0, 0, st), "arrived: activate ok");
+
+    sh::RawCommand cmd{};
+    sh::RawPerception p = blank_perc(); p.px = 100.0f; p.pz = 0.0f;
+    ms::StepResult r = ms::step(cat, p, 0.0f, st, cmd, nullptr);   // arm at px=100 → capture target (110,0)
+    check(r.outcome == ms::ScriptOutcome::Running, "arrived: running after arm");
+    check(std::fabs(cmd.move_x - 110.0f) < 0.01f, "arrived: drives the CAPTURED target x=110 (not re-based)");
+
+    p.px = 105.0f;                                                  // agent walks toward it
+    r = ms::step(cat, p, 0.0f, st, cmd, nullptr);
+    check(std::fabs(cmd.move_x - 110.0f) < 0.01f, "arrived: target stays FIXED at 110 as agent moves (no moving carrot)");
+    check(r.outcome == ms::ScriptOutcome::Running, "arrived: still walking (dist 5 > 1.5)");
+
+    p.px = 109.0f;                                                  // within 1.5 of 110
+    r = ms::step(cat, p, 0.0f, st, cmd, nullptr);
+    check(r.outcome == ms::ScriptOutcome::Succeeded, "arrived: Succeeded when within 1.5 of the captured target");
+
+    // Contrast: capture_move=0 keeps the RELATIVE re-base (the default; kite/push scripts rely on it).
+    ms::MotionCatalog cat2; cat2.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat2.defs[cat2.n]; d = ms::MotionScriptDef{};
+        d.id = 901u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 100u; s0.field_mask = ms::F_MOVE; s0.has_move = 1u;
+        s0.capture_move = 0u; s0.move_x = 10.0f;
+        s0.success = { ms::GateKind::TimeoutOnly, 0.0f, 0.0f, 0u };
+        ++cat2.n;
+    }
+    ms::MotionScriptState st2{}; ms::activate(cat2, 901u, 50.0f, 0, 0, 0, st2);
+    sh::RawCommand cmd2{}; sh::RawPerception q = blank_perc(); q.px = 100.0f;
+    ms::step(cat2, q, 0.0f, st2, cmd2, nullptr);
+    check(std::fabs(cmd2.move_x - 110.0f) < 0.01f, "no-capture: re-bases to px+10 = 110");
+    q.px = 200.0f;
+    ms::step(cat2, q, 0.0f, st2, cmd2, nullptr);
+    check(std::fabs(cmd2.move_x - 210.0f) < 0.01f, "no-capture: target FOLLOWS the agent (px+10 = 210) — relative default preserved");
+
+    std::puts("test_arrived_within OK");
+}
+
 int main() {
     test_catalog();
     test_cooldowns();
@@ -374,6 +428,7 @@ int main() {
     test_descent_guard();
     test_preemption();
     test_zero_alloc();
+    test_arrived_within();
     if (failures == 0) std::fprintf(stdout, "\nALL MOTIONSCRIPT TESTS PASSED\n");
     else               std::fprintf(stderr, "\n%d MOTIONSCRIPT TEST(S) FAILED\n", failures);
     return failures == 0 ? 0 : 1;

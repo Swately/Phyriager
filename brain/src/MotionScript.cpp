@@ -27,7 +27,7 @@ const char* gate_name(GateKind k) noexcept {
         case GateKind::GroundBelowWithin: return "GroundBelowWithin";
         case GateKind::OnGroundInferred:  return "OnGroundInferred";
         case GateKind::SpeedBelow:        return "SpeedBelow";
-        case GateKind::PosWithin:         return "PosWithin";
+        case GateKind::ArrivedWithin:     return "ArrivedWithin";
         case GateKind::InWater:           return "InWater";
         case GateKind::NotInWater:        return "NotInWater";
         case GateKind::AirBelow:          return "AirBelow";
@@ -95,7 +95,7 @@ constexpr int kCentreRay = (shm::RawPerception::kVisRows / 2) * shm::RawPercepti
 }
 
 // Evaluate a gate against perception + the live executor state (for delta/inference gates + the
-// step's own move target, used by PosWithin). Returns true = the predicate holds.
+// target captured at arm, used by ArrivedWithin). Returns true = the predicate holds.
 [[nodiscard]] bool gate_holds(const GateSpec& g, const shm::RawPerception& p,
                               const MotionScriptState& st, const MotionStep& step) noexcept {
     switch (g.kind) {
@@ -113,9 +113,12 @@ constexpr int kCentreRay = (shm::RawPerception::kVisRows / 2) * shm::RawPercepti
             // NOT count in_water (a swimmer is not "on ground" — swim_out needs NotInWater instead).
             return (p.on_ground != 0u) || (st.ground_ticks >= kGroundTicks);
         case GateKind::SpeedBelow:  return horiz_speed(p) < g.a;
-        case GateKind::PosWithin: {
-            const float dx = p.px - (p.px + step.move_x);   // target is px+move_x (relative offset)
-            const float dz = p.pz - (p.pz + step.move_z);
+        case GateKind::ArrivedWithin: {
+            // Honest arrival: distance to the target CAPTURED ONCE at step arm (st.move_tx/tz), NOT a
+            // re-based offset. Until the step arms + captures (capture_move), there is no target → not arrived.
+            if (!st.move_captured) return false;
+            const float dx = p.px - st.move_tx;
+            const float dz = p.pz - st.move_tz;
             return std::sqrt(dx * dx + dz * dz) <= g.a;
         }
         case GateKind::InWater:     return p.in_water != 0u;
@@ -147,8 +150,13 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
     if (m & F_PITCH) out.pitch = s.pitch;
     if (m & F_MOVE) {
         out.has_move = s.has_move;
-        out.move_x   = p.px + s.move_x;   // move_x/move_z are RELATIVE offsets from the current pos
-        out.move_z   = p.pz + s.move_z;
+        if (s.capture_move && st.move_captured) {
+            out.move_x = st.move_tx;      // walk toward the FIXED target snapshotted at arm (ArrivedWithin)
+            out.move_z = st.move_tz;
+        } else {
+            out.move_x = p.px + s.move_x; // RELATIVE offset re-based each tick (kite/push — the default)
+            out.move_z = p.pz + s.move_z;
+        }
     }
     if (m & F_HOLD) {
         out.hold_item = s.hold_item;
@@ -266,6 +274,11 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
         const bool enter_ok = (cur.enter.kind == GateKind::None) || gate_holds(cur.enter, perc, st, cur);
         if (enter_ok) {
             st.entered = true; st.ticks_in_step = 0u; st.ref_y = perc.py;
+            if ((cur.field_mask & F_MOVE) && cur.capture_move) {   // snapshot the ABSOLUTE target ONCE at arm
+                st.move_tx = perc.px + cur.move_x;
+                st.move_tz = perc.pz + cur.move_z;
+                st.move_captured = true;
+            }
         } else {
             if (++st.enter_wait >= cur.max_ticks) {    // enter never fired within the step budget
                 end_script(st, prim, false, "enter-timeout", st.step, log, tick);
@@ -299,6 +312,7 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
         const std::uint8_t ended_step = st.step;
         ++st.step;
         st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u;
+        st.move_captured = false;   // the next step snapshots its own target at arm
         if (st.step >= def->n_steps) {              // last step done → the whole script succeeded
             end_script(st, prim, true, "success", ended_step, log, tick);
             res.outcome = ScriptOutcome::Succeeded; res.end_gate = cur.success.kind; res.end_step = ended_step;

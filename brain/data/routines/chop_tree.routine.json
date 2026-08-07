@@ -1,0 +1,66 @@
+{
+  "id": 5,
+  "name": "chop_tree",
+  "type": "coroutine",
+  "tier": 1,
+  "tags": ["world", "movement", "inventory"],
+  "params": [
+    { "name": "max_logs", "kind": "int", "default": 4, "doc": "Stop after breaking this many LOG blocks." },
+    { "name": "search_radius", "kind": "float", "default": 16.0, "doc": "How far to look for a tree, in blocks." }
+  ],
+  "doc": "Locate the nearest tree and break its logs until max_logs are collected. Future coroutine — not yet in MotionCatalog.",
+  "risk": "reversible",
+  "capability": "game_action",
+  "version": "1.0",
+  "body": {
+    "shape": "routinescript.v1",
+    "tick_bound": 2100,
+    "milestones": [
+      {
+        "name": "has_axe",
+        "holds_when": { "kind": "holding_item", "item": 1248 },
+        "doc": "A stone axe (item 1248) is in the main hand (gear[0]) — mining is worth starting."
+      }
+    ],
+    "guards": [
+      {
+        "name": "bail_low_health",
+        "when": { "kind": "health_below", "a": 6 },
+        "do": "abort"
+      }
+    ],
+    "steps": [
+      {
+        "label": "approach",
+        "doc": "Walk toward the captured tree offset and stop once within 1.5 blocks of the point captured at arm (arrived_within replaces the broken PosWithin).",
+        "timeout_ticks": 200,
+        "act": { "emit": "hold", "move": { "dx": 0, "dz": 8 }, "sprint": 1 },
+        "success": { "kind": "arrived_within", "a": 1.5 },
+        "on_success": "next",
+        "on_fail": "abort"
+      },
+      {
+        "label": "equip_axe",
+        "doc": "Force-hold the stone axe before mining; succeed once it is actually in hand.",
+        "timeout_ticks": 20,
+        "act": { "emit": "hold", "hold_item": 1248 },
+        "success": { "kind": "holding_item", "item": 1248 },
+        "on_success": "next",
+        "on_fail": "abort"
+      },
+      {
+        "label": "mine",
+        "doc": "Once the axe milestone holds, pulse attack to mine; short-circuit if already stocked; repeat up to 6 swings-with-checks until we hold max_logs; on timeout go back to approach (a new tree) with a bounded budget.",
+        "timeout_ticks": 40,
+        "enter": { "kind": "milestone_holds", "milestone": "has_axe" },
+        "satisfied_when": { "kind": "inv_has", "item": 894, "a": "$max_logs" },
+        "act": { "emit": "pulse", "attack": 1 },
+        "repeat": { "max": 6, "until": { "kind": "inv_has", "item": 894, "a": "$max_logs" } },
+        "success": { "kind": "inv_has", "item": 894, "a": "$max_logs" },
+        "on_success": "done",
+        "on_fail": { "goto": "approach", "budget": 2 }
+      }
+    ]
+  },
+  "_note": "Made with my soul - Swately <3"
+}
