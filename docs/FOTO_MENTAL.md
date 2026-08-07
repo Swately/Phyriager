@@ -98,10 +98,48 @@ CLOSED.**
   seedLastIdFromResults pattern). Verified live: the next restart consumed ZERO acked lines, no
   new acks, no routine events. Caveat: clear inbox+outbox TOGETHER or neither. Test section (h).
 
-**NEXT (operator picks):** chest deposit/withdraw routine (MENU_PRIMITIVE P2 — LandmarkMemory as
-WorldGraph producer; re-read LandmarkMemory/WeightFn first), craft/smelt routines (P3, retire
-refuseCraft), Cockpit P4 (LLM operator loop via llm_router under SOCIAL_GUARD — which also owns
-real chat OUTPUT; the say field never reaches game chat, seam recorded above).
+## LATEST (2026-08-07 ~04:40 — THE BUILD-OUT IS COMPLETE; operator directs tests next)
+
+Operator directives absorbed: (1) bot survival state is NOT a work-priority signal — game state
+only; (2) MANUAL MODE exists because survival was preempting cockpit routines — remove the
+competition, not out-rank it; (3) the operator waits until everything is built, then directs.
+
+**All three parallel lanes landed + ONE coordinated deploy (brain+jar+routines, ~04:33):**
+- **Manual mode (c1575a3, LIVE):** ops manual/auto; SEAM-1-pattern standdown of reflex/survival/
+  homeostat/scan/explore/MLG + goal zeroed (why="manual"). Stays live: perception, inbox,
+  executor, respawn requester. Per-process (replay guard skips acked ops) — re-send after brain
+  restart. Verified live: pos frozen across 8 s. Dashboard has manual/auto/stop buttons.
+- **MOVE_ITEM verb + craft_planks (69d3fa2, LIVE):** menu_op::MOVE_ITEM=4 (brain names the ITEM,
+  mod resolves first slot — ensureHeldSlot precedent; javap-verified menu.slots/Slot.getItem).
+  MotionStep.menu_arg_param binds $param at runtime. craft_planks id 104: 2x2 click-craft, no
+  GUI, params $log_item/$planks_item/$count (defaults acacia 8/9/8). refuseCraft STAYS (old FSM
+  retired per its own banner). Smoke: run 104 → routine src:human → prim_s → honest abort@step0
+  (no logs held) — infra verified end-to-end without game-state luck.
+- **Chest agent (merged 09f239c):** chest_deposit 102 / chest_withdraw 103 (at-chest actuation;
+  approach stays in Base.cpp — no move-param binding exists) + LandmarkMemory stock_item/count +
+  WorldGraph::add_chest_producers() — DELIBERATELY UNWIRED into obtain() (its ladder would report
+  method=loot_chest while executing Mine — a telemetry lie; exact wiring spec in the agent's
+  report/commit d8c4050). Its guard finding: level-triggered guards + budget = deadlock-abort on
+  sustained conditions → cleanup guards are inexpressible (edge-triggered guard = missing
+  construct, recorded). 44 new test assertions across 3 suites.
+- **LLM operator loop (merged 9d70032):** tools/operator_loop.py — reads status/playbook/outbox,
+  ONE strict-JSON decision per cycle via llm_router, playbook-validated, at most one POST, audit
+  JSONL, --dry-run/--once/--model stub, 22/22 selftest + live dry-run proven. llm_router had a
+  SyntaxError since 94e4596 (could not import AT ALL) — fixed f55ff39. REAL model path not yet
+  run (no credentials in session; stub proven).
+- **Codegen hardening (bec59f3):** ALL unsupported $param positions fail LOUD now (yaw/pitch/
+  move.dx/dz/repeat.count/menu.slot) — the silent-drop seam the chest agent specified is closed.
+
+**Catalog live: 9 scripts (4 P0 + 5 routine.json 100-104); playbook serves 5+4; ctest 85/86
+(G-11 only; the agent's voyager_motion_test perf fail was worktree-build CPU contention).**
+MANUAL MODE IS ON right now; the bot stands idle awaiting the operator's direction.
+
+**Known-not-built (declared, prioritized by the operator later):** chest-producer wiring into
+obtain() (spec exists) · edge-triggered guards · move/slot param bindings (approach-by-param) ·
+double-chest slot handling · operator-loop real-model run (needs ANTHROPIC_API_KEY on the OMEN)
+· say→game-chat (social/guard layer) · smelt routine (MOVE_ITEM makes it expressible now).
+
+## (superseded) earlier 2026-08-07 states below
 
 ## (superseded) 2026-08-07 early — RoutineScript v1 PIPELINE COMPLETE; next = Cockpit control bus
 
