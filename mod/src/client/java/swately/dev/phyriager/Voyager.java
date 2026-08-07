@@ -274,7 +274,7 @@ public final class Voyager {
     public static final int OS_NONE=0, OS_CRAFTING=1, OS_FURNACE=2, OS_INVENTORY=3, OS_CHEST=4, OS_OTHER=5,
                            OS_DEATH=6;   // mirror of shm::screen::DEATH — the agent must know it is dead
     // ABI v5 — menu-verb ids (mirror of shm::menu_op::*). Atomic GUI actuation; the SEQUENCE lives brain-side.
-    public static final int MENU_NONE=0, MENU_RESPAWN=1, MENU_CLICK=2, MENU_CLOSE=3;
+    public static final int MENU_NONE=0, MENU_RESPAWN=1, MENU_CLICK=2, MENU_CLOSE=3, MENU_MOVE_ITEM=4;
     /** Last brain command sequence number — exposed to the client tick for de-dupe (e.g. PLACE).
      *  Written server-side in applyCommand; read client-side in PhyriagerClient. Volatile is
      *  sufficient: only one writer (server tick) and one reader (client tick). */
@@ -902,6 +902,31 @@ public final class Voyager {
             case MENU_CLOSE -> {
                 lp.closeContainer();
                 Phyriager.LOGGER.info("[Phyriager] menu: CLOSE");
+            }
+            case MENU_MOVE_ITEM -> {
+                // ABI v5 (MENU_PRIMITIVE P3): the brain names an ITEM (arg = canonical item-table id);
+                // resolve the FIRST menu slot holding it and execute the given click there. A slot
+                // LOOKUP, not decision logic (same precedent as ensureHeldSlot) — the SEQUENCE stays in
+                // the brain's routines; a routine cannot address items whose slot varies without this.
+                final AbstractContainerMenu menu = lp.containerMenu;
+                if (menu == null || mc.gameMode == null) return;
+                int found = -1;
+                for (int i = 0; i < menu.slots.size(); i++) {
+                    final ItemStack st = menu.slots.get(i).getItem();
+                    if (st.isEmpty()) continue;
+                    final String nm = BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+                    if (itemTable.getOrDefault(nm, 0) == arg) { found = i; break; }
+                }
+                if (found < 0) {
+                    Phyriager.LOGGER.info("[Phyriager] menu: MOVE_ITEM item_id={} not present in menu {} (no-op)",
+                            arg, menu.containerId);
+                    return;
+                }
+                final ContainerInput[] kinds = ContainerInput.values();
+                final ContainerInput ci = (click >= 0 && click < kinds.length) ? kinds[click] : ContainerInput.PICKUP;
+                mc.gameMode.handleContainerInput(menu.containerId, found, button, ci, lp);
+                Phyriager.LOGGER.info("[Phyriager] menu: MOVE_ITEM item_id={} -> slot {} btn={} type={} (menu {})",
+                        arg, found, button, ci, menu.containerId);
             }
             default -> Phyriager.LOGGER.warn("[Phyriager] menu: unknown op {}", op);
         }

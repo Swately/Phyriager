@@ -207,7 +207,8 @@ ACT_KEY_ACTION = {
     "craft_item": "craft_item", "smelt_item": "smelt_item", "curate_item": "curate_item",
     "drop_item": "drop_item", "say": "say", "inspect": "inspect", "map_range": "map_range",
 }
-MENU_OP_ACTION = {"respawn": "menu:respawn", "click": "menu:click", "close": "menu:close"}
+MENU_OP_ACTION = {"respawn": "menu:respawn", "click": "menu:click", "close": "menu:close",
+                  "move_item": "menu:move_item"}
 
 # act channels that MUST be single-edge (emit in {pulse, once}) — a menu click / craft / say is a
 # discrete event, never a held level (PULSE discipline).

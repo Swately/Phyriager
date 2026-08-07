@@ -217,7 +217,8 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
         out.menu_slot   = static_cast<std::uint8_t>(s.menu_slot + st.repeat_iter * s.slot_stride);   // multi-slot sweep
         out.menu_button = s.menu_button;
         out.menu_click  = s.menu_click;
-        out.menu_arg    = s.menu_arg;
+        out.menu_arg    = (s.menu_arg_param >= 0)                                   // MOVE_ITEM $item binding
+                        ? static_cast<std::uint16_t>(param_at(st, s.menu_arg_param)) : s.menu_arg;
     }
     if (m & F_BYRESULT) {   // by-result actuation — written ONLY on the pulse edge (mod de-dupes by seq), 0 otherwise
         const std::uint16_t craft  = (s.craft_item_param  >= 0) ? static_cast<std::uint16_t>(param_at(st, s.craft_item_param))  : s.craft_item;

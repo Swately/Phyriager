@@ -35,7 +35,7 @@ GATE_KIND_CPP = {
 }
 SCREEN_CPP = {"none": "NONE", "crafting": "CRAFTING", "furnace": "FURNACE", "inventory": "INVENTORY",
               "chest": "CHEST", "other": "OTHER", "death": "DEATH"}
-MENU_OP_CPP = {"respawn": "RESPAWN", "click": "CLICK", "close": "CLOSE"}
+MENU_OP_CPP = {"respawn": "RESPAWN", "click": "CLICK", "close": "CLOSE", "move_item": "MOVE_ITEM"}
 MENU_CLICK_CPP = {"pickup": "PICKUP", "quick_move": "QUICK_MOVE", "swap": "SWAP", "clone": "CLONE",
                   "throw": "THROW", "quick_craft": "QUICK_CRAFT", "pickup_all": "PICKUP_ALL"}
 ROUTING_LITERAL = {"next": "routing::NEXT", "done": "routing::DONE", "fail": "routing::FAIL", "abort": "routing::NEXT"}
@@ -139,10 +139,18 @@ def _emit_act(lines, sref, act, params_by_name):
     if isinstance(menu, dict):
         bits.append("ms::F_MENU")
         set("menu_op", f"sh::menu_op::{MENU_OP_CPP[menu['op']]}")
-        if "slot" in menu:   sl, _ = _uint_or_param(menu["slot"], params_by_name); set("menu_slot", sl)
+        if "slot" in menu:
+            sl, sl_p = _uint_or_param(menu["slot"], params_by_name)
+            if sl_p >= 0:
+                # No menu_slot_param exists in MotionStep — a $param here would silently emit 0.
+                raise GenError("menu.slot does not support $param (no runtime binding); use a literal")
+            set("menu_slot", sl)
         if "button" in menu: set("menu_button", f"{int(menu['button'])}u")
         if "click" in menu:  set("menu_click", f"sh::menu_click::{MENU_CLICK_CPP[menu['click']]}")
-        if "arg" in menu:    ag, _ = _uint_or_param(menu["arg"], params_by_name); set("menu_arg", ag)
+        if "arg" in menu:
+            ag, ag_p = _uint_or_param(menu["arg"], params_by_name)
+            set("menu_arg", ag)
+            if ag_p >= 0: set("menu_arg_param", str(ag_p))
     for chan in ("craft_item", "smelt_item", "curate_item", "drop_item"):
         if chan in act:
             if "ms::F_BYRESULT" not in bits: bits.append("ms::F_BYRESULT")

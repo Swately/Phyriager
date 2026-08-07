@@ -160,7 +160,7 @@
           "required": ["op"],
           "additionalProperties": false,
           "properties": {
-            "op": { "type": "string", "enum": ["respawn", "click", "close"] },
+            "op": { "type": "string", "enum": ["respawn", "click", "close", "move_item"] },
             "slot": { "$ref": "#/$defs/uint_or_param" },
             "button": { "type": "integer", "enum": [0, 1] },
             "click": { "type": "string", "enum": ["pickup", "quick_move", "swap", "clone", "throw", "quick_craft", "pickup_all"] },

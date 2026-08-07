@@ -324,6 +324,12 @@ inline constexpr std::uint8_t RESPAWN = 1u;   // dead → mc.player.respawn() (w
 inline constexpr std::uint8_t CLICK   = 2u;   // mc.gameMode.handleContainerInput(id, menu_slot, menu_button,
                                               //   ContainerInput[menu_click], player) — QUICK_MOVE = shift-click
 inline constexpr std::uint8_t CLOSE   = 3u;   // mc.player.closeContainer()
+inline constexpr std::uint8_t MOVE_ITEM = 4u; // the brain names an ITEM (menu_arg = canonical item-table
+                                              //   id); the mod resolves the FIRST menu slot holding it and
+                                              //   executes menu_button+menu_click there. A slot LOOKUP, not
+                                              //   decision logic (ensureHeldSlot precedent) — without it a
+                                              //   routine cannot address items whose slot varies. Additive
+                                              //   enum value: NO layout change, ABI stays v5.
 // OPEN is NOT a verb: right-clicking a chest/table is an ordinary F_USE pulse against the crosshair
 // block, gated for success by ScreenIs(shm::screen::CHEST). Kept out of the enum on purpose.
 } // namespace menu_op

@@ -26,6 +26,7 @@
     { "action": "menu:respawn", "source": "menu-verb", "doc": "Dead → mc.player.respawn() (the DeathScreen button). menu_op::RESPAWN=1." },
     { "action": "menu:click",   "source": "menu-verb", "doc": "handleContainerInput(slot,button,click) against the OPEN menu; QUICK_MOVE = shift-click stack. menu_op::CLICK=2." },
     { "action": "menu:close",   "source": "menu-verb", "doc": "mc.player.closeContainer(). menu_op::CLOSE=3." },
+    { "action": "menu:move_item", "source": "menu-verb", "doc": "The brain names an ITEM (menu_arg = item-table id); the mod resolves the first menu slot holding it and executes menu_button+menu_click there (slot lookup, not decision logic). menu_op::MOVE_ITEM=4." },
 
     { "action": "move_to",       "source": "tool", "doc": "Move player to world-space (x,y,z). ToolRegistry GAME_ACTION; ActionTranslator kActionMoveTo." },
     { "action": "break_block",   "source": "tool", "doc": "Break the block at grid (x,y,z) and drop it to inventory. ToolRegistry GAME_ACTION; kActionBreakBlock." },

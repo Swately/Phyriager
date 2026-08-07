@@ -145,7 +145,8 @@ struct MotionStep {
     std::uint8_t  menu_slot   = 0u;   // CLICK: target slot in the open menu (0..53)
     std::uint8_t  menu_button = 0u;   // CLICK: mouse button (0 left / 1 right)
     std::uint8_t  menu_click  = 0u;   // CLICK: shm::menu_click::* (QUICK_MOVE = shift-click stack)
-    std::uint16_t menu_arg    = 0u;   // CLICK/SWAP: secondary arg (SWAP hotbar source); else 0
+    std::uint16_t menu_arg    = 0u;   // CLICK/SWAP: secondary arg (SWAP hotbar source); MOVE_ITEM: item id
+    std::int8_t   menu_arg_param = -1; // menu_arg = (u16)params[menu_arg_param] when >= 0 (MOVE_ITEM $item)
     // ── repeat (RoutineScript v1 bounded loop) — the step re-arms up to repeat_max iterations ──
     std::uint8_t  repeat_max   = 0u;  // 0 = no repeat; else the STATIC iteration cap (the tick-bound charges it)
     std::uint8_t  repeat_count = 0u;  // runtime iterations (<= max; 0 = max). Clamped to max.

@@ -1,0 +1,57 @@
+{
+  "id": 104,
+  "name": "craft_planks",
+  "type": "coroutine",
+  "tier": 1,
+  "tags": ["inventory", "craft"],
+  "params": [
+    { "name": "log_item",    "kind": "int",   "default": 8, "doc": "Item-table id of the log to consume (default acacia_log=8)." },
+    { "name": "planks_item", "kind": "int",   "default": 9, "doc": "Item-table id of the planks produced (default acacia_planks=9)." },
+    { "name": "count",       "kind": "float", "default": 8, "doc": "Stop once the inventory holds this many planks." }
+  ],
+  "doc": "Craft planks from logs through the ALWAYS-AVAILABLE 2x2 inventory grid (container 0) by menu clicks — no GUI needs to open, no recipe book. MENU_PRIMITIVE P3 first click-craft: pick up the log stack (move_item), drop it into grid slot 1, shift-take planks from the result slot until the target count, shift-return leftover logs. Grid slot indices (result=0, grid=1-4) are vanilla InventoryMenu layout — general knowledge, verified live rather than by javap (runtime-constructed).",
+  "risk": "safe",
+  "capability": "game_action",
+  "version": "1.0",
+  "body": {
+    "shape": "routinescript.v1",
+    "tick_bound": 102,
+    "steps": [
+      {
+        "label": "grab_logs",
+        "doc": "Arm only when a log is actually held; pick the whole stack onto the cursor (mod resolves the slot).",
+        "timeout_ticks": 6,
+        "enter": { "kind": "inv_has", "item": "$log_item", "a": 1 },
+        "act": { "emit": "once", "menu": { "op": "move_item", "click": "pickup", "button": 0, "arg": "$log_item" } },
+        "success": { "kind": "timeout_only" },
+        "on_fail": "abort"
+      },
+      {
+        "label": "stack_to_grid",
+        "doc": "Drop the cursor stack into 2x2 grid slot 1 (result appears in slot 0).",
+        "timeout_ticks": 6,
+        "act": { "emit": "once", "menu": { "op": "click", "slot": 1, "button": 0, "click": "pickup" } },
+        "success": { "kind": "timeout_only" },
+        "on_fail": "abort"
+      },
+      {
+        "label": "take_planks",
+        "doc": "Shift-take planks from the result slot (move_item finds slot 0 first while the grid crafts); each take crafts the next batch. Repeat until the target count is held.",
+        "timeout_ticks": 8,
+        "act": { "emit": "pulse", "menu": { "op": "move_item", "click": "quick_move", "button": 0, "arg": "$planks_item" } },
+        "success": { "kind": "timeout_only" },
+        "repeat": { "max": 8, "until": { "kind": "inv_has", "item": "$planks_item", "a": "$count" } },
+        "on_fail": "abort"
+      },
+      {
+        "label": "clear_grid",
+        "doc": "Shift-return the leftover log stack from the grid (no-op if fully consumed). SUCCESS = the target planks count is actually held — the honest outcome gate.",
+        "timeout_ticks": 20,
+        "act": { "emit": "once", "menu": { "op": "move_item", "click": "quick_move", "button": 0, "arg": "$log_item" } },
+        "success": { "kind": "inv_has", "item": "$planks_item", "a": "$count" },
+        "on_fail": "abort"
+      }
+    ]
+  },
+  "_note": "Made with my soul - Swately <3"
+}
