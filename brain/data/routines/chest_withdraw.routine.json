@@ -27,20 +27,7 @@
   "version": "1.0",
   "body": {
     "shape": "routinescript.v1",
-    "tick_bound": 188,
-    "guards": [
-      {
-        "name": "bail_low_health",
-        "when": {
-          "kind": "health_below",
-          "a": 6
-        },
-        "do": {
-          "goto": "close_chest",
-          "budget": 1
-        }
-      }
-    ],
+    "tick_bound": 168,
     "steps": [
       {
         "label": "open_chest",
