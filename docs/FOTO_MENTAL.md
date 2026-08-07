@@ -139,6 +139,17 @@ obtain() (spec exists) · edge-triggered guards · move/slot param bindings (app
 double-chest slot handling · operator-loop real-model run (needs ANTHROPIC_API_KEY on the OMEN)
 · say→game-chat (social/guard layer) · smelt routine (MOVE_ITEM makes it expressible now).
 
+**~06:20 addendum (operator caught a manual leak live, fixed + shipped 40a986b):** three residual
+writers were ungated in manual — the FR-7 ODC cycle (the "Inspecting (panorama)..." the operator
+saw), INV-B hotbar curation, and the FR-6 planner inspect-hold. All gated now. And the operator's
+larger point shipped its first case: internal behaviors become cockpit routines — F_INSPECT
+(1<<11, holds RawCommand.inspect @98, zero mod change) + inspect_panorama id 105 (4 headings,
+INSPECT held). LIVE: run 105 → src:human → prim_e ok:1 success@step3 — the FIRST cockpit-run
+routine to SUCCEED. Manual stillness proven by the meter, not the eye: cps 0.000 (zero commands/s);
+the frozen say label + water-current drift on the un-commanded body are NOT drives (mv:0 aps:0).
+Codegen: say/map_range (admitted, no executor channel) now fail LOUD + an unknown-act-key
+catch-all — the silent-drop class is closed at the emitter. Catalog: 10 scripts (4 P0 + 6 JSON).
+
 ## (superseded) earlier 2026-08-07 states below
 
 ## (superseded) 2026-08-07 early — RoutineScript v1 PIPELINE COMPLETE; next = Cockpit control bus
