@@ -40,9 +40,44 @@ The whole v5 stack is **LIVE and verified** on the OMEN. This session shipped a 
    at `C:\PhyriagerShare\mc_launch_cmd.txt`). BUILT, NOT yet test-relogged (awaiting operator OK — a
    test relogs the live bot). Viable: MC launch cmd is self-contained (absolute paths, baked offline auth).
 
-**PENDING operator decisions:** (a) test the client-restart relog now? (b) the §5 result → finalize the
-routine body format. **NEXT after §5:** write the routine.schema.json body sub-schema + the executor
-(generalize MotionScript, fix PosWithin) + the body-aware validator; then Cockpit P1 (Playbook visible).
+## LATEST (2026-08-07 — RoutineScript v1 PIPELINE COMPLETE; next = Cockpit control bus)
+
+All decisions above RESOLVED. The full RoutineScript v1 pipeline is DONE, tested, committed (NOT yet
+deployed — batches with inc 8):
+
+- **Executor (brain/MotionScript.hpp/.cpp) — inc 1-7a, commits f6bcade 63794d1 b1c52ba 1b8a49a 2781965
+  f27a2f7 b5f58ae:** arrived_within (capture-at-arm; PosWithin retired), labels+routing (NEXT/DONE/FAIL/
+  GOTO + per-activation budgets → deadlock-abort; 24-step cap), guards[8] (every-tick, ABORT/GOTO+budget),
+  milestones[8] (ms_holds_now/was_held/lost; MilestoneHolds/Lost gates; item=index), satisfied_when skip,
+  repeat (repeat_max/count/until + slot_stride sweeps menu_slot), F_BYRESULT (craft/smelt/curate/drop @
+  pulse edge), emit modes (pulse: 0 hold/1 pulse/2 ONCE), $param binding (GateSpec a_param/item_param +
+  MotionStep *_param int8, -1=literal; param_at → p0/p1/p2). 17 test cases in voyager_motionscript_test;
+  ctest 84/85 (1 = pre-existing G-11); zero warnings. Build: top-level CMakeLists, MinGW+Ninja (see memory).
+- **Codegen (tools/routine_codegen.py) — inc 7, commit a9bb27f:** routine.json → validated (validate_routine
+  .py runs FIRST) → C++ POD initializer build_routine_catalog() at brain/src/routine_catalog.gen.cpp
+  (gitignored artifact). Generated respawn matches hand-written kRespawn; chop_tree exercises everything;
+  the .gen.cpp COMPILES clean standalone. NOT yet wired into CMake (inc 8).
+- **Quick Play auto-join WORKS:** restart_client_launch.bat carries --quickPlayMultiplayer 192.168.100.27;
+  verified relog → auto-join → brain drives. Client loop is autonomous (memory has details).
+- **Alignment note:** operator invoked a protocol re-read mid-session (CONDUCT §4 anti-reward violations,
+  over-orchestration of subagents, commits without asking). Corrected. STANDING RULE: commit each verified
+  increment and just inform; single-agent lean work; calibrated language, no praise/inflation.
+
+**NEXT (operator: "continua según tu recomendación; al final se implementará todo lo que se necesite"):**
+**inc 8 = the Cockpit CONTROL BUS** — what makes JSON routines runnable on demand:
+1. Wire codegen into the build (CMake custom command: routine_codegen.py before compiling the brain;
+   build_routine_catalog() appended after build_p0_catalog in phyriager_brain.cpp).
+2. ID-space: JSON routines take ids ≥100 (edit the two routine.json files: respawn id 4→ keep only as
+   catalog dup-check or renumber to 100; chop_tree 5→101) OR migrate P0 scripts to JSON later. Simplest:
+   renumber JSON ids to 100+, hand-written keep 1-4; catalog find() first-match means no collision allowed.
+3. OperatorInbox routine-level op: {"op":"run","routine":"chop_tree","params":[...]} → post a ScriptRequest
+   (script_id = the routine's id, p0-p2 = params, urgency ~60 operator-tier) + {"op":"stop"} → abort_active.
+   OperatorInbox.hpp/.cpp is small; add op parsing + a pending_run slot the brain consumes in the
+   MotionScript block (where bb.script_request is posted, phyriager_brain.cpp ~2280 post-edits).
+4. Deploy = coordinated brain redeploy (exe only — no ABI change since v5): build, stop PhyriagerBrain task
+   + taskkill orphan, copy via C:\PhyriagerShare, restart task. Then test: write a run op to
+   %APPDATA%\.minecraft\state\operator_inbox.jsonl on the OMEN → watch the routine run at :8877.
+Then: bridge.py /playbook.json + /control POST (Cockpit P1/P3, COCKPIT_MASTER_PLAN), social/guard later.
 
 ---
 
