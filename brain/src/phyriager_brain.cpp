@@ -479,6 +479,11 @@ int main() {
     // melee_chain + swim_out are catalog+tested but NOT auto-triggered here (combat-drive / P1 integration).
     static motionscript::MotionCatalog     ms_catalog;   // static: built once (kMaxScripts fixed table)
     motionscript::build_p0_catalog(ms_catalog);
+    const unsigned ms_p0_n = ms_catalog.n;
+    motionscript::build_routine_catalog(ms_catalog);     // codegen'd routine.json automata (ids >= 100)
+    std::printf("[brain] motion catalog: %u scripts (%u P0 + %u routine.json)\n",
+                static_cast<unsigned>(ms_catalog.n), ms_p0_n,
+                static_cast<unsigned>(ms_catalog.n) - ms_p0_n);
     motionscript::MotionScriptState        ms_state{};   // cross-tick executor state (idle at rest)
     motionscript::DescentGuardState        descent_state{};  // S3.3 safe-descent accumulator
     motionscript::CooldownTable            ms_cooldowns;

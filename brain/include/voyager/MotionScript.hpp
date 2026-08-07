@@ -308,6 +308,12 @@ inline constexpr std::uint16_t kGroundTicks = 3u;  // sustained ticks for the de
 // Build the P0 catalog cold (MLG / melee / swim-out).
 void build_p0_catalog(MotionCatalog& cat) noexcept;
 
+// Append the codegen'd JSON routines (brain/data/routines/*.routine.json — ids >= 100, hand-written
+// keep 1-4). Defined in routine_catalog.gen.cpp, emitted by tools/routine_codegen.py at build time;
+// each routine passes validate_routine.py before emission. Does NOT reset cat.n — call after
+// build_p0_catalog. Stops appending (no overflow) if the fixed table fills.
+void build_routine_catalog(MotionCatalog& cat) noexcept;
+
 // Activate a script by id with the requester's lease + params; resets `st`.
 // Returns false (and leaves st idle) if the id is unknown or the def is malformed.
 bool activate(const MotionCatalog& cat, std::uint16_t id, float urgency_lease,

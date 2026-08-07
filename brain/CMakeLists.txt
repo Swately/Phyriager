@@ -37,6 +37,30 @@ foreach(_dep IN ITEMS phyriad_hal phyriad_schema phyriad_catalog
     endif()
 endforeach()
 
+# ── RoutineScript v1 codegen (ROUTINE_AUTOMATA §9 inc 8) ─────────────────────
+# brain/data/routines/*.routine.json is the source of truth; tools/routine_codegen.py
+# validates each file (validate_routine.py runs first — the admission gate) and emits
+# build_routine_catalog() as C++ POD initializers. Generated into the BUILD tree so the
+# source tree carries no artifact; regenerates when a routine, a registry, the schema,
+# or the toolchain scripts change.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(ROUTINE_CATALOG_GEN ${CMAKE_CURRENT_BINARY_DIR}/routine_catalog.gen.cpp)
+file(GLOB ROUTINE_JSONS CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/data/routines/*.routine.json)
+add_custom_command(
+    OUTPUT ${ROUTINE_CATALOG_GEN}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/routine_codegen.py
+            --out ${ROUTINE_CATALOG_GEN}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../tools/routine_codegen.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/../tools/validate_routine.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/../tools/phyriager_paths.py
+            ${ROUTINE_JSONS}
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/routines/routine.schema.json
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/routines/permitted_actions.json
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/routines/perception_fields.json
+    COMMENT "routine_codegen: data/routines/*.routine.json -> routine_catalog.gen.cpp"
+    VERBATIM)
+
 # ── phyriad_voyager_agent_lib ─────────────────────────────────────────────────
 # Aggregates all Sonnet sessions' source deliverables:
 #   S2 — ~17 game tools as DispatchFn (each .cpp registers one tool on MockWorld
@@ -171,6 +195,8 @@ add_library(phyriad_voyager_agent_lib STATIC
     src/MotionSense.cpp
     # MOVEMENT_CATALOG P0 (S1) — MotionScript: tick-precise movement-technique executor + P0 scripts
     src/MotionScript.cpp
+    # ROUTINE_AUTOMATA §9 — codegen'd JSON routine catalog (generated above, build tree)
+    ${ROUTINE_CATALOG_GEN}
     # SEENMAP P0 (S1) — SeenMap: persistent seen-voxel memory store (honest merge + per-slot persist)
     src/SeenMap.cpp
 )
