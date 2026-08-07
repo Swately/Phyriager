@@ -2213,6 +2213,7 @@ int main() {
                 bb.script_request.urgency   = 100.0f;   // above URG_AIR/URG_DROWN_CRIT(95); nothing outranks respawn
                 bb.script_request.p0 = 20.0f;           // pulse gap ~1 s: first respawn() immediate, retry every 1 s
                 bb.script_request.p1 = bb.script_request.p2 = 0.0f;  // (de-dupes duplicate respawn packets while waiting for ScreenNone)
+                bb.script_request.src = 0u;             // drive (auto-requester)
                 bb.script_request.active = true;
             }
 
@@ -2231,6 +2232,7 @@ int main() {
                     bb.script_request.script_id = motionscript::script_id::kMlgBucket;
                     bb.script_request.urgency   = 72.0f;   // above FALL(70), below LOW_HEALTH(80)
                     bb.script_request.p0 = bb.script_request.p1 = bb.script_request.p2 = 0.0f;
+                    bb.script_request.src = 0u;            // drive (auto-requester)
                     bb.script_request.active = true;
                 }
             }
@@ -2248,11 +2250,20 @@ int main() {
                     bb.script_request.script_id = op_rid;
                     bb.script_request.urgency   = 60.0f;
                     bb.script_request.p0 = op_p0; bb.script_request.p1 = op_p1; bb.script_request.p2 = op_p2;
+                    bb.script_request.src = 1u;   // human (operator channel; the LLM loop will post 2)
                     bb.script_request.active = true;
                 }
             }
             // Dispatch: a pending request activates the executor (idle → active) with its lease + params.
             if (ms_state.active_id == 0u && bb.script_request.active) {
+                // COCKPIT P2: emit the invocation edge (who asked for what) before the execution
+                // events — prim_s/prim_e stay the ground truth of what RAN; this records the ask.
+                static std::uint32_t routine_inv = 0u;
+                const auto* rdef = ms_catalog.find(bb.script_request.script_id);
+                event_log.routine(ctx.perception.game_tick, ++routine_inv,
+                                  bb.script_request.script_id, rdef ? rdef->name : "?",
+                                  bb.script_request.src == 1u ? "human"
+                                  : bb.script_request.src == 2u ? "llm" : "drive");
                 motionscript::activate(ms_catalog, bb.script_request.script_id, bb.script_request.urgency,
                                        bb.script_request.p0, bb.script_request.p1, bb.script_request.p2,
                                        ms_state);

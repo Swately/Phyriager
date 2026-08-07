@@ -195,6 +195,18 @@ void EventLog::prim_end(std::uint64_t tick, const char* prim, bool ok, const cha
     commit_(p, w);
 }
 
+void EventLog::routine(std::uint64_t tick, std::uint32_t inv, std::uint16_t script,
+                       const char* name, const char* src) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"routine\",\"d\":{\"id\":%u,\"script\":%u,\"name\":\"%s\",\"src\":\"%s\"}}\n",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<unsigned>(inv), static_cast<unsigned>(script),
+        name ? name : "", src ? src : "drive"), kMaxLine);
+    commit_(p, w);
+}
+
 void EventLog::stuck(std::uint64_t tick, std::uint8_t level, const char* reason, float urg) noexcept {
     if (!f_) return;
     const std::uint64_t w = now_epoch_ms();

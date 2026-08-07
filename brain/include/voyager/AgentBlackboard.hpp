@@ -137,7 +137,8 @@ inline constexpr float URG_UNBLOCK_MAX = 70.0f;   // stall level 4 (≈ FALL —
 // on MotionScript.hpp (script_id values live in motionscript::script_id). ──
 struct ScriptRequest {
     std::uint16_t script_id = 0u;   // 0 = none (motionscript::script_id::kMlgBucket / kMeleeChain / …)
-    std::uint16_t _pad      = 0u;
+    std::uint8_t  src       = 0u;   // COCKPIT P2: who posted — 0 drive (auto-requester), 1 human, 2 llm
+    std::uint8_t  _pad      = 0u;
     float         p0 = 0.0f, p1 = 0.0f, p2 = 0.0f;   // formal params (melee: p0 = weapon cooldown ticks)
     float         urgency   = 0.0f;  // the requester's urgency → the running script's lease
     bool          active    = false; // a request is pending/live

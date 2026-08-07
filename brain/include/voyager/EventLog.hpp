@@ -117,6 +117,11 @@ public:
               const char* digest) noexcept;
     void prim_start(std::uint64_t tick, const char* prim, std::uint16_t target) noexcept;
     void prim_end(std::uint64_t tick, const char* prim, bool ok, const char* why) noexcept;
+    // COCKPIT P2 (additive kind): a routine INVOCATION — the control-bus dispatch edge, who asked
+    // for what. k:"routine", d:{id (monotonic per process), script, name, src:"drive|human|llm"}.
+    // prim_s/prim_e remain the EXECUTION ground truth; this marks the request that led to them.
+    void routine(std::uint64_t tick, std::uint32_t inv, std::uint16_t script,
+                 const char* name, const char* src) noexcept;
     void stuck(std::uint64_t tick, std::uint8_t level, const char* reason, float urg) noexcept;
     void llm(std::uint64_t tick, const char* tier, const char* in, const char* out,
              std::uint32_t ms) noexcept;

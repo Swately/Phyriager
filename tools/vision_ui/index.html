@@ -190,6 +190,20 @@
   .dgRow .n{color:var(--bad);}
   .dgRow .d{grid-column:2;color:var(--dim);}
 
+  /* ── routines cockpit panel (COCKPIT P2) ────────────────────────────────── */
+  .rtBtns{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;font-size:11px;color:var(--dim);}
+  .rtBtn{background:#1f2733;border:1px solid var(--edge);border-radius:5px;color:var(--txt);
+    font:11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;padding:3px 8px;cursor:pointer;}
+  .rtBtn:hover{border-color:#58a6ff;}
+  .rtStopBtn{border-color:#f85149;color:#f85149;}
+  .rtCtl{display:flex;gap:5px;margin-bottom:6px;}
+  .rtCtl input{flex:1;background:#0e1116;border:1px solid var(--edge);border-radius:5px;
+    color:var(--txt);font:11px ui-monospace,Consolas,monospace;padding:3px 6px;}
+  .rtAck{font:10px/1.5 ui-monospace,Consolas,monospace;color:var(--dim);min-height:14px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .rtFeed{font:10px/1.6 ui-monospace,Consolas,monospace;max-height:110px;overflow-y:auto;}
+  .rtFeed .ok{color:#3fb950;} .rtFeed .bad{color:#f85149;} .rtFeed .inv{color:#79c0ff;}
+
   /* ── bottom dock: telemetry feed ────────────────────────────────────────── */
   #bottomDock{border-top:1px solid var(--edge);background:var(--panel);overflow-y:auto;
     padding:6px 10px;}
@@ -251,6 +265,18 @@
         <h3>Vitals <span class="deadLabel" id="deadVitals"></span></h3>
         <div class="vitalsGrid" id="vitalsGrid"></div>
         <div class="capsRow" id="capsRow"></div>
+      </div>
+
+      <div class="panel" id="panelRoutines">
+        <h3>Routines — cockpit
+          <span style="color:var(--dim);font-weight:normal;text-transform:none">(/playbook.json → /control)</span></h3>
+        <div id="rtButtons" class="rtBtns">loading playbook…</div>
+        <div class="rtCtl">
+          <input id="rtTokenIn" type="password" placeholder="control token (only needed off-box)" autocomplete="off">
+          <button id="rtStop" class="rtBtn rtStopBtn" title="abort the active routine + drop a queued run">■ stop</button>
+        </div>
+        <div id="rtAck" class="rtAck"></div>
+        <div id="rtFeed" class="rtFeed"></div>
       </div>
 
       <div class="panel" id="panelSlices">
@@ -360,6 +386,7 @@ const DIM_NAME = {0:"overworld",1:"nether",2:"end"};
 const KIND_COLOR = {
   pos:"#5b6472", plan:"#58a6ff", prim_s:"#79c0ff", llm:"#bc8cff",
   death:"#f85149", adv:"#d4af37", milestone:"#d4af37", run_started:"#3fb950",
+  routine:"#79c0ff",
 };
 function kindColor(k, d){
   if (k === "prim_e") return d && d.ok ? "#3fb950" : "#f85149";
@@ -1146,6 +1173,7 @@ function onTelemetry(evt){
   state.feed.push(evt);
   if (state.feed.length > 50) state.feed.shift();
   renderFeed();
+  safe(() => rtOnTelemetry(k, d, num(evt.t, 0)), "rtOnTelemetry");
 
   if (k === "plan") {
     const digest = str(d.digest, "");
@@ -1561,10 +1589,85 @@ function runDemo(){
   }, 100);
 }
 
+// ── 13.5 COCKPIT P2: routines panel — playbook buttons + /control POST + invocation feed ────
+// The feed renders what ACTUALLY happened (routine/prim_s/prim_e from the telemetry ground
+// truth), never the button press — an ok POST only means "queued in the inbox file".
+const rtState = { routines: [], feed: [] };
+function rtHeaders(){
+  const h = { "Content-Type": "application/json" };
+  const t = localStorage.getItem("phy_token") || "";
+  if (t) h["X-Phyriager-Token"] = t;
+  return h;
+}
+async function loadPlaybook(){
+  const box = document.getElementById("rtButtons");
+  try {
+    const pb = await (await fetch("/playbook.json")).json();
+    rtState.routines = (pb.routines || []).concat(pb.builtin || []);
+    box.textContent = "";
+    for (const r of rtState.routines){
+      const b = document.createElement("button");
+      b.className = "rtBtn";
+      b.textContent = "▶ " + str(r.name, "?") + " #" + num(r.id, 0);
+      b.title = str(r.doc, "") + (r.note ? "\n" + str(r.note, "") : "") +
+                (r.source ? "\n[" + str(r.source, "") + "]" : "");
+      // run by ID, never by name — a JSON routine shadowed by a builtin name stays reachable.
+      b.addEventListener("click", () => postControl({ op: "run", routine: num(r.id, 0) }));
+      box.appendChild(b);
+    }
+  } catch (e) { box.textContent = "playbook unavailable: " + e; }
+}
+async function postControl(op){
+  const ackEl = document.getElementById("rtAck");
+  ackEl.textContent = "POST " + JSON.stringify(op) + " …";
+  try {
+    const r = await fetch("/control", { method: "POST", headers: rtHeaders(), body: JSON.stringify(op) });
+    const j = await r.json();
+    ackEl.textContent = j.ok ? ("queued: " + JSON.stringify(j.queued)) : ("HTTP " + r.status + ": " + str(j.error, "?"));
+    if (j.ok) setTimeout(refreshAck, 1800);   // the brain polls ~1 Hz; pull its ack shortly after
+  } catch (e) { ackEl.textContent = "POST failed: " + e; }
+}
+async function refreshAck(){
+  try {
+    const j = await (await fetch("/outbox.json")).json();
+    const acks = j.acks || [];
+    if (acks.length) document.getElementById("rtAck").textContent = "ack: " + JSON.stringify(acks[acks.length - 1]);
+  } catch (e) { /* the panel keeps the POST result */ }
+}
+function rtOnTelemetry(k, d, t){
+  let row = null;
+  if (k === "routine")
+    row = { cls: "inv", txt: "◇ " + str(d.src, "?") + " → " + str(d.name, "?") + " #" + num(d.script, 0) };
+  else if (k === "prim_s" && /^ms:/.test(str(d.prim, "")))
+    row = { cls: "", txt: "▶ " + str(d.prim, "") };
+  else if (k === "prim_e" && /^ms:/.test(str(d.prim, "")))
+    row = { cls: (d.ok ? "ok" : "bad"), txt: (d.ok ? "✓ " : "✗ ") + str(d.prim, "") + "  " + str(d.why, "") };
+  if (!row) return;
+  row.t = t;
+  rtState.feed.push(row);
+  if (rtState.feed.length > 14) rtState.feed.shift();
+  const el = document.getElementById("rtFeed");
+  el.textContent = "";
+  for (let i = rtState.feed.length - 1; i >= 0; i--) {
+    const div = document.createElement("div");
+    if (rtState.feed[i].cls) div.className = rtState.feed[i].cls;
+    div.textContent = "t" + rtState.feed[i].t + "  " + rtState.feed[i].txt;
+    el.appendChild(div);
+  }
+}
+function initRoutinesPanel(){
+  const tok = document.getElementById("rtTokenIn");
+  tok.value = localStorage.getItem("phy_token") || "";
+  tok.addEventListener("change", () => localStorage.setItem("phy_token", tok.value.trim()));
+  document.getElementById("rtStop").addEventListener("click", () => postControl({ op: "stop" }));
+  loadPlaybook();
+}
+
 // ── 14. boot ────────────────────────────────────────────────────────────────────────────────
 function boot(){
   layoutCanvas();
   renderDisagreements();
+  safe(initRoutinesPanel, "initRoutinesPanel");
   if (isDemo()) runDemo();
   else connectSSE();     // frame + localmap pollers are already on their intervals
 }
