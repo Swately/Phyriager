@@ -66,9 +66,25 @@ CMake — generated into the BUILD tree, `[brain] motion catalog: 6 scripts (4 P
   write a .bat to the share, never inline quotes through ssh→cmd (findstr reads stdin and HANGS).
   brain.out.log is UTF-16 — Select-String via powershell, findstr can't read it.
 
-**NEXT:** Cockpit P1/P3 — bridge.py `/playbook.json` (catalog listing from brain/data/routines/*)
-+ `/control` POST (token-gated or loopback-only; the read-only view stays 0.0.0.0) writing the
-run/stop ops into operator_inbox.jsonl. Then chest routine (MENU P2), craft (P3), social+guard.
+**COCKPIT P1+P3 SHIPPED + LIVE (same night, ~03:20, commit 674c518):** bridge.py gained
+`/playbook.json` (descriptors over brain/data/routines/* + the 4 P0 builtins provenance-tagged;
+name-shadow notes computed), `/outbox.json` (ack tail), `/control` POST (loopback free; off-box
+needs X-Phyriager-Token == state/control_token.txt, file absent ⇒ loopback-only; op vocabulary +
+500-byte line cap — the brain reads 512-byte lines). Deployed: routines dir now ALSO lives at
+`%APPDATA%\.minecraft\brain\data\routines\`, token CREATED on the OMEN (read it there — never in
+docs), view restarted single-PID. LIVE off-box proof: playbook 2+4, no-token → 403, with-token →
+200 + brain ack `{"line":2,"op":"say","ok":true}` in /outbox.json. **Browser→inbox→brain→ack loop
+CLOSED.**
+- **Seam found (pre-existing, deliberate):** RawCommand.say NEVER reaches game chat (server grep:
+  0 lines) — say is telemetry/view narration; real chat output belongs to the social/guard layer.
+  Also consume_say runs early in the tick and drive narration overwrites it same-tick.
+- **Respawn proven in vivo by the server log alone:** "slain by Drowned" 08:53:46 AND 08:56:56 —
+  two deaths 3 min apart REQUIRE an autonomous respawn between them. Bot then escaped the Drowned
+  camp zone: hp 20/food 20, exploring ~60 blocks away. The self-healing loop works unattended.
+
+**NEXT:** Cockpit P2 (EventLog additive id/parent + routine kind → call tree in the Dashboard) +
+control-panel buttons in index.html; then chest routine (MENU P2), craft (P3), social+guard
+(which owns real chat OUTPUT — the say seam above lands there).
 
 ## (superseded) 2026-08-07 early — RoutineScript v1 PIPELINE COMPLETE; next = Cockpit control bus
 
