@@ -134,12 +134,30 @@ struct MotionStep {
     std::uint8_t  menu_click  = 0u;   // CLICK: shm::menu_click::* (QUICK_MOVE = shift-click stack)
     std::uint16_t menu_arg    = 0u;   // CLICK/SWAP: secondary arg (SWAP hotbar source); else 0
     std::uint8_t  pulse = 0u;            // 1 = de-dupe by seq (PLACE pattern); >=2-tick spacing forced
+    // ── RoutineScript v1 control flow (ROUTINE_AUTOMATA §9) — routing after success / fail(abort|timeout) ──
+    // Targets are STEP INDICES (the loader resolves the schema's label gotos to indices). A BACKWARD goto
+    // (target <= this step) needs a per-activation budget that never resets; exhaustion = deadlock-abort.
+    char          label[24] = {};        // unique step label (author/telemetry; loader key for goto targets)
+    std::uint8_t  on_success = 0u;       // routing::NEXT(0) / DONE(1) / FAIL(2, cleanup-then-Abort) / GOTO(3 → on_succ_to)
+    std::uint8_t  on_fail    = 0u;       // routing::ABORT(0, default) / GOTO(3 → on_fail_to)
+    std::uint8_t  on_succ_to = 0u;       // GOTO target step index (when on_success == GOTO)
+    std::uint8_t  on_fail_to = 0u;       // GOTO target step index (when on_fail == GOTO)
+    std::uint8_t  succ_budget = 0u;      // per-activation fire budget for a BACKWARD success-goto (0 = forward/none)
+    std::uint8_t  fail_budget = 0u;      // per-activation fire budget for a BACKWARD fail-goto
     GateSpec      enter{};               // bounded wait before the step "arms"
-    GateSpec      success{};             // step done → advance (last step → Succeeded)
-    GateSpec      abort{};               // HONEST abort → Aborted
+    GateSpec      success{};             // step done → route per on_success
+    GateSpec      abort{};               // HONEST abort → route per on_fail
 };
 
-inline constexpr std::size_t kMaxScriptSteps = 8;
+// RoutineScript v1 step-routing verbs (MotionStep.on_success / on_fail). NEXT/DONE/FAIL/GOTO.
+namespace routing {
+inline constexpr std::uint8_t NEXT  = 0u;   // fallthrough to the next step (last step → Succeeded)
+inline constexpr std::uint8_t DONE  = 1u;   // the whole script Succeeded
+inline constexpr std::uint8_t FAIL  = 2u;   // the whole script Aborted (on_success only: cleanup-then-fail idiom)
+inline constexpr std::uint8_t GOTO  = 3u;   // jump to on_*_to (backward spends a budget → deadlock-abort at 0)
+} // namespace routing
+
+inline constexpr std::size_t kMaxScriptSteps = 24;   // RoutineScript v1 cap (was 8 at MotionScript P0; existing scripts fit)
 inline constexpr std::size_t kMaxScripts     = 32;
 
 struct MotionScriptDef {
@@ -172,6 +190,10 @@ struct MotionScriptState {
     std::uint32_t last_pulse_tick = 0u;  // brain_tick of the last emitted pulse
     bool          have_pulsed = false;   // false → first pulse always allowed
     std::uint8_t  swing_count = 0u;      // melee: emitted press-edges (telemetry / success)
+    // RoutineScript v1 per-activation goto budgets (filled from the def at activate; NEVER reset mid-run).
+    // Indexed by SOURCE step; a backward success/fail-goto from step i decrements [i]; 0 → deadlock-abort.
+    std::array<std::uint8_t, kMaxScriptSteps> succ_budget_left{};
+    std::array<std::uint8_t, kMaxScriptSteps> fail_budget_left{};
 };
 
 enum class ScriptOutcome : std::uint8_t { Idle = 0, Running, Succeeded, Aborted, Preempted };

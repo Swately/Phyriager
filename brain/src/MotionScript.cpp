@@ -211,6 +211,58 @@ void end_script(MotionScriptState& st, const char* prim, bool ok, const char* ta
     st.entered = false;
 }
 
+// RoutineScript v1 routing after a step ENDS (success or fail). Advances / jumps / ends the script and
+// fills `res`. Returns true when the script ENDED (Succeeded/Aborted); false when it jumped to another
+// step (Running). A BACKWARD goto (target <= source) spends a per-activation budget → deadlock-abort at 0.
+bool route_step(MotionScriptState& st, const MotionScriptDef* def, bool is_success,
+                const char* prim, EventLog* log, std::uint64_t tick, StepResult& res) noexcept {
+    const MotionStep& cur = def->steps[st.step];
+    const std::uint8_t verb   = is_success ? cur.on_success : cur.on_fail;
+    const std::uint8_t target = is_success ? cur.on_succ_to : cur.on_fail_to;
+    const std::uint8_t src    = st.step;
+    res.end_step = src;
+
+    // Fail side: anything that is not a recovery-goto is an honest Abort (on_fail ∈ {ABORT, GOTO}).
+    if (!is_success && verb != routing::GOTO) {
+        end_script(st, prim, false, "abort", src, log, tick);
+        res.outcome = ScriptOutcome::Aborted; return true;
+    }
+    switch (verb) {
+        case routing::DONE:                                    // success → whole script Succeeded
+            end_script(st, prim, true, "done", src, log, tick);
+            res.outcome = ScriptOutcome::Succeeded; return true;
+        case routing::FAIL:                                    // success-then-fail (cleanup-then-Abort idiom)
+            end_script(st, prim, false, "fail", src, log, tick);
+            res.outcome = ScriptOutcome::Aborted; return true;
+        case routing::GOTO: {
+            if (target >= def->n_steps) {                      // malformed (the loader/validator prevents this)
+                end_script(st, prim, false, "goto-oob", src, log, tick);
+                res.outcome = ScriptOutcome::Aborted; return true;
+            }
+            if (target <= src) {                               // BACKWARD → spend a per-activation budget
+                std::uint8_t& budget = is_success ? st.succ_budget_left[src] : st.fail_budget_left[src];
+                if (budget == 0u) {
+                    end_script(st, prim, false, "deadlock", src, log, tick);
+                    res.outcome = ScriptOutcome::Aborted; return true;
+                }
+                --budget;
+            }
+            st.step = target;                                  // jump; reset the step-local state
+            st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false;
+            res.outcome = ScriptOutcome::Running; return false;
+        }
+        case routing::NEXT:
+        default:                                               // success NEXT: advance; past the last = Succeeded
+            ++st.step;
+            st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false;
+            if (st.step >= def->n_steps) {
+                end_script(st, prim, true, "success", src, log, tick);
+                res.outcome = ScriptOutcome::Succeeded; return true;
+            }
+            res.outcome = ScriptOutcome::Running; return false;
+    }
+}
+
 } // namespace
 
 // ── activation ───────────────────────────────────────────────────────────────────────────────
@@ -223,6 +275,10 @@ bool activate(const MotionCatalog& cat, std::uint16_t id, float urgency_lease,
     st.step          = 0u;
     st.urgency_lease = urgency_lease;
     st.p0 = p0; st.p1 = p1; st.p2 = p2;
+    for (std::uint8_t i = 0u; i < def->n_steps; ++i) {   // per-activation goto budgets, never reset mid-run
+        st.succ_budget_left[i] = def->steps[i].succ_budget;
+        st.fail_budget_left[i] = def->steps[i].fail_budget;
+    }
     return true;
 }
 
@@ -266,9 +322,9 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
 
     // ── ARM: wait (bounded) for the enter gate; drive PREP fields meanwhile ──
     if (!st.entered) {
-        if (gate_holds(cur.abort, perc, st, cur)) {   // honest abort even during the wait (no bucket …)
-            end_script(st, prim, false, gate_name(cur.abort.kind), st.step, log, tick);
-            res.outcome = ScriptOutcome::Aborted; res.end_gate = cur.abort.kind; res.end_step = st.step;
+        if (gate_holds(cur.abort, perc, st, cur)) {   // honest abort even during the wait → on_fail routing
+            res.end_gate = cur.abort.kind;
+            route_step(st, def, /*is_success=*/false, prim, log, tick, res);
             return res;
         }
         const bool enter_ok = (cur.enter.kind == GateKind::None) || gate_holds(cur.enter, perc, st, cur);
@@ -280,9 +336,8 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
                 st.move_captured = true;
             }
         } else {
-            if (++st.enter_wait >= cur.max_ticks) {    // enter never fired within the step budget
-                end_script(st, prim, false, "enter-timeout", st.step, log, tick);
-                res.outcome = ScriptOutcome::Aborted; res.end_step = st.step;
+            if (++st.enter_wait >= cur.max_ticks) {    // enter never fired within the step budget → on_fail routing
+                route_step(st, def, /*is_success=*/false, prim, log, tick, res);
                 return res;
             }
             bool pn = false;
@@ -299,31 +354,22 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
     res.wrote_command = apply_fields(cur, perc, st, out, pn);
     res.bumped_seq = res.wrote_command; res.emitted_pulse = pn;
 
-    // Honest abort has priority over success.
+    // Honest abort has priority over success → on_fail routing (ABORT default, or a recovery goto).
     if (gate_holds(cur.abort, perc, st, cur)) {
-        end_script(st, prim, false, gate_name(cur.abort.kind), st.step, log, tick);
-        res.outcome = ScriptOutcome::Aborted; res.end_gate = cur.abort.kind; res.end_step = st.step;
+        res.end_gate = cur.abort.kind;
+        route_step(st, def, /*is_success=*/false, prim, log, tick, res);
         return res;
     }
 
     const bool success_now = gate_holds(cur.success, perc, st, cur);
     const bool timed_out   = st.ticks_in_step >= cur.max_ticks;
     if (success_now || (timed_out && cur.success.kind == GateKind::TimeoutOnly)) {
-        const std::uint8_t ended_step = st.step;
-        ++st.step;
-        st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u;
-        st.move_captured = false;   // the next step snapshots its own target at arm
-        if (st.step >= def->n_steps) {              // last step done → the whole script succeeded
-            end_script(st, prim, true, "success", ended_step, log, tick);
-            res.outcome = ScriptOutcome::Succeeded; res.end_gate = cur.success.kind; res.end_step = ended_step;
-            return res;
-        }
-        res.outcome = ScriptOutcome::Running;       // advanced to the next step (arms next tick)
+        res.end_gate = cur.success.kind;            // success → on_success routing (NEXT/DONE/FAIL/GOTO)
+        route_step(st, def, /*is_success=*/true, prim, log, tick, res);
         return res;
     }
-    if (timed_out) {                                 // mandatory timeout with no success → honest abort
-        end_script(st, prim, false, "timeout", st.step, log, tick);
-        res.outcome = ScriptOutcome::Aborted; res.end_step = st.step;
+    if (timed_out) {                                 // mandatory timeout with no success → on_fail routing
+        route_step(st, def, /*is_success=*/false, prim, log, tick, res);
         return res;
     }
 

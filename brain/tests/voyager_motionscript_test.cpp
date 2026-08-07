@@ -419,6 +419,50 @@ void test_arrived_within() {
     std::puts("test_arrived_within OK");
 }
 
+// ── (k) RoutineScript v1 control-flow: budgeted backward goto → deadlock-abort; on_success DONE ──
+void test_routing() {
+    // step0 succeeds immediately (TimeoutOnly, max_ticks=1) → NEXT to step1. step1 always aborts
+    // (HealthBelow) and on_fail = GOTO step0 with budget 2 → retries twice, then deadlock-aborts.
+    ms::MotionCatalog cat; cat.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat.defs[cat.n]; d = ms::MotionScriptDef{};
+        d.id = 910u; d.n_steps = 2u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 1u; s0.success = { ms::GateKind::TimeoutOnly, 0.0f, 0.0f, 0u };
+        s0.on_success = ms::routing::NEXT;
+        ms::MotionStep& s1 = d.steps[1];
+        s1.max_ticks = 5u; s1.success = { ms::GateKind::None, 0.0f, 0.0f, 0u };   // never succeeds
+        s1.abort = { ms::GateKind::HealthBelow, 100.0f, 0.0f, 0u };               // health<100 → abort
+        s1.on_fail = ms::routing::GOTO; s1.on_fail_to = 0u; s1.fail_budget = 2u;  // retry step0 twice
+        ++cat.n;
+    }
+    ms::MotionScriptState st{}; ms::activate(cat, 910u, 50.0f, 0, 0, 0, st);
+    sh::RawCommand cmd{}; sh::RawPerception p = blank_perc(); p.health = 5.0f;   // < 100 → step1 aborts
+    ms::ScriptOutcome final_o = ms::ScriptOutcome::Running;
+    for (int i = 0; i < 40 && final_o == ms::ScriptOutcome::Running; ++i)
+        final_o = ms::step(cat, p, 0.0f, st, cmd, nullptr).outcome;
+    check(final_o == ms::ScriptOutcome::Aborted, "routing: backward-goto budget exhausts → deadlock-abort");
+
+    // on_success DONE ends the whole script at step0 — step1 never runs.
+    ms::MotionCatalog cat2; cat2.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat2.defs[cat2.n]; d = ms::MotionScriptDef{};
+        d.id = 911u; d.n_steps = 2u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 1u; s0.success = { ms::GateKind::TimeoutOnly, 0.0f, 0.0f, 0u };
+        s0.on_success = ms::routing::DONE;
+        ms::MotionStep& s1 = d.steps[1];   // present but unreachable via DONE
+        s1.max_ticks = 1u; s1.success = { ms::GateKind::TimeoutOnly, 0.0f, 0.0f, 0u };
+        ++cat2.n;
+    }
+    ms::MotionScriptState st2{}; ms::activate(cat2, 911u, 50.0f, 0, 0, 0, st2);
+    sh::RawCommand cmd2{}; sh::RawPerception q = blank_perc();
+    const ms::StepResult r2 = ms::step(cat2, q, 0.0f, st2, cmd2, nullptr);
+    check(r2.outcome == ms::ScriptOutcome::Succeeded, "routing: on_success DONE ends at step0 (step1 skipped)");
+
+    std::puts("test_routing OK");
+}
+
 int main() {
     test_catalog();
     test_cooldowns();
@@ -429,6 +473,7 @@ int main() {
     test_preemption();
     test_zero_alloc();
     test_arrived_within();
+    test_routing();
     if (failures == 0) std::fprintf(stdout, "\nALL MOTIONSCRIPT TESTS PASSED\n");
     else               std::fprintf(stderr, "\n%d MOTIONSCRIPT TEST(S) FAILED\n", failures);
     return failures == 0 ? 0 : 1;
