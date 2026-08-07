@@ -120,14 +120,22 @@ def _emit_act(lines, sref, act, params_by_name):
     if "sneak" in act:   bits.append("ms::F_SNEAK");  set("sneak", f"{int(act['sneak'])}u")
     if "sprint" in act:  bits.append("ms::F_SPRINT"); set("sprint", f"{int(act['sprint'])}u")
     if "yaw" in act:
-        bits.append("ms::F_YAW"); lit, _ = _num_or_param(act["yaw"], params_by_name); set("yaw", lit)
+        bits.append("ms::F_YAW"); lit, p = _num_or_param(act["yaw"], params_by_name)
+        if p >= 0: raise GenError("act.yaw does not support $param (no runtime binding in MotionStep)")
+        set("yaw", lit)
     if "pitch" in act:
-        bits.append("ms::F_PITCH"); lit, _ = _num_or_param(act["pitch"], params_by_name); set("pitch", lit)
+        bits.append("ms::F_PITCH"); lit, p = _num_or_param(act["pitch"], params_by_name)
+        if p >= 0: raise GenError("act.pitch does not support $param (no runtime binding in MotionStep)")
+        set("pitch", lit)
     mv = act.get("move")
     if isinstance(mv, dict):
         bits.append("ms::F_MOVE"); set("has_move", "1u"); set("capture_move", "1u")  # RoutineScript move = capture-at-arm
-        dx, _ = _num_or_param(mv.get("dx"), params_by_name)
-        dz, _ = _num_or_param(mv.get("dz"), params_by_name)
+        dx, dx_p = _num_or_param(mv.get("dx"), params_by_name)
+        dz, dz_p = _num_or_param(mv.get("dz"), params_by_name)
+        if dx_p >= 0 or dz_p >= 0:
+            # No move_x/z_param exists in MotionStep — a $param here would silently emit 0 and the
+            # step would walk to the wrong place (the chest agent's missing-construct spec #2).
+            raise GenError("act.move.dx/dz do not support $param (no runtime binding); use literals")
         set("move_x", dx); set("move_z", dz)
     if "hold_item" in act or "hold_slot_bits" in act:
         bits.append("ms::F_HOLD")
@@ -203,7 +211,11 @@ def routine_cpp(routine, index):
         rep = s.get("repeat")
         if isinstance(rep, dict):
             a(f"        {sref}.repeat_max = {int(rep.get('max', 1))}u;")
-            if "count" in rep and vr._is_int(rep["count"]): a(f"        {sref}.repeat_count = {int(rep['count'])}u;")
+            if "count" in rep:
+                if not vr._is_int(rep["count"]):
+                    # $param (or any non-int) here was silently SKIPPED — no repeat_count_param exists.
+                    raise GenError(f"repeat.count {rep['count']!r} must be a literal int (no runtime binding)")
+                a(f"        {sref}.repeat_count = {int(rep['count'])}u;")
             if "slot_stride" in rep: a(f"        {sref}.slot_stride = {int(rep['slot_stride'])}u;")
             if isinstance(rep.get("until"), dict):
                 a(f"        {sref}.repeat_until = {gate_cpp(rep['until'], params_by_name, milestone_idx)};")
