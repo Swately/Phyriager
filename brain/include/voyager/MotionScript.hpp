@@ -62,6 +62,8 @@ enum FieldBit : std::uint16_t {
     F_MENU   = 1u << 9,   // out.menu_op + menu_slot/menu_button/menu_click/menu_arg — ABI v5 menu-verb
                           // channel (MENU_PRIMITIVE_MASTER_PLAN). ALWAYS pulsed (pulse=1): a menu click is a
                           // single discrete edge; menu_op is written ONLY on the pulse tick, 0 otherwise.
+    F_BYRESULT = 1u << 10,// out.craft_item / smelt_item / curate_item / drop_item — by-result actuation channels
+                          // (RawCommand @100/@104/@106/@108). Pulse-edge only (mod de-dupes by seq); ALWAYS pulsed.
 };
 
 // ── Gate predicates over HONEST perception (MASTER_PLAN §1.1). `a`/`b` are raw thresholds;
@@ -145,7 +147,14 @@ struct MotionStep {
     std::uint8_t  repeat_count = 0u;  // runtime iterations (<= max; 0 = max). Clamped to max.
     std::uint8_t  slot_stride  = 0u;  // menu_slot += iter*stride per iteration (multi-slot chest sweep)
     GateSpec      repeat_until{};      // early-exit-AS-SUCCESS between iterations (e.g. inv_lacks = nothing left)
-    std::uint8_t  pulse = 0u;            // 1 = de-dupe by seq (PLACE pattern); >=2-tick spacing forced
+    // ── F_BYRESULT (RoutineScript v1) — by-result actuation this step emits on its pulse edge ──
+    std::uint16_t craft_item  = 0u;   // craft-by-result (RawCommand.craft_item@100)
+    std::uint16_t smelt_item  = 0u;   // smelt-by-result (RawCommand.smelt_item@104)
+    std::uint16_t curate_item = 0u;   // ensure-in-hotbar (RawCommand.curate_item@106)
+    std::uint16_t drop_item   = 0u;   // drop one stack (RawCommand.drop_item@108)
+    std::uint8_t  pulse = 0u;            // emit mode: 0 = HOLD (drive every tick) / 1 = PULSE (de-duped edge,
+                                         // repeated every >=2-tick gap) / 2 = ONCE (exactly ONE edge, then never
+                                         // until re-arm). F_MENU / F_BYRESULT require 1 or 2 (a single seq per act).
     // ── RoutineScript v1 control flow (ROUTINE_AUTOMATA §9) — routing after success / fail(abort|timeout) ──
     // Targets are STEP INDICES (the loader resolves the schema's label gotos to indices). A BACKWARD goto
     // (target <= this step) needs a per-activation budget that never resets; exhaustion = deadlock-abort.

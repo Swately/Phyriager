@@ -175,11 +175,13 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
     //    pulses. Gap = the weapon cooldown (st.p0) when set, else the channel-wall minimum of 2
     //    brain ticks ([ABI] §3 / MASTER_PLAN §1.4b: >=2 ticks between pulse emissions). ──
     bool fire = false;
-    if (s.pulse) {
+    if (s.pulse != 0u) {   // 1 = PULSE (repeated), 2 = ONCE (first edge only)
         std::uint32_t gap = 2u;
         if (st.p0 >= 2.0f) gap = static_cast<std::uint32_t>(std::lround(st.p0));
         if (gap < 2u) gap = 2u;
-        if (!st.have_pulsed || (st.brain_tick - st.last_pulse_tick) >= gap) {
+        const bool first  = !st.have_pulsed;
+        const bool spaced = (st.brain_tick - st.last_pulse_tick) >= gap;
+        if (first || (s.pulse == 1u && spaced)) {   // ONCE fires only on `first`; PULSE also re-fires every gap
             fire = true;
             st.last_pulse_tick = st.brain_tick;
             st.have_pulsed     = true;
@@ -199,6 +201,12 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
         out.menu_button = s.menu_button;
         out.menu_click  = s.menu_click;
         out.menu_arg    = s.menu_arg;
+    }
+    if (m & F_BYRESULT) {   // by-result actuation — written ONLY on the pulse edge (mod de-dupes by seq), 0 otherwise
+        out.craft_item  = fire ? s.craft_item  : 0u;
+        out.smelt_item  = fire ? s.smelt_item  : 0u;
+        out.curate_item = fire ? s.curate_item : 0u;
+        out.drop_item   = fire ? s.drop_item   : 0u;
     }
     return true;
 }

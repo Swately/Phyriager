@@ -607,6 +607,47 @@ void test_repeat() {
     std::puts("test_repeat OK");
 }
 
+// ── (o) RoutineScript v1 by-result channels + emit modes (once vs pulse) ──
+void test_byresult_emit() {
+    // F_BYRESULT + emit ONCE (pulse=2): craft_item is emitted EXACTLY once, then never again while the step runs.
+    ms::MotionCatalog cat; cat.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat.defs[cat.n]; d = ms::MotionScriptDef{};
+        d.id = 950u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 10u; s0.field_mask = ms::F_BYRESULT; s0.pulse = 2u;   // ONCE
+        s0.craft_item = 320u;
+        s0.success = { ms::GateKind::None, 0.0f, 0.0f, 0u };
+        ++cat.n;
+    }
+    ms::MotionScriptState st{}; ms::activate(cat, 950u, 50.0f, 0, 0, 0, st);
+    sh::RawCommand cmd{}; sh::RawPerception p = blank_perc();
+    int emits = 0;
+    for (int i = 0; i < 10; ++i) { cmd.craft_item = 0u; (void)ms::step(cat, p, 0.0f, st, cmd, nullptr);
+                                   if (cmd.craft_item == 320u) ++emits; }
+    check(emits == 1, "byresult+once: craft_item emitted EXACTLY once (emit=once, T=2 idiom)");
+
+    // Contrast: emit PULSE (pulse=1) re-fires over 10 ticks (first + every ~2-tick gap).
+    ms::MotionCatalog cat2; cat2.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat2.defs[cat2.n]; d = ms::MotionScriptDef{};
+        d.id = 951u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 12u; s0.field_mask = ms::F_BYRESULT; s0.pulse = 1u;   // PULSE (repeated)
+        s0.smelt_item = 500u;
+        s0.success = { ms::GateKind::None, 0.0f, 0.0f, 0u };
+        ++cat2.n;
+    }
+    ms::MotionScriptState st2{}; ms::activate(cat2, 951u, 50.0f, 0, 0, 0, st2);
+    sh::RawCommand cmd2{}; sh::RawPerception q = blank_perc();
+    int emits2 = 0;
+    for (int i = 0; i < 10; ++i) { cmd2.smelt_item = 0u; (void)ms::step(cat2, q, 0.0f, st2, cmd2, nullptr);
+                                   if (cmd2.smelt_item == 500u) ++emits2; }
+    check(emits2 >= 2, "byresult+pulse: smelt_item re-fires (>=2 over 10 ticks)");
+
+    std::puts("test_byresult_emit OK");
+}
+
 int main() {
     test_catalog();
     test_cooldowns();
@@ -621,6 +662,7 @@ int main() {
     test_guards();
     test_milestones();
     test_repeat();
+    test_byresult_emit();
     if (failures == 0) std::fprintf(stdout, "\nALL MOTIONSCRIPT TESTS PASSED\n");
     else               std::fprintf(stderr, "\n%d MOTIONSCRIPT TEST(S) FAILED\n", failures);
     return failures == 0 ? 0 : 1;
