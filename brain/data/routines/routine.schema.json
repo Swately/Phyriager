@@ -150,7 +150,8 @@
           "additionalProperties": false,
           "properties": {
             "dx": { "$ref": "#/$defs/num_or_param" },
-            "dz": { "$ref": "#/$defs/num_or_param" }
+            "dz": { "$ref": "#/$defs/num_or_param" },
+            "absolute": { "type": "boolean", "description": "true: dx/dz ARE the absolute world target captured at arm (goto); false/absent: relative offset captured against the arm position." }
           }
         },
         "hold_item": { "$ref": "#/$defs/uint_or_param" },

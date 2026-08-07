@@ -138,9 +138,12 @@ struct MotionStep {
     std::uint8_t  attack = 0u, use = 0u, has_move = 0u, jump = 0u;   // commanded values (masked)
     std::uint8_t  sneak = 0u, sprint = 0u;   // ABI v4 masked values (F_SNEAK/F_SPRINT; default 0 = inert)
     std::uint8_t  inspect = 0u;              // F_INSPECT held value (RawCommand.inspect @98; 0 = inert)
-    std::uint8_t  capture_move = 0u;         // F_MOVE mode: 1 = capture the ABSOLUTE target (px+move_x, pz+move_z)
-                                             // ONCE at arm and drive it FIXED (walk-to-a-point; pairs with
-                                             // ArrivedWithin). 0 = re-base relative each tick (kite/push; default).
+    std::uint8_t  capture_move = 0u;         // F_MOVE mode: 0 = re-base relative each tick (kite/push; default);
+                                             // 1 = capture px+move_x ONCE at arm and drive it FIXED (walk-to-a-
+                                             // point; pairs with ArrivedWithin); 2 = move_x/z ARE the ABSOLUTE
+                                             // world target, captured at arm (goto — pairs with $param binding).
+    std::int8_t   move_x_param = -1;         // move_x = params[move_x_param] when >= 0 (resolved at arm/tick)
+    std::int8_t   move_z_param = -1;         // move_z = params[move_z_param] when >= 0
     float         yaw = 0.0f, pitch = 0.0f, move_x = 0.0f, move_z = 0.0f;
     std::uint16_t hold_item      = 0u;   // item-table id to hold (F_HOLD)
     std::uint8_t  hold_slot_bits = 0u;   // RawCommand.hold_slot bits (F_HOLD; 0 = none)

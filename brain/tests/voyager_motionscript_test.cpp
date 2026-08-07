@@ -673,6 +673,31 @@ void test_params() {
     for (int i = 0; i < 5 && o == ms::ScriptOutcome::Running; ++i) o = ms::step(cat, p, 0.0f, st, cmd, nullptr).outcome;
     check(o == ms::ScriptOutcome::Succeeded, "params: inv_has(item_param) resolves p0=42 → success when held");
 
+    // R1 (ROUTINE_LIBRARY): move param binding + absolute capture (goto shape). capture_move=2 with
+    // move_x/z_param → the captured target IS (p0,p1) as world coords; ArrivedWithin measures it.
+    ms::MotionCatalog cat2; cat2.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat2.defs[cat2.n]; d = ms::MotionScriptDef{};
+        d.id = 961u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 20u; s0.field_mask = ms::F_MOVE;
+        s0.has_move = 1u; s0.capture_move = 2u;          // ABSOLUTE mode
+        s0.move_x_param = 0; s0.move_z_param = 1;        // target = (p0, p1)
+        s0.success = { ms::GateKind::ArrivedWithin, 1.5f, 0.0f, 0u };
+        ++cat2.n;
+    }
+    ms::MotionScriptState st2{}; ms::activate(cat2, 961u, 50.0f, /*x*/100.0f, /*z*/-40.0f, 0, st2);
+    sh::RawCommand cmd2{}; sh::RawPerception p2 = blank_perc();
+    p2.px = 90.0f; p2.pz = -40.0f;                       // 10 blocks west of the target
+    (void)ms::step(cat2, p2, 0.0f, st2, cmd2, nullptr);
+    check(cmd2.has_move == 1u && cmd2.move_x == 100.0f && cmd2.move_z == -40.0f,
+          "move params: absolute capture drives the (p0,p1) world target, not px+offset");
+    p2.px = 99.2f;                                       // arrive within 1.5
+    ms::ScriptOutcome o2 = ms::ScriptOutcome::Running;
+    for (int i = 0; i < 20 && o2 == ms::ScriptOutcome::Running; ++i)
+        o2 = ms::step(cat2, p2, 0.0f, st2, cmd2, nullptr).outcome;
+    check(o2 == ms::ScriptOutcome::Succeeded, "move params: ArrivedWithin fires on the captured absolute target");
+
     std::puts("test_params OK");
 }
 

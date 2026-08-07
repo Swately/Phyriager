@@ -129,14 +129,14 @@ def _emit_act(lines, sref, act, params_by_name):
         set("pitch", lit)
     mv = act.get("move")
     if isinstance(mv, dict):
-        bits.append("ms::F_MOVE"); set("has_move", "1u"); set("capture_move", "1u")  # RoutineScript move = capture-at-arm
+        bits.append("ms::F_MOVE"); set("has_move", "1u")
+        # RoutineScript move = capture-at-arm; "absolute": true makes dx/dz the WORLD target (goto).
+        set("capture_move", "2u" if mv.get("absolute") else "1u")
         dx, dx_p = _num_or_param(mv.get("dx"), params_by_name)
         dz, dz_p = _num_or_param(mv.get("dz"), params_by_name)
-        if dx_p >= 0 or dz_p >= 0:
-            # No move_x/z_param exists in MotionStep — a $param here would silently emit 0 and the
-            # step would walk to the wrong place (the chest agent's missing-construct spec #2).
-            raise GenError("act.move.dx/dz do not support $param (no runtime binding); use literals")
         set("move_x", dx); set("move_z", dz)
+        if dx_p >= 0: set("move_x_param", str(dx_p))
+        if dz_p >= 0: set("move_z_param", str(dz_p))
     if "hold_item" in act or "hold_slot_bits" in act:
         bits.append("ms::F_HOLD")
         hi_lit, hi_p = _uint_or_param(act.get("hold_item"), params_by_name)

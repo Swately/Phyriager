@@ -177,8 +177,10 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
             out.move_x = st.move_tx;      // walk toward the FIXED target snapshotted at arm (ArrivedWithin)
             out.move_z = st.move_tz;
         } else {
-            out.move_x = p.px + s.move_x; // RELATIVE offset re-based each tick (kite/push — the default)
-            out.move_z = p.pz + s.move_z;
+            const float mdx = (s.move_x_param >= 0) ? param_at(st, s.move_x_param) : s.move_x;
+            const float mdz = (s.move_z_param >= 0) ? param_at(st, s.move_z_param) : s.move_z;
+            out.move_x = p.px + mdx; // RELATIVE offset re-based each tick (kite/push — the default)
+            out.move_z = p.pz + mdz;
         }
     }
     if (m & F_HOLD) {
@@ -406,9 +408,14 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
         const bool enter_ok = (cur.enter.kind == GateKind::None) || gate_holds(cur.enter, perc, st, cur);
         if (enter_ok) {
             st.entered = true; st.ticks_in_step = 0u; st.ref_y = perc.py;
-            if ((cur.field_mask & F_MOVE) && cur.capture_move) {   // snapshot the ABSOLUTE target ONCE at arm
-                st.move_tx = perc.px + cur.move_x;
-                st.move_tz = perc.pz + cur.move_z;
+            if ((cur.field_mask & F_MOVE) && cur.capture_move) {   // snapshot the target ONCE at arm
+                const float mdx = (cur.move_x_param >= 0) ? param_at(st, cur.move_x_param) : cur.move_x;
+                const float mdz = (cur.move_z_param >= 0) ? param_at(st, cur.move_z_param) : cur.move_z;
+                if (cur.capture_move == 2u) {           // mode 2: values ARE the absolute world target (goto)
+                    st.move_tx = mdx;           st.move_tz = mdz;
+                } else {                                // mode 1: relative offset captured against arm position
+                    st.move_tx = perc.px + mdx; st.move_tz = perc.pz + mdz;
+                }
                 st.move_captured = true;
             }
         } else {
