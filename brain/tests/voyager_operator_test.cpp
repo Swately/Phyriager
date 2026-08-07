@@ -126,6 +126,18 @@ int main() {
     check(!inbox.task().run_pending, "no-catalog: run sets nothing");
     check(outbox_last_contains("no script catalog"), "no-catalog: acked with the error");
 
+    // (h) restart-replay guard: a NEW inbox object (fresh process) seeds its watermark from the
+    // outbox and must consume ZERO of the already-acked lines — a replayed run would re-execute
+    // the routine (observed live 2026-08-07 before the guard).
+    OperatorInbox inbox2;
+    inbox2.init(".");
+    check(inbox2.poll(items, &cat) == 0, "restart: previously acked lines are skipped, none re-run");
+    check(!inbox2.task().run_pending && !inbox2.task().stop_pending,
+          "restart: no phantom pending state from the replay");
+    append_line("{\"op\":\"run\",\"routine\":101}");
+    check(inbox2.poll(items, &cat) == 1 && inbox2.task().run_pending,
+          "restart: a genuinely NEW line after the watermark still consumes");
+
     std::remove("operator_inbox.jsonl");
     std::remove("operator_outbox.jsonl");
 

@@ -69,6 +69,23 @@ int json_floats(const char* line, const char* key, float* out, int cap) noexcept
 void OperatorInbox::init(const char* state_dir) noexcept {
     std::snprintf(inbox_path_,  sizeof(inbox_path_),  "%s/operator_inbox.jsonl",  state_dir ? state_dir : ".");
     std::snprintf(outbox_path_, sizeof(outbox_path_), "%s/operator_outbox.jsonl", state_dir ? state_dir : ".");
+
+    // Restart-replay guard (inc 8 follow-up): the run op is an EDGE, not absolute state — a
+    // restart that replays the whole inbox would re-EXECUTE every historical run (observed live
+    // 2026-08-07: a restarted brain re-ran a chop_tree from an hour earlier). Seed the skip
+    // watermark from the outbox (highest acked "line":N), same pattern as the mod's supervisor
+    // channel seedLastIdFromResults. Unreadable/absent outbox -> watermark 0 = replay everything,
+    // which is the price of losing the ack file, never a crash. Caveat (accepted, as in the mod):
+    // truncating the INBOX desyncs line numbers — clear BOTH files together or neither.
+    skip_until_ = 0;
+    std::FILE* f = std::fopen(outbox_path_, "rb");
+    if (!f) return;
+    char line[512];
+    while (std::fgets(line, sizeof(line), f)) {
+        const long n = json_int(line, "line", 0);
+        if (n > skip_until_) skip_until_ = n;
+    }
+    std::fclose(f);
 }
 
 void OperatorInbox::ack(long line, const char* op, bool ok, const char* extra) noexcept {
@@ -97,6 +114,7 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
         if (line[len - 1] != '\n') break;
         offset_ += static_cast<long>(len);
         ++line_no_;
+        if (line_no_ <= skip_until_) continue;   // already acked by a previous process — no re-run, no re-ack
         ++consumed;
 
         char op[24] = {};

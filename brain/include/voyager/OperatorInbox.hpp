@@ -86,10 +86,12 @@ private:
     OperatorTask task_{};
     char inbox_path_[512]  = {};
     char outbox_path_[512] = {};
-    long offset_ = 0;   // byte offset consumed so far (persists for the process lifetime only:
-                        // on restart the whole inbox re-applies, which is idempotent — the ops
-                        // are absolute state, not deltas, so replay converges to the same task)
+    long offset_ = 0;     // byte offset consumed so far (process lifetime only; on restart the
+                          // file is re-read from 0 and lines <= skip_until_ are skipped)
     long line_no_ = 0;
+    long skip_until_ = 0; // restart-replay guard: highest line already ACKED in the outbox,
+                          // seeded by init(). The goal/say ops were replay-safe (absolute state);
+                          // the run op is an EDGE — replaying it re-executes the routine.
 };
 
 }  // namespace phyriad::voyager
