@@ -15,11 +15,21 @@
 # would break the mod on a startup-order race), tailing files. Zero brain/mod
 # changes, zero ABI, no concurrency added to the agent.
 #
+# COCKPIT P1/P3 (COCKPIT_MASTER_PLAN §3.2/§3.3): /playbook.json (the routine catalog as
+# descriptors — a VIEW over brain/data/routines/*.routine.json + the hand-written P0 builtins),
+# /outbox.json (operator-ack tail, closes the control feedback loop), and the ONE write
+# endpoint /control (POST): appends a validated op line to state/operator_inbox.jsonl. The
+# SHM invariant is untouched — the bridge stays a pure SHM READER; the write is to the same
+# FILE channel the operator already owns. /control is gated: loopback always allowed; off-box
+# callers need the X-Phyriager-Token header matching state/control_token.txt (file absent =>
+# loopback-only). The read-only view stays LAN-servable; actuation does not.
+#
 # The pinned bridge<->frontend contract lives in
 # docs/planning/VISION_UI_IMPLEMENTATION_STRATEGIES.md — this file implements it.
 #
 #   python bridge.py [--port 8877] [--telemetry-dir DIR] [--state-dir DIR]
-#                    [--mind FILE] [--digest FILE]
+#                    [--mind FILE] [--digest FILE] [--routines-dir DIR]
+#                    [--inbox FILE] [--control-token FILE]
 #
 import argparse
 import sys as _sys, os as _os
@@ -973,6 +983,26 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     sources = None          # set on the server instance
     state_dir = None
+    routines_dir = None     # COCKPIT P1: brain/data/routines (the *.routine.json catalog)
+    inbox_path = None       # COCKPIT P3: state/operator_inbox.jsonl (the ONE file this bridge writes)
+    outbox_path = None      # COCKPIT P3: state/operator_outbox.jsonl (ack tail, read-only)
+    token_path = None       # COCKPIT P3: state/control_token.txt (absent => /control is loopback-only)
+
+    # The op vocabulary the brain's OperatorInbox understands (OperatorInbox.hpp contract).
+    CONTROL_OPS = ('run', 'stop', 'goal', 'clear', 'pause', 'resume', 'say')
+    # The brain reads inbox lines into a 512-byte buffer; an over-long line would be TORN into
+    # two garbled lines. Reject before the file, loudly.
+    CONTROL_LINE_CAP = 500
+
+    # The hand-written P0 catalog entries (source of truth: brain/src/MotionScript.cpp
+    # build_p0_catalog — these four ids/names are stable by contract, duplicated here ONLY
+    # as playbook provenance-tagged descriptors; the brain resolves, never this list).
+    BUILTIN_ROUTINES = (
+        {'id': 1, 'name': 'mlg_bucket',  'doc': 'MLG water bucket (anti fall-death)'},
+        {'id': 2, 'name': 'melee_chain', 'doc': 'critical-chain melee (edges spaced to weapon cooldown)'},
+        {'id': 3, 'name': 'swim_out',    'doc': 'swim-out (DEGRADED until P1 — client auto-jump)'},
+        {'id': 4, 'name': 'respawn',     'doc': 'DEATH screen -> respawn (F_MENU pulse)'},
+    )
 
     def log_message(self, fmt, *a):
         pass                # quiet; SSE would flood the default logger
@@ -998,9 +1028,142 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_localmap()
         if path == '/status.json':
             return self._serve_status_json()
+        if path == '/playbook.json':
+            return self._serve_playbook()
+        if path == '/outbox.json':
+            return self._serve_outbox()
         if path == '/' or path == '/index.html':
             return self._serve_index()
         return self._serve_static(path)
+
+    def do_POST(self):
+        path = self.path.split('?', 1)[0]
+        if path == '/control':
+            return self._serve_control()
+        self.send_error(404)
+
+    # ── COCKPIT P1/P3 — playbook + control bus ─────────────────────────────────
+    def _json_reply(self, status, payload):
+        body = json.dumps(payload, separators=(',', ':'), default=str).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_playbook(self):
+        # P1 — the routine catalog as descriptors: every *.routine.json envelope (body omitted:
+        # the automaton is the brain's compiled concern, the SHAPE of the menu is the cockpit's)
+        # plus the provenance-tagged P0 builtins. Re-read per request: the catalog is small and
+        # a stale menu is worse than a dozen file reads.
+        routines, errors = [], []
+        rdir = self.routines_dir
+        if rdir and os.path.isdir(rdir):
+            builtin_names = {b['name'] for b in self.BUILTIN_ROUTINES}
+            for fn in sorted(os.listdir(rdir)):
+                if not fn.endswith('.routine.json'):
+                    continue
+                try:
+                    with open(os.path.join(rdir, fn), 'r', encoding='utf-8') as f:
+                        env = json.load(f)
+                    d = {k: env.get(k) for k in
+                         ('id', 'name', 'type', 'tier', 'tags', 'params', 'doc', 'risk', 'capability', 'version')}
+                    d['source'] = fn
+                    if d.get('name') in builtin_names:
+                        d['note'] = ('run-by-NAME resolves to the builtin (catalog first-match); '
+                                     'run by id %s to force this def' % d.get('id'))
+                    routines.append(d)
+                except Exception as e:
+                    errors.append({'file': fn, 'error': str(e)})   # a broken file is DECLARED, not hidden
+        payload = {
+            'ok': True,
+            'routines': routines,
+            'builtin': [dict(b, source='MotionScript.cpp') for b in self.BUILTIN_ROUTINES],
+            'control': {'endpoint': '/control', 'ops': list(self.CONTROL_OPS),
+                        'auth': 'loopback, or X-Phyriager-Token matching state/control_token.txt',
+                        'run_example': {'op': 'run', 'routine': 'chop_tree', 'params': [6]}},
+            'routines_dir': rdir,
+        }
+        if errors:
+            payload['errors'] = errors
+        self._json_reply(200, payload)
+
+    def _serve_outbox(self):
+        # P3 feedback half — the last acks the brain wrote. Bounded read (last 64 KiB), torn/
+        # malformed lines skipped. ok:true here means the ENDPOINT worked; each ack carries its own ok.
+        acks = []
+        p = self.outbox_path
+        try:
+            if p and os.path.isfile(p):
+                size = os.path.getsize(p)
+                with open(p, 'rb') as f:
+                    if size > 65536:
+                        f.seek(-65536, os.SEEK_END)
+                    lines = f.read().decode('utf-8', 'replace').splitlines()
+                for ln in lines[-20:]:
+                    try:
+                        acks.append(json.loads(ln))
+                    except Exception:
+                        pass
+            self._json_reply(200, {'ok': True, 'acks': acks, 'path': p})
+        except Exception as e:
+            self._json_reply(200, {'ok': False, 'error': str(e), 'path': p})
+
+    def _control_authorized(self):
+        """Loopback always; off-box needs the token header matching the token file.
+        Returns (ok, http_status, error_string)."""
+        client_ip = self.client_address[0] if self.client_address else ''
+        if client_ip in ('127.0.0.1', '::1'):
+            return True, 200, None
+        tok_file = None
+        if self.token_path and os.path.isfile(self.token_path):
+            try:
+                with open(self.token_path, 'r', encoding='utf-8') as f:
+                    tok_file = f.read().strip()
+            except Exception:
+                tok_file = None
+        if not tok_file:
+            return False, 403, ('control is loopback-only: no token provisioned '
+                                '(create %s to enable LAN control)' % self.token_path)
+        given = (self.headers.get('X-Phyriager-Token') or '').strip()
+        if given and given == tok_file:
+            return True, 200, None
+        return False, 403, 'missing or wrong X-Phyriager-Token'
+
+    def _serve_control(self):
+        # P3 — the ONE write path: append a validated op line to the operator inbox. The brain
+        # polls at ~1 Hz, resolves, and ACKS to the outbox — ok:true here means QUEUED IN FILE,
+        # never executed; watch /outbox.json + the telemetry stream for what actually happened.
+        ok, status, err = self._control_authorized()
+        if not ok:
+            return self._json_reply(status, {'ok': False, 'error': err})
+        try:
+            n = int(self.headers.get('Content-Length', 0))
+        except ValueError:
+            n = 0
+        if n <= 0 or n > 4096:
+            return self._json_reply(400, {'ok': False, 'error': 'body required (JSON object, <=4096 bytes)'})
+        try:
+            op = json.loads(self.rfile.read(n).decode('utf-8'))
+        except Exception as e:
+            return self._json_reply(400, {'ok': False, 'error': 'bad JSON: %s' % e})
+        if not isinstance(op, dict) or not isinstance(op.get('op'), str):
+            return self._json_reply(400, {'ok': False, 'error': 'expected {"op":"...", ...}'})
+        if op['op'] not in self.CONTROL_OPS:
+            return self._json_reply(400, {'ok': False, 'error': 'unknown op %r (known: %s)'
+                                          % (op['op'], ','.join(self.CONTROL_OPS))})
+        line = json.dumps(op, separators=(',', ':'))
+        if len(line) > self.CONTROL_LINE_CAP:
+            return self._json_reply(413, {'ok': False, 'error': 'op line %d bytes > %d (the brain '
+                                          'reads 512-byte lines)' % (len(line), self.CONTROL_LINE_CAP)})
+        try:
+            with open(self.inbox_path, 'ab') as f:
+                f.write(line.encode('utf-8') + b'\n')
+        except Exception as e:
+            return self._json_reply(500, {'ok': False, 'error': 'inbox append failed: %s' % e})
+        self._json_reply(200, {'ok': True, 'queued': op,
+                               'note': 'queued in the inbox; the ack lands in /outbox.json (~1s)'})
 
     def _serve_status_json(self):
         # A cheap merged snapshot (DIGEST.json + a bounded fresh telemetry-tail scan) for LLM
@@ -1170,6 +1333,12 @@ def main(argv=None):
                     help="brain mind.json snapshot to pass through")
     ap.add_argument('--digest', default=str(phyriager_paths.supervisor_dir() / 'DIGEST.json'),
                     help="supervisor DIGEST.json to pass through (absent ⇒ degrade)")
+    ap.add_argument('--routines-dir', default=str(phyriager_paths.data_dir() / 'routines'),
+                    help="COCKPIT P1: the *.routine.json catalog served at /playbook.json")
+    ap.add_argument('--inbox', default=str(phyriager_paths.state_dir() / 'operator_inbox.jsonl'),
+                    help="COCKPIT P3: operator inbox JSONL that /control appends to")
+    ap.add_argument('--control-token', default=str(phyriager_paths.state_dir() / 'control_token.txt'),
+                    help="COCKPIT P3: token file gating off-box /control POSTs (absent => loopback-only)")
     args = ap.parse_args(argv)
 
     if sys.platform != 'win32':
@@ -1177,6 +1346,10 @@ def main(argv=None):
 
     Handler.sources = Sources(args)
     Handler.state_dir = args.state_dir
+    Handler.routines_dir = args.routines_dir
+    Handler.inbox_path = args.inbox
+    Handler.outbox_path = str(phyriager_paths.state_dir() / 'operator_outbox.jsonl')
+    Handler.token_path = args.control_token
     httpd = Server((args.bind, args.port), Handler)
     sys.stderr.write("[bridge] serving on http://" + args.bind + ":%d  (ABI auto-detect: v%s)\n"
                      "[bridge]   /            index.html (%s)\n"
@@ -1184,10 +1357,15 @@ def main(argv=None):
                      "[bridge]   /frame.png   latest frame.v1 (404 if absent; X-Frame-Seq guarded, 304 on match)\n"
                      "[bridge]   /localmap.bin latest localmap.v1 raw dump (404 if absent)\n"
                      "[bridge]   /status.json  compact merged snapshot (DIGEST.json + fresh telemetry tail) for cheap LLM wake-ups\n"
+                     "[bridge]   /playbook.json routine catalog (COCKPIT P1)  ·  /outbox.json ack tail\n"
+                     "[bridge]   /control     POST op -> inbox (COCKPIT P3; loopback or token %s)\n"
                      "[bridge]   telemetry=%s  mind=%s  digest=%s\n"
+                     "[bridge]   routines=%s  inbox=%s\n"
                      % (args.port, '/'.join(str(v) for v in SUPPORTED_ABI),
                         'present' if os.path.isfile(os.path.join(args.state_dir, 'index.html')) else 'placeholder',
-                        args.telemetry_dir, args.mind, args.digest))
+                        'PRESENT' if os.path.isfile(args.control_token) else 'absent -> loopback-only',
+                        args.telemetry_dir, args.mind, args.digest,
+                        args.routines_dir, args.inbox))
     sys.stderr.flush()
     try:
         httpd.serve_forever()
