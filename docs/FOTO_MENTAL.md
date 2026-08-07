@@ -82,9 +82,26 @@ CLOSED.**
   two deaths 3 min apart REQUIRE an autonomous respawn between them. Bot then escaped the Drowned
   camp zone: hp 20/food 20, exploring ~60 blocks away. The self-healing loop works unattended.
 
-**NEXT:** Cockpit P2 (EventLog additive id/parent + routine kind → call tree in the Dashboard) +
-control-panel buttons in index.html; then chest routine (MENU P2), craft (P3), social+guard
-(which owns real chat OUTPUT — the say seam above lands there).
+**COCKPIT P2 SHIPPED + LIVE (same night ~03:15, commits f16892a + 9bba69c):**
+- EventLog kind `routine` d={id,script,name,src:"drive|human|llm"} emitted at the ONE dispatch
+  site; ScriptRequest gains `src` (pad byte). Live proof: `{"k":"routine","d":{"id":2,"script":4,
+  "name":"respawn","src":"human"}}` + honest pairs (respawn-while-alive → `abort@step0`, the
+  DEATH enter gate never fired — exactly as designed). prim_s/prim_e did NOT gain id/parent yet
+  (no nesting exists; declared deviation — lands with composites).
+- Dashboard "Routines — cockpit" panel: playbook buttons (run by ID — shadow-safe), stop button,
+  token input (localStorage, X-Phyriager-Token), invocation feed rendered from TELEMETRY (never
+  the button press), ack pulled from /outbox.json. All safe()-wrapped. JS not machine-checked
+  (no Node on .33) — first browser load is the check.
+- **BUG found live + fixed (9bba69c): restart-replay re-ran acked run ops** (the restarted brain
+  re-executed an hour-old chop_tree — run is an EDGE op, the old "replay is idempotent" rationale
+  held only for goal/say). Fix = seed a skip watermark from the outbox at init (the mod's
+  seedLastIdFromResults pattern). Verified live: the next restart consumed ZERO acked lines, no
+  new acks, no routine events. Caveat: clear inbox+outbox TOGETHER or neither. Test section (h).
+
+**NEXT (operator picks):** chest deposit/withdraw routine (MENU_PRIMITIVE P2 — LandmarkMemory as
+WorldGraph producer; re-read LandmarkMemory/WeightFn first), craft/smelt routines (P3, retire
+refuseCraft), Cockpit P4 (LLM operator loop via llm_router under SOCIAL_GUARD — which also owns
+real chat OUTPUT; the say field never reaches game chat, seam recorded above).
 
 ## (superseded) 2026-08-07 early — RoutineScript v1 PIPELINE COMPLETE; next = Cockpit control bus
 
