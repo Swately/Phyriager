@@ -51,9 +51,9 @@ Env:
   ANTHROPIC_BASE_URL      Anthropic API base (default https://api.anthropic.com; tests override)
 """
 
-import phyriager_paths
 from __future__ import annotations
 
+import phyriager_paths
 import http.client
 import http.server
 import json
