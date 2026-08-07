@@ -114,6 +114,15 @@ public final class Voyager {
     // -Dphyriager.bridge.dll=… (see PhyriagerPaths for the resolution order).
     static final String DLL = PhyriagerPaths.bridgeLibrary();
 
+    // AUTOSTART (2026-08-07): the autonomous client-relaunch loop (PhyriagerClient task + Quick
+    // Play) joins the world with nobody at the keyboard to type /phyriager start — the 00:54
+    // relaunch joined, nothing started the agent, the grifo never existed, and the bot drowned
+    // blind in 17 s. When this marker file exists the mod runs the same start path once a player
+    // is in-world. ONE-SHOT per process: an operator /phyriager stop is never overridden — delete
+    // the marker for a purely human client session.
+    static final Path AUTOSTART_MARKER = PhyriagerPaths.resolve("state", "AUTOSTART.enabled");
+    private static boolean autoStartTried = false;
+
     static long handle = 0L;
     static UUID playerId = null;
     static int  pubTick  = 0;     // throttles the perception scan
@@ -448,45 +457,57 @@ public final class Voyager {
         }
     }
 
+    /**
+     * The start sequence shared by /phyriager start and AUTOSTART: load the bridge dll, create
+     * the grifo + frame/localmap regions, bind the player, flip {@link #active}. Region-creation
+     * failures degrade loudly via the log (as before); only the two fatal steps report back.
+     * @return {@code null} on success, else the failure line for the caller's own channel.
+     */
+    static String startCore(Player player) {
+        if (!VoyagerBridge.isLoaded() && !VoyagerBridge.tryLoad(DLL)) {
+            return "bridge dll not loaded: " + DLL;
+        }
+        if (handle == 0L) handle = VoyagerBridge.create();
+        if (handle == 0L) {
+            return "grifo create failed (perception region?)";
+        }
+        playerId = player.getUUID();
+
+        // FR-PHYRIAGER-5b: create the SCOUT frame.v1 SHM region (256×256 continuous).
+        // FrameCapture lazily caches the DirectByteBuffer on its first render callback.
+        if (VoyagerBridge.createFrameRegion(handle) != 0) {
+            Phyriager.LOGGER.info("[Phyriager] frame.v1 region created — SCOUT 256² ready");
+        } else {
+            Phyriager.LOGGER.warn("[Phyriager] frame.v1 region failed — SCOUT will not capture");
+        }
+
+        // FR-PHYRIAGER-6: create the INSPECT framehi.v1 SHM region (512×512 on-demand).
+        // FrameCapture lazily caches its DirectByteBuffer the same way as SCOUT.
+        if (VoyagerBridge.createFrameHiRegion(handle) != 0) {
+            Phyriager.LOGGER.info("[Phyriager] framehi.v1 region created — INSPECT 512² ready");
+        } else {
+            Phyriager.LOGGER.warn("[Phyriager] framehi.v1 region failed — INSPECT will not capture");
+        }
+
+        // FR-WORLDMODEL B0: create the honest 3-D localmap.v1 SHM region (49³ cube). The
+        // server tick LoS-fills only the active sub-cube the brain requests via map_range.
+        if (VoyagerBridge.createLocalMapRegion(handle) != 0) {
+            Phyriager.LOGGER.info("[Phyriager] localmap.v1 region created — honest 3-D map ready (R≤{})", LM_RMAX);
+        } else {
+            Phyriager.LOGGER.warn("[Phyriager] localmap.v1 region failed — the agent gets no 3-D map");
+        }
+
+        active = true;
+        return null;
+    }
+
     static int start(FabricClientCommandSource src) {
         try {
-            final Player player = src.getPlayer();
-            if (!VoyagerBridge.isLoaded() && !VoyagerBridge.tryLoad(DLL)) {
-                src.sendError(Component.literal("[Phyriager] bridge dll not loaded: " + DLL));
+            final String err = startCore(src.getPlayer());
+            if (err != null) {
+                src.sendError(Component.literal("[Phyriager] " + err));
                 return 0;
             }
-            if (handle == 0L) handle = VoyagerBridge.create();
-            if (handle == 0L) {
-                src.sendError(Component.literal("[Phyriager] grifo create failed (perception region?)"));
-                return 0;
-            }
-            playerId = player.getUUID();
-
-            // FR-PHYRIAGER-5b: create the SCOUT frame.v1 SHM region (256×256 continuous).
-            // FrameCapture lazily caches the DirectByteBuffer on its first render callback.
-            if (VoyagerBridge.createFrameRegion(handle) != 0) {
-                Phyriager.LOGGER.info("[Phyriager] frame.v1 region created — SCOUT 256² ready");
-            } else {
-                Phyriager.LOGGER.warn("[Phyriager] frame.v1 region failed — SCOUT will not capture");
-            }
-
-            // FR-PHYRIAGER-6: create the INSPECT framehi.v1 SHM region (512×512 on-demand).
-            // FrameCapture lazily caches its DirectByteBuffer the same way as SCOUT.
-            if (VoyagerBridge.createFrameHiRegion(handle) != 0) {
-                Phyriager.LOGGER.info("[Phyriager] framehi.v1 region created — INSPECT 512² ready");
-            } else {
-                Phyriager.LOGGER.warn("[Phyriager] framehi.v1 region failed — INSPECT will not capture");
-            }
-
-            // FR-WORLDMODEL B0: create the honest 3-D localmap.v1 SHM region (49³ cube). The
-            // server tick LoS-fills only the active sub-cube the brain requests via map_range.
-            if (VoyagerBridge.createLocalMapRegion(handle) != 0) {
-                Phyriager.LOGGER.info("[Phyriager] localmap.v1 region created — honest 3-D map ready (R≤{})", LM_RMAX);
-            } else {
-                Phyriager.LOGGER.warn("[Phyriager] localmap.v1 region failed — the agent gets no 3-D map");
-            }
-
-            active = true;
             src.sendFeedback(Component.literal(
                 "[Phyriager] active — the agent now CONTROLS this player (start "
                 + "phyriager_brain.exe). Use /phyriager stop to take back control."));
@@ -552,6 +573,23 @@ public final class Voyager {
         // DEMO RECORDER: capture the operator's OWN play — this runs REGARDLESS of `active` (the human
         // is at the controls while recording), so it must precede the agent-active early-return below.
         if (DemoRecorder.isRecording()) DemoRecorder.tickClient(mc);
+
+        // AUTOSTART: marker-gated, one-shot per process, only once a player exists (in-world —
+        // the death screen counts, so a bot that relogged dead still respawns). See the marker
+        // field's comment for the why. Latched BEFORE the attempt so a failing start never re-fires.
+        if (!active && !autoStartTried && mc.player != null && Files.exists(AUTOSTART_MARKER)) {
+            autoStartTried = true;
+            try {
+                final String err = startCore(mc.player);
+                if (err == null) {
+                    Phyriager.LOGGER.info("[Phyriager] AUTOSTART — agent active ({})", AUTOSTART_MARKER);
+                } else {
+                    Phyriager.LOGGER.warn("[Phyriager] AUTOSTART failed: {}", err);
+                }
+            } catch (Throwable t) {
+                Phyriager.LOGGER.warn("[Phyriager] AUTOSTART error: {}", t.toString());
+            }
+        }
 
         if (!active || handle == 0L) return;
         final Player p = mc.player;
