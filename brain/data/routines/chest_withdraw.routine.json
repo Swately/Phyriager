@@ -1,0 +1,120 @@
+{
+  "id": 103,
+  "name": "chest_withdraw",
+  "type": "coroutine",
+  "tier": 2,
+  "tags": [
+    "inventory",
+    "world"
+  ],
+  "params": [
+    {
+      "name": "item",
+      "kind": "item_id",
+      "default": 0,
+      "doc": "Item-table id to withdraw. ONLY the skip/early-exit gates read it — QUICK_MOVE moves whatever occupies a chest slot and cannot select by item, so slots swept BEFORE the target come out too. 0 = no item-aware exit."
+    },
+    {
+      "name": "want",
+      "kind": "int",
+      "default": 1,
+      "doc": "Stop sweeping once inventory holds AT LEAST this many of `item`. With the default item 0 this is never satisfied, so a param-less run sweeps all 27 chest slots (empty the chest)."
+    }
+  ],
+  "doc": "At an already-faced chest: open it, shift-click chest slots 0..26 into the player inventory (stopping early once `want` of `item` is held), then close. Actuation only — approach and the decision to withdraw stay in Base.cpp.",
+  "risk": "reversible",
+  "capability": "game_action",
+  "version": "1.0",
+  "body": {
+    "shape": "routinescript.v1",
+    "tick_bound": 188,
+    "guards": [
+      {
+        "name": "bail_low_health",
+        "when": {
+          "kind": "health_below",
+          "a": 6
+        },
+        "do": {
+          "goto": "close_chest",
+          "budget": 1
+        }
+      }
+    ],
+    "steps": [
+      {
+        "label": "open_chest",
+        "doc": "ONE right-click edge against the crosshair block. menu_op has NO open verb by design (MENU_PRIMITIVE §3.1: opening is an ordinary F_USE pulse gated by ScreenIs(CHEST)). satisfied_when makes re-entry honest: if a chest screen is already up, skip straight to the sweep. emit=once (not pulse) so a mis-aimed open aborts honestly at 40 ticks instead of spamming right-clicks that would toggle the chest open/shut.",
+        "timeout_ticks": 40,
+        "satisfied_when": {
+          "kind": "screen_is",
+          "screen": "chest"
+        },
+        "act": {
+          "emit": "once",
+          "use": 1
+        },
+        "success": {
+          "kind": "screen_is",
+          "screen": "chest"
+        },
+        "on_success": "next",
+        "on_fail": "abort"
+      },
+      {
+        "label": "withdraw_sweep",
+        "doc": "Shift-click chest slots 0..26 into the player inventory, one QUICK_MOVE per iteration (slot 0 + iter*1). SINGLE-CHEST slot map, verified against the mod: ChestMenu lays container slots FIRST (packContainer reads cm.getSlot(0..rowCount*9), MAX_CONTAINER=27), so 0..26 IS the chest for a 3-row chest. timeout 2 per iteration is the channel wall — the pulse gap is 2 brain ticks, so each iteration emits EXACTLY one click. enter re-checks every iteration that the chest is still open (server closed it → honest abort). satisfied_when skips before acting (we already hold `want`); repeat.until exits after acting.",
+        "timeout_ticks": 2,
+        "enter": {
+          "kind": "screen_is",
+          "screen": "chest"
+        },
+        "satisfied_when": {
+          "kind": "inv_has",
+          "item": "$item",
+          "a": "$want"
+        },
+        "act": {
+          "emit": "pulse",
+          "menu": {
+            "op": "click",
+            "slot": 0,
+            "button": 0,
+            "click": "quick_move"
+          }
+        },
+        "repeat": {
+          "max": 27,
+          "slot_stride": 1,
+          "until": {
+            "kind": "inv_has",
+            "item": "$item",
+            "a": "$want"
+          }
+        },
+        "success": {
+          "kind": "timeout_only"
+        },
+        "on_success": "next",
+        "on_fail": "abort"
+      },
+      {
+        "label": "close_chest",
+        "doc": "closeContainer() until the screen is actually gone. emit=pulse (NOT once): `once` fires only on the activation's FIRST pulse edge (have_pulsed is never reset on re-arm), which open_chest already spent — a `once` here would never fire at all.",
+        "timeout_ticks": 20,
+        "act": {
+          "emit": "pulse",
+          "menu": {
+            "op": "close"
+          }
+        },
+        "success": {
+          "kind": "screen_none"
+        },
+        "on_success": "next",
+        "on_fail": "abort"
+      }
+    ]
+  },
+  "_note": "Made with my soul - Swately <3"
+}
