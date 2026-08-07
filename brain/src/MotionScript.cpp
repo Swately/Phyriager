@@ -40,6 +40,8 @@ const char* gate_name(GateKind k) noexcept {
         case GateKind::ScreenNot:         return "ScreenNot";
         case GateKind::ScreenAny:         return "ScreenAny";
         case GateKind::ScreenNone:        return "ScreenNone";
+        case GateKind::MilestoneHolds:    return "MilestoneHolds";
+        case GateKind::MilestoneLost:     return "MilestoneLost";
     }
     return "?";
 }
@@ -97,7 +99,8 @@ constexpr int kCentreRay = (shm::RawPerception::kVisRows / 2) * shm::RawPercepti
 // Evaluate a gate against perception + the live executor state (for delta/inference gates + the
 // target captured at arm, used by ArrivedWithin). Returns true = the predicate holds.
 [[nodiscard]] bool gate_holds(const GateSpec& g, const shm::RawPerception& p,
-                              const MotionScriptState& st, const MotionStep& step) noexcept {
+                              const MotionScriptState& st,
+                              [[maybe_unused]] const MotionStep& step) noexcept {   // `step` reserved (PosWithin retired; ArrivedWithin reads st)
     switch (g.kind) {
         case GateKind::None:          return false;   // "no gate" never fires on its own
         case GateKind::TimeoutOnly:   return false;   // handled by the timeout path, not here
@@ -135,6 +138,9 @@ constexpr int kCentreRay = (shm::RawPerception::kVisRows / 2) * shm::RawPercepti
         case GateKind::ScreenNot:   return p.open_screen != static_cast<std::uint8_t>(g.item);
         case GateKind::ScreenAny:   return p.open_screen != shm::screen::NONE;
         case GateKind::ScreenNone:  return p.open_screen == shm::screen::NONE;
+        // Milestone bits are pre-computed once per tick in step() (never recursively); read them here.
+        case GateKind::MilestoneHolds: return (g.item < kMaxMilestones) && st.ms_holds_now[g.item];
+        case GateKind::MilestoneLost:  return (g.item < kMaxMilestones) && st.ms_lost[g.item];
     }
     return false;
 }
@@ -322,6 +328,16 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
 
     const MotionStep& cur = def->steps[st.step];
 
+    // ── MILESTONES (RoutineScript v1): audit each perception bit ONCE per tick, before guards + step gates
+    //    (so a guard can watch MilestoneLost). Latch was_held on first hold; lost = was_held AND !holds_now.
+    for (std::uint8_t mi = 0u; mi < def->n_milestones; ++mi) {
+        const bool h = (def->milestones[mi].holds_when.kind != GateKind::None)
+                     && gate_holds(def->milestones[mi].holds_when, perc, st, cur);
+        st.ms_holds_now[mi] = h;
+        if (h) st.ms_was_held[mi] = true;
+        st.ms_lost[mi] = st.ms_was_held[mi] && !h;
+    }
+
     // ── ROUTINE-LEVEL GUARDS (RoutineScript v1): evaluated EVERY tick, in order, BEFORE this step's gates,
     //    under the same lease. A held guard preempts the step: ABORT the whole script, or GOTO a recovery
     //    step (spends a per-activation budget → deadlock-abort at 0). Does NOT drive `out` on the fire tick.
@@ -345,6 +361,12 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
 
     // ── ARM: wait (bounded) for the enter gate; drive PREP fields meanwhile ──
     if (!st.entered) {
+        // satisfied_when: if the step's goal ALREADY holds when reached, SKIP it as done (checked idempotence —
+        // the honest resume mechanism; not an assumed no-op). Routes via on_success like a normal success.
+        if (cur.satisfied_when.kind != GateKind::None && gate_holds(cur.satisfied_when, perc, st, cur)) {
+            route_step(st, def, /*is_success=*/true, prim, log, tick, res);
+            return res;
+        }
         if (gate_holds(cur.abort, perc, st, cur)) {   // honest abort even during the wait → on_fail routing
             res.end_gate = cur.abort.kind;
             route_step(st, def, /*is_success=*/false, prim, log, tick, res);

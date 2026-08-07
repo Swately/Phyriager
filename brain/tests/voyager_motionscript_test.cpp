@@ -512,6 +512,55 @@ void test_guards() {
     std::puts("test_guards OK");
 }
 
+// ── (m) RoutineScript v1 milestones (verified-expectation + MilestoneLost recovery) + satisfied_when skip ──
+void test_milestones() {
+    // milestone{holds_when ScreenIs(CHEST)} + guard{when MilestoneLost, ABORT}: step1 runs while the chest
+    // is open; the moment it closes, the milestone that WAS held is lost → the guard aborts (divergence).
+    ms::MotionCatalog cat; cat.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat.defs[cat.n]; d = ms::MotionScriptDef{};
+        d.id = 930u; d.n_steps = 2u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 1u; s0.success = { ms::GateKind::TimeoutOnly, 0.0f, 0.0f, 0u };
+        ms::MotionStep& s1 = d.steps[1];
+        s1.max_ticks = 200u; s1.success = { ms::GateKind::None, 0.0f, 0.0f, 0u };
+        d.n_milestones = 1u;
+        d.milestones[0].holds_when = { ms::GateKind::ScreenIs, 0.0f, 0.0f, sh::screen::CHEST };
+        d.n_guards = 1u;
+        d.guards[0].when = { ms::GateKind::MilestoneLost, 0.0f, 0.0f, 0u };   // item = milestone index 0
+        d.guards[0].do_goto = 0u;   // ABORT
+        ++cat.n;
+    }
+    ms::MotionScriptState st{}; ms::activate(cat, 930u, 50.0f, 0, 0, 0, st);
+    sh::RawCommand cmd{}; sh::RawPerception p = blank_perc(); p.open_screen = sh::screen::CHEST;
+    check(ms::step(cat, p, 0.0f, st, cmd, nullptr).outcome == ms::ScriptOutcome::Running,
+          "milestone: running (step0→step1), chest open");
+    check(ms::step(cat, p, 0.0f, st, cmd, nullptr).outcome == ms::ScriptOutcome::Running,
+          "milestone: still running while chest open (MilestoneLost silent)");
+    p.open_screen = sh::screen::NONE;                                        // chest closes → milestone LOST
+    check(ms::step(cat, p, 0.0f, st, cmd, nullptr).outcome == ms::ScriptOutcome::Aborted,
+          "milestone: chest closes → MilestoneLost guard ABORTs (divergence)");
+
+    // satisfied_when: a single step whose goal already holds is SKIPPED → the script Succeeds without running it.
+    ms::MotionCatalog cat2; cat2.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat2.defs[cat2.n]; d = ms::MotionScriptDef{};
+        d.id = 931u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 200u; s0.field_mask = ms::F_ATTACK; s0.attack = 1u;   // would mine forever
+        s0.success = { ms::GateKind::None, 0.0f, 0.0f, 0u };
+        s0.satisfied_when = { ms::GateKind::InvHas, 1.0f, 0.0f, 5u };        // already have item 5 → skip
+        ++cat2.n;
+    }
+    ms::MotionScriptState st2{}; ms::activate(cat2, 931u, 50.0f, 0, 0, 0, st2);
+    sh::RawCommand cmd2{}; sh::RawPerception q = blank_perc();
+    q.inv_count = 1u; q.inv[0].item_id = 5u; q.inv[0].count = 3u;           // has 3 of item 5
+    check(ms::step(cat2, q, 0.0f, st2, cmd2, nullptr).outcome == ms::ScriptOutcome::Succeeded,
+          "satisfied_when: step skipped (already have the item) → Succeeded");
+
+    std::puts("test_milestones OK");
+}
+
 int main() {
     test_catalog();
     test_cooldowns();
@@ -524,6 +573,7 @@ int main() {
     test_arrived_within();
     test_routing();
     test_guards();
+    test_milestones();
     if (failures == 0) std::fprintf(stdout, "\nALL MOTIONSCRIPT TESTS PASSED\n");
     else               std::fprintf(stderr, "\n%d MOTIONSCRIPT TEST(S) FAILED\n", failures);
     return failures == 0 ? 0 : 1;

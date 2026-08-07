@@ -105,6 +105,13 @@ enum class GateKind : std::uint8_t {
     ScreenNot,          // open_screen != item  (e.g. "wait until nothing is open" with NONE)
     ScreenAny,          // open_screen != screen::NONE — SOMETHING is open, kind unknown
     ScreenNone,         // open_screen == screen::NONE — the agent has its hands back
+
+    // ── milestone gates (RoutineScript v1) — the routine's perception-audited progress bits ──────────
+    // `item` carries the milestone INDEX (the loader resolves the schema's milestone name → index). The
+    // bits are computed ONCE per tick in step() (never recursively): a milestone holds when its holds_when
+    // gate holds now; it is LOST when it was held earlier this activation but no longer holds (divergence).
+    MilestoneHolds,     // milestone[item] currently holds
+    MilestoneLost,      // milestone[item] was held this activation AND does not hold now (edge-free recovery signal)
 };
 
 [[nodiscard]] const char* gate_name(GateKind k) noexcept;
@@ -144,6 +151,9 @@ struct MotionStep {
     std::uint8_t  on_fail_to = 0u;       // GOTO target step index (when on_fail == GOTO)
     std::uint8_t  succ_budget = 0u;      // per-activation fire budget for a BACKWARD success-goto (0 = forward/none)
     std::uint8_t  fail_budget = 0u;      // per-activation fire budget for a BACKWARD fail-goto
+    GateSpec      satisfied_when{};      // RoutineScript v1: if it HOLDS when the step is reached, SKIP the step
+                                         // as already-done (route via on_success). Checked idempotence — the
+                                         // honest re-entry/resume mechanism (not an assumed no-op).
     GateSpec      enter{};               // bounded wait before the step "arms"
     GateSpec      success{};             // step done → route per on_success
     GateSpec      abort{};               // HONEST abort → route per on_fail
@@ -172,6 +182,16 @@ struct Guard {
 };
 inline constexpr std::size_t kMaxGuards = 8;
 
+// RoutineScript v1 MILESTONE (ROUTINE_AUTOMATA §9): a named perception-audited progress bit. `holds_when`
+// is evaluated every tick; the bit LATCHES (was_held) the first time it holds this activation. The
+// MilestoneLost gate (was_held AND not-holding-now) is the edge-free divergence signal a guard watches to
+// recover (e.g. the server closed the chest mid-deposit). The name is authoring-only → the loader maps
+// each milestone_* gate's name to this array INDEX; the executor keys on index (GateSpec.item).
+struct Milestone {
+    GateSpec holds_when{};    // must NOT be a milestone_* gate (validator: no milestone-on-milestone)
+};
+inline constexpr std::size_t kMaxMilestones = 8;
+
 struct MotionScriptDef {
     std::uint16_t id = 0u;
     char          name[24] = {};
@@ -179,6 +199,8 @@ struct MotionScriptDef {
     std::array<MotionStep, kMaxScriptSteps> steps{};
     std::uint8_t  n_guards = 0u;                     // RoutineScript v1: routine-level guards (0 = none)
     std::array<Guard, kMaxGuards> guards{};
+    std::uint8_t  n_milestones = 0u;                 // RoutineScript v1: perception-audited progress bits
+    std::array<Milestone, kMaxMilestones> milestones{};
     float         p0 = 0.0f, p1 = 0.0f, p2 = 0.0f;   // formal-parameter DEFAULTS (N2: height/dir/length)
 };
 
@@ -209,6 +231,10 @@ struct MotionScriptState {
     std::array<std::uint8_t, kMaxScriptSteps> succ_budget_left{};
     std::array<std::uint8_t, kMaxScriptSteps> fail_budget_left{};
     std::array<std::uint8_t, kMaxGuards>      guard_budget_left{};   // per-guard GOTO budget (from the def)
+    // RoutineScript v1 milestone tracking (computed once per tick in step(); MilestoneHolds/Lost read these):
+    std::array<bool, kMaxMilestones> ms_was_held{};    // latched: held at least once this activation
+    std::array<bool, kMaxMilestones> ms_holds_now{};   // holds_when held THIS tick
+    std::array<bool, kMaxMilestones> ms_lost{};        // ms_was_held && !ms_holds_now (divergence)
 };
 
 enum class ScriptOutcome : std::uint8_t { Idle = 0, Running, Succeeded, Aborted, Preempted };
