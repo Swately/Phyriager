@@ -40,7 +40,37 @@ The whole v5 stack is **LIVE and verified** on the OMEN. This session shipped a 
    at `C:\PhyriagerShare\mc_launch_cmd.txt`). BUILT, NOT yet test-relogged (awaiting operator OK — a
    test relogs the live bot). Viable: MC launch cmd is self-contained (absolute paths, baked offline auth).
 
-## LATEST (2026-08-07 — RoutineScript v1 PIPELINE COMPLETE; next = Cockpit control bus)
+## LATEST (2026-08-07 ~03:00 — inc 8 CONTROL BUS LIVE; supersedes the section below)
+
+**inc 8 is DONE and live-verified end-to-end.** Commits this stretch: e73b3b8 (codegen wired into
+CMake — generated into the BUILD tree, `[brain] motion catalog: 6 scripts (4 P0 + 2 routine.json)`),
+640dcb5 (OperatorInbox run/stop + find_by_name + voyager_operator_test; suite 85/86, the 1 = G-11),
+5fcf3b7 (mod AUTOSTART). All local, not pushed.
+
+- **Control bus contract:** `{"op":"run","routine":"chop_tree","params":[6]}` (name or numeric id,
+  ≤3 float params over the def's declared defaults) + `{"op":"stop"}` → abort + drop queued run.
+  Resolution at poll(); ack carries resolved id + final params; ok:true = QUEUED (completion closes
+  via telemetry/view). Brain posts at urgency 60 (operator tier: > VAL_* max 55, < survival URG_*);
+  the run WAITS while survival overrides or another script runs (queue of one). LIVE ACK captured:
+  `{"line":1,"op":"run","ok":true,"routine":"chop_tree","id":101,"p":[4,16,0]}`.
+- **AUTOSTART (found live, fixed same night):** the 00:54 client relaunch joined via Quick Play but
+  NOBODY typed /phyriager start → no grifo → bot drowned blind in 17 s and sat DEAD ~1.75 h (server
+  log quoted in commit 5fcf3b7). Fix: marker `state\AUTOSTART.enabled` on the OMEN → onClientTick
+  runs startCore(player) ONE-SHOT per process (an operator /phyriager stop is never overridden;
+  delete the marker for human play). Verified live 02:45:03: AUTOSTART line + 3 regions + brain
+  attach + bot respawned on rejoin + brain driving (survival retreat, hp 2.2 at last check).
+- **Name-collision pinned:** P0 kRespawn (id 4) and JSON respawn (id 100) both named "respawn";
+  find_by_name returns the P0 (first match, live-verified def). Consolidation = JSON-migration line.
+- **Deploy flow now:** exe → `C:\PhyriagerShare\deploy_brain.bat`; jar → `deploy_client.bat` (kill
+  javaw FIRST — it locks the jar), marker survives. Remote quoting RULE confirmed twice tonight:
+  write a .bat to the share, never inline quotes through ssh→cmd (findstr reads stdin and HANGS).
+  brain.out.log is UTF-16 — Select-String via powershell, findstr can't read it.
+
+**NEXT:** Cockpit P1/P3 — bridge.py `/playbook.json` (catalog listing from brain/data/routines/*)
++ `/control` POST (token-gated or loopback-only; the read-only view stays 0.0.0.0) writing the
+run/stop ops into operator_inbox.jsonl. Then chest routine (MENU P2), craft (P3), social+guard.
+
+## (superseded) 2026-08-07 early — RoutineScript v1 PIPELINE COMPLETE; next = Cockpit control bus
 
 All decisions above RESOLVED. The full RoutineScript v1 pipeline is DONE, tested, committed (NOT yet
 deployed — batches with inc 8):
