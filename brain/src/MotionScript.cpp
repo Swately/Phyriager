@@ -279,6 +279,8 @@ bool activate(const MotionCatalog& cat, std::uint16_t id, float urgency_lease,
         st.succ_budget_left[i] = def->steps[i].succ_budget;
         st.fail_budget_left[i] = def->steps[i].fail_budget;
     }
+    for (std::uint8_t g = 0u; g < def->n_guards; ++g)    // per-activation guard GOTO budgets
+        st.guard_budget_left[g] = def->guards[g].budget;
     return true;
 }
 
@@ -319,6 +321,27 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
     st.last_y = perc.py;
 
     const MotionStep& cur = def->steps[st.step];
+
+    // ── ROUTINE-LEVEL GUARDS (RoutineScript v1): evaluated EVERY tick, in order, BEFORE this step's gates,
+    //    under the same lease. A held guard preempts the step: ABORT the whole script, or GOTO a recovery
+    //    step (spends a per-activation budget → deadlock-abort at 0). Does NOT drive `out` on the fire tick.
+    for (std::uint8_t gi = 0u; gi < def->n_guards; ++gi) {
+        const Guard& gu = def->guards[gi];
+        if (gu.when.kind == GateKind::None || !gate_holds(gu.when, perc, st, cur)) continue;
+        if (gu.do_goto == 0u) {                                 // ABORT
+            end_script(st, prim, false, "guard", st.step, log, tick);
+            res.outcome = ScriptOutcome::Aborted; res.end_step = st.step; return res;
+        }
+        if (gu.do_to >= def->n_steps || st.guard_budget_left[gi] == 0u) {   // OOB target / budget exhausted
+            end_script(st, prim, false, (st.guard_budget_left[gi] == 0u) ? "guard-deadlock" : "guard-oob",
+                       st.step, log, tick);
+            res.outcome = ScriptOutcome::Aborted; res.end_step = st.step; return res;
+        }
+        --st.guard_budget_left[gi];                             // GOTO recovery
+        st.step = gu.do_to;
+        st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false;
+        res.outcome = ScriptOutcome::Running; return res;
+    }
 
     // ── ARM: wait (bounded) for the enter gate; drive PREP fields meanwhile ──
     if (!st.entered) {

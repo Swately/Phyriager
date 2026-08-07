@@ -160,11 +160,25 @@ inline constexpr std::uint8_t GOTO  = 3u;   // jump to on_*_to (backward spends 
 inline constexpr std::size_t kMaxScriptSteps = 24;   // RoutineScript v1 cap (was 8 at MotionScript P0; existing scripts fit)
 inline constexpr std::size_t kMaxScripts     = 32;
 
+// RoutineScript v1 routine-level GUARD (ROUTINE_AUTOMATA §9): an orthogonal concern evaluated EVERY tick,
+// before the current step's gates, under the same lease. `when` holds → fire: ABORT (do_goto=0) or a GOTO
+// recovery (do_goto=1 → do_to, spends a per-activation budget → deadlock-abort at 0). This is hierarchy's
+// group-transition payoff kept FLAT and O(1) — one guard covers every step in its scope with no edge duplication.
+struct Guard {
+    GateSpec      when{};          // predicate over honest perception (a milestone_lost / low-health / screen guard)
+    std::uint8_t  do_goto = 0u;    // 0 = ABORT the whole script; 1 = GOTO do_to (recovery)
+    std::uint8_t  do_to   = 0u;    // GOTO target step index (do_goto == 1)
+    std::uint8_t  budget  = 0u;    // per-activation fire budget for the GOTO (never reset mid-run)
+};
+inline constexpr std::size_t kMaxGuards = 8;
+
 struct MotionScriptDef {
     std::uint16_t id = 0u;
     char          name[24] = {};
     std::uint8_t  n_steps = 0u;
     std::array<MotionStep, kMaxScriptSteps> steps{};
+    std::uint8_t  n_guards = 0u;                     // RoutineScript v1: routine-level guards (0 = none)
+    std::array<Guard, kMaxGuards> guards{};
     float         p0 = 0.0f, p1 = 0.0f, p2 = 0.0f;   // formal-parameter DEFAULTS (N2: height/dir/length)
 };
 
@@ -194,6 +208,7 @@ struct MotionScriptState {
     // Indexed by SOURCE step; a backward success/fail-goto from step i decrements [i]; 0 → deadlock-abort.
     std::array<std::uint8_t, kMaxScriptSteps> succ_budget_left{};
     std::array<std::uint8_t, kMaxScriptSteps> fail_budget_left{};
+    std::array<std::uint8_t, kMaxGuards>      guard_budget_left{};   // per-guard GOTO budget (from the def)
 };
 
 enum class ScriptOutcome : std::uint8_t { Idle = 0, Running, Succeeded, Aborted, Preempted };

@@ -463,6 +463,55 @@ void test_routing() {
     std::puts("test_routing OK");
 }
 
+// ── (l) RoutineScript v1 routine-level guards: fire ABORT regardless of step; GOTO-recovery budget ──
+void test_guards() {
+    // A step that would run forever, but a guard {when HealthBelow(4), ABORT} ends the script the moment
+    // health drops — from ANY step, no per-step edge.
+    ms::MotionCatalog cat; cat.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat.defs[cat.n]; d = ms::MotionScriptDef{};
+        d.id = 920u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 200u; s0.field_mask = ms::F_MOVE; s0.has_move = 1u;
+        s0.success = { ms::GateKind::None, 0.0f, 0.0f, 0u };   // never succeeds on its own
+        d.n_guards = 1u;
+        d.guards[0].when = { ms::GateKind::HealthBelow, 4.0f, 0.0f, 0u };
+        d.guards[0].do_goto = 0u;   // ABORT
+        ++cat.n;
+    }
+    ms::MotionScriptState st{}; ms::activate(cat, 920u, 50.0f, 0, 0, 0, st);
+    sh::RawCommand cmd{}; sh::RawPerception p = blank_perc(); p.health = 20.0f;   // healthy → guard silent
+    check(ms::step(cat, p, 0.0f, st, cmd, nullptr).outcome == ms::ScriptOutcome::Running,
+          "guard: silent while healthy (script runs)");
+    p.health = 3.0f;                                                              // < 4 → guard fires
+    check(ms::step(cat, p, 0.0f, st, cmd, nullptr).outcome == ms::ScriptOutcome::Aborted,
+          "guard: HealthBelow(4) fires → script ABORTs regardless of step");
+
+    // Guard GOTO recovery with a budget: step1 keeps being sent back to step0 by a ScreenAny guard, budget 2
+    // → deadlock-abort.
+    ms::MotionCatalog cat2; cat2.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat2.defs[cat2.n]; d = ms::MotionScriptDef{};
+        d.id = 921u; d.n_steps = 2u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 1u; s0.success = { ms::GateKind::TimeoutOnly, 0.0f, 0.0f, 0u };
+        ms::MotionStep& s1 = d.steps[1];
+        s1.max_ticks = 200u; s1.success = { ms::GateKind::None, 0.0f, 0.0f, 0u };
+        d.n_guards = 1u;
+        d.guards[0].when = { ms::GateKind::ScreenAny, 0.0f, 0.0f, 0u };
+        d.guards[0].do_goto = 1u; d.guards[0].do_to = 0u; d.guards[0].budget = 2u;
+        ++cat2.n;
+    }
+    ms::MotionScriptState st2{}; ms::activate(cat2, 921u, 50.0f, 0, 0, 0, st2);
+    sh::RawCommand cmd2{}; sh::RawPerception q = blank_perc(); q.open_screen = sh::screen::CHEST;   // a screen is open
+    ms::ScriptOutcome fo = ms::ScriptOutcome::Running;
+    for (int i = 0; i < 20 && fo == ms::ScriptOutcome::Running; ++i)
+        fo = ms::step(cat2, q, 0.0f, st2, cmd2, nullptr).outcome;
+    check(fo == ms::ScriptOutcome::Aborted, "guard: GOTO-recovery budget exhausts → deadlock-abort");
+
+    std::puts("test_guards OK");
+}
+
 int main() {
     test_catalog();
     test_cooldowns();
@@ -474,6 +523,7 @@ int main() {
     test_zero_alloc();
     test_arrived_within();
     test_routing();
+    test_guards();
     if (failures == 0) std::fprintf(stdout, "\nALL MOTIONSCRIPT TESTS PASSED\n");
     else               std::fprintf(stderr, "\n%d MOTIONSCRIPT TEST(S) FAILED\n", failures);
     return failures == 0 ? 0 : 1;
