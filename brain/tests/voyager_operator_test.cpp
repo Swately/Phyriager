@@ -126,6 +126,14 @@ int main() {
     check(!inbox.task().run_pending, "no-catalog: run sets nothing");
     check(outbox_last_contains("no script catalog"), "no-catalog: acked with the error");
 
+    // (e2) manual/auto — the COCKPIT mode switch parses and toggles
+    append_line("{\"op\":\"manual\"}");
+    inbox.poll(items, &cat);
+    check(inbox.task().manual, "manual: mode set");
+    append_line("{\"op\":\"auto\"}");
+    inbox.poll(items, &cat);
+    check(!inbox.task().manual, "auto: mode cleared");
+
     // (h) restart-replay guard: a NEW inbox object (fresh process) seeds its watermark from the
     // outbox and must consume ZERO of the already-acked lines — a replayed run would re-execute
     // the routine (observed live 2026-08-07 before the guard).

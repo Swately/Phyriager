@@ -15,6 +15,10 @@
 //       {"op":"pause"}                                   goal-level idle (survival drives STAY live)
 //       {"op":"resume"}
 //       {"op":"say","text":"hola"}                       one-shot chat narration (≤63 bytes, the ABI field)
+//       {"op":"manual"}                                  COCKPIT manual mode: every autonomous layer
+//                                                        stands down (survival included) — routines
+//                                                        only. Per-process; re-send after a restart.
+//       {"op":"auto"}                                    back to full autonomy (the default)
 //       {"op":"run","routine":"chop_tree","params":[6]}  run a catalog routine (name or numeric id).
 //                                                        params (≤3 floats) override the routine's declared
 //                                                        defaults. Queue of one — latest run wins; it posts
@@ -49,6 +53,7 @@ struct OperatorTask {
     std::uint16_t goal_count = 1u;
     char          say[64]    = {};      // one-shot narration; consumed by consume_say()
     bool          say_pending = false;
+    bool          manual     = false;   // COCKPIT manual mode: autonomous layers stand down, routines only
     // inc 8 (COCKPIT control bus) — routine-level run/stop, resolved against the MotionCatalog:
     bool          run_pending = false;  // a run request is standing (queue of one; latest wins)
     std::uint16_t run_script  = 0u;     // resolved script id

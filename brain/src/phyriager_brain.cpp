@@ -717,6 +717,15 @@ int main() {
         // abort the respawn routine, and the MotionScript block requests+drives kRespawn at a lease above every
         // URG_*/VAL_*. Reads open_screen (ABI v4) — carried since 26.2 but consumed nowhere until now.
         const bool dead = ctx.have_perception && ctx.perception.open_screen == sh::screen::DEATH;
+        // COCKPIT manual mode (operator directive 2026-08-07): the autonomous layers stand down so
+        // cockpit-run routines own the wheel uncontested — the operator saw survival ("Low health —
+        // retreating", urg 80) preempt every routine at operator tier 60 and chose to REMOVE the
+        // competition, not to out-rank it. Gated below with the same seam pattern as `dead`:
+        // reflex/survival/homeostat/scan/explore/MLG requester + goal zeroed. What STAYS live in
+        // manual: perception, the operator inbox, the MotionScript executor, and the respawn
+        // auto-requester (a dead bot cannot run routines). Per-process state — re-send after a
+        // brain restart (the inbox replay guard skips acked ops).
+        const bool manual = op_inbox.task().manual;
 
         PlanKind plan_kind = PlanKind::NoPlan;   // FR-PHYRIAGER-11: the planner's verdict this tick
         if (ctx.have_perception) {
@@ -953,10 +962,12 @@ int main() {
                 goal_id = op_inbox.task().goal_item; goal_want = op_inbox.task().goal_count;
                 goal_why = "operator"; goal_alt_n = 0u;
             }
-            if (op_inbox.task().paused) {
+            if (op_inbox.task().paused || op_inbox.task().manual) {
                 // Goal-level idle: the planner sees no objective, so it emits no obtain/navigate
-                // intent. Survival drives are untouched — a paused agent still eats and flees.
-                goal_id = 0u; goal_want = 0u; goal_why = "paused"; goal_alt_n = 0u;
+                // intent. Survival drives are untouched by PAUSE — a paused agent still eats and
+                // flees. MANUAL additionally stands the drives down (seams below): routines only.
+                goal_id = 0u; goal_want = 0u; goal_alt_n = 0u;
+                goal_why = op_inbox.task().manual ? "manual" : "paused";
             }
             // ── OLA-2 telemetry: the "goal" kind — emit on a goal-id CHANGE. why = the selecting branch;
             // stag = ticks the goal has been held while still unmet (goal-level stagnation, distinct from
@@ -1573,7 +1584,7 @@ int main() {
                 }
             }
             bool scanning = false;
-            {
+            if (!manual) {   // COCKPIT manual: the idle scan/explore locomotion stands down entirely
                 if (scan_should_arm(scan_state, ctx.perception, live_walk, kSeenScanWalk))
                     scan_arm(scan_state, ctx.perception);
                 if (scan_state.active) scanning = scan_step(scan_state, ctx.perception, ctx.command);
@@ -1584,7 +1595,7 @@ int main() {
                     ++ctx.command.seq; ctx.command_dirty = true;
                 }
             }
-            if (!scanning) {
+            if (!scanning && !manual) {
             // Hazard-detour inputs (addendum: the "Routing around hazard" ↔ "Exploring for resources"
             // flap = NO commitment on the detour). The perception cortex already routes AROUND peril;
             // feed its bearing + a peril-ahead signal so this deterministic leg COMMITS to a detour and
@@ -1835,7 +1846,7 @@ int main() {
         // outweighs the VALUE of what the planner is doing (arb::*). So the agent endures a
         // safe nuisance to finish something worthwhile (chop a tree → it stops being killed
         // mid-chop), but always drops everything to flee real danger (drowning, lava, low HP).
-        const bool reflex_overriding = bb.has_override && bb.threat_urgency > ctx.action_value && !dead;
+        const bool reflex_overriding = bb.has_override && bb.threat_urgency > ctx.action_value && !dead && !manual;
         if (reflex_overriding) {
             ctx.command.move_x = bb.override_x;
             ctx.command.move_z = bb.override_z;
@@ -1881,7 +1892,7 @@ int main() {
         // hunger (25) yields to it. Runs only when the reflex did not already take the wheel.
         bool survival_overriding = false;
         bool melee_struck = false;   // OLA-2 combat("melee"): did a combat Fight command a strike this tick?
-        if (ctx.have_perception && !reflex_overriding && !dead) {   // dead → survival stands down (respawn owns the tick)
+        if (ctx.have_perception && !reflex_overriding && !dead && !manual) {   // dead/manual → survival stands down
             const VitalsDecision vd = survival_vitals_decide(ctx.perception, vitals_state);
             const CombatDecision cd = combat_decide(ctx.perception, combat_state);
             const bool  vitals_win = (vd.act != VitalsAct::None) && (vd.urgency >= cd.urgency);
@@ -1937,7 +1948,7 @@ int main() {
 
         // ── SURVIVAL · Shelter: a night-defence override BELOW combat (only when survival did not
         //    already take the wheel). Night + exposed + no bed + a placeable block → wall up / dig in.
-        if (!survival_overriding && ctx.have_perception && !reflex_overriding && !dead) {
+        if (!survival_overriding && ctx.have_perception && !reflex_overriding && !dead && !manual) {
             const sh::LocalMapPayload* lm_s =
                 (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) ? &lm_snapshot : nullptr;
             const ShelterDecision sd = shelter_decide(ctx.perception, lm_s, shelter_state);
@@ -2060,7 +2071,7 @@ int main() {
                                     || (stuck.reason == StallReason::MoveIneffective);
             if (stuck.level > 0u && (escape_boxed || honest_frozen)
                     && stuck.escalated_urg > best) { best = stuck.escalated_urg; which = 7; }
-            if (which != 0 && !dead) {   // dead → homeostat stands down (respawn owns the tick, SEAM 1)
+            if (which != 0 && !dead && !manual) {   // dead/manual → homeostat stands down (SEAM 1 pattern)
                 survival_overriding = true;
                 ctx.command.has_move = 0u; ctx.command.walk = 0u; ctx.command.attack = 0u;
                 ctx.command.use = 0u; ctx.command.jump = 0u; ctx.command.inspect = 0u;
@@ -2220,7 +2231,7 @@ int main() {
             // MLG auto-requester → POST to the blackboard ScriptRequest slot (the requester pattern the
             // plan mandates; any drive/LLM-tier requester posts here the same way).
             if (ms_state.active_id == 0u && !bb.script_request.active
-                    && !reflex_overriding && !survival_overriding
+                    && !reflex_overriding && !survival_overriding && !manual
                     && ctx.perception.vitals.fall_distance > motionscript::kMlgArmFall) {
                 std::uint32_t nbuckets = 0u;
                 const int nv = (ctx.perception.inv_count < sh::RawPerception::kMaxInv)

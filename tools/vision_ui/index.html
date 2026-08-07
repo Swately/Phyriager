@@ -273,6 +273,8 @@
         <div id="rtButtons" class="rtBtns">loading playbook…</div>
         <div class="rtCtl">
           <input id="rtTokenIn" type="password" placeholder="control token (only needed off-box)" autocomplete="off">
+          <button id="rtManual" class="rtBtn" title="MANUAL: every autonomous layer stands down (survival included) — routines only. Per-process: re-send after a brain restart.">manual</button>
+          <button id="rtAuto" class="rtBtn" title="back to full autonomy">auto</button>
           <button id="rtStop" class="rtBtn rtStopBtn" title="abort the active routine + drop a queued run">■ stop</button>
         </div>
         <div id="rtAck" class="rtAck"></div>
@@ -1660,6 +1662,8 @@ function initRoutinesPanel(){
   tok.value = localStorage.getItem("phy_token") || "";
   tok.addEventListener("change", () => localStorage.setItem("phy_token", tok.value.trim()));
   document.getElementById("rtStop").addEventListener("click", () => postControl({ op: "stop" }));
+  document.getElementById("rtManual").addEventListener("click", () => postControl({ op: "manual" }));
+  document.getElementById("rtAuto").addEventListener("click", () => postControl({ op: "auto" }));
   loadPlaybook();
 }
 

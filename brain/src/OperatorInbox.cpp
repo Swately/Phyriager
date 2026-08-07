@@ -147,6 +147,12 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
         } else if (std::strcmp(op, "resume") == 0) {
             task_.paused = false;
             ack(line_no_, op, true, nullptr);
+        } else if (std::strcmp(op, "manual") == 0) {
+            task_.manual = true;
+            ack(line_no_, op, true, "\"detail\":\"autonomous layers OFF — routines only (per-process; re-send after brain restart)\"");
+        } else if (std::strcmp(op, "auto") == 0) {
+            task_.manual = false;
+            ack(line_no_, op, true, "\"detail\":\"full autonomy resumes\"");
         } else if (std::strcmp(op, "say") == 0) {
             if (json_str(line, "text", task_.say, sizeof(task_.say))) {
                 task_.say_pending = true;
