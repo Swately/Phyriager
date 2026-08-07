@@ -561,6 +561,52 @@ void test_milestones() {
     std::puts("test_milestones OK");
 }
 
+// ── (n) RoutineScript v1 repeat: bounded loop (iteration count) + slot_stride multi-slot sweep ──
+void test_repeat() {
+    // repeat_max=3: a step that succeeds each tick re-arms 3 times → the script takes 3 ticks to Succeed
+    // (not 1) — the bounded-loop iteration count.
+    ms::MotionCatalog cat; cat.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat.defs[cat.n]; d = ms::MotionScriptDef{};
+        d.id = 940u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 1u; s0.success = { ms::GateKind::TimeoutOnly, 0.0f, 0.0f, 0u };
+        s0.repeat_max = 3u;
+        ++cat.n;
+    }
+    ms::MotionScriptState st{}; ms::activate(cat, 940u, 50.0f, 0, 0, 0, st);
+    sh::RawCommand cmd{}; sh::RawPerception p = blank_perc();
+    int ticks = 0; ms::ScriptOutcome o = ms::ScriptOutcome::Running;
+    for (int i = 0; i < 10 && o == ms::ScriptOutcome::Running; ++i) { o = ms::step(cat, p, 0.0f, st, cmd, nullptr).outcome; ++ticks; }
+    check(o == ms::ScriptOutcome::Succeeded && ticks == 3, "repeat: max=3 → 3 iterations then Succeeded");
+
+    // slot_stride: an F_MENU click step (one click/iteration via max_ticks=2) with slot 10, stride 1,
+    // repeat_max 3 → the emitted menu_slot sweeps 10, 11, 12 across the iterations (multi-slot chest deposit).
+    ms::MotionCatalog cat2; cat2.n = 0u;
+    {
+        ms::MotionScriptDef& d = cat2.defs[cat2.n]; d = ms::MotionScriptDef{};
+        d.id = 941u; d.n_steps = 1u;
+        ms::MotionStep& s0 = d.steps[0];
+        s0.max_ticks = 2u; s0.field_mask = ms::F_MENU; s0.pulse = 1u;
+        s0.menu_op = sh::menu_op::CLICK; s0.menu_slot = 10u; s0.menu_click = sh::menu_click::QUICK_MOVE;
+        s0.slot_stride = 1u; s0.repeat_max = 3u;
+        s0.success = { ms::GateKind::TimeoutOnly, 0.0f, 0.0f, 0u };
+        ++cat2.n;
+    }
+    ms::MotionScriptState st2{}; ms::activate(cat2, 941u, 50.0f, 0, 0, 0, st2);
+    sh::RawCommand cmd2{}; sh::RawPerception q = blank_perc();
+    int slots[8]; int ns = 0; ms::ScriptOutcome o2 = ms::ScriptOutcome::Running;
+    for (int i = 0; i < 40 && o2 == ms::ScriptOutcome::Running; ++i) {
+        cmd2.menu_op = 0u;   // clear so a fresh emit is detected
+        o2 = ms::step(cat2, q, 0.0f, st2, cmd2, nullptr).outcome;
+        if (cmd2.menu_op == sh::menu_op::CLICK && ns < 8) slots[ns++] = cmd2.menu_slot;
+    }
+    check(ns >= 3 && slots[0] == 10 && slots[1] == 11 && slots[2] == 12,
+          "repeat: slot_stride sweeps menu_slot 10,11,12 across iterations");
+
+    std::puts("test_repeat OK");
+}
+
 int main() {
     test_catalog();
     test_cooldowns();
@@ -574,6 +620,7 @@ int main() {
     test_routing();
     test_guards();
     test_milestones();
+    test_repeat();
     if (failures == 0) std::fprintf(stdout, "\nALL MOTIONSCRIPT TESTS PASSED\n");
     else               std::fprintf(stderr, "\n%d MOTIONSCRIPT TEST(S) FAILED\n", failures);
     return failures == 0 ? 0 : 1;

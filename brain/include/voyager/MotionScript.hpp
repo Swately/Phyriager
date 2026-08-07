@@ -140,6 +140,11 @@ struct MotionStep {
     std::uint8_t  menu_button = 0u;   // CLICK: mouse button (0 left / 1 right)
     std::uint8_t  menu_click  = 0u;   // CLICK: shm::menu_click::* (QUICK_MOVE = shift-click stack)
     std::uint16_t menu_arg    = 0u;   // CLICK/SWAP: secondary arg (SWAP hotbar source); else 0
+    // ── repeat (RoutineScript v1 bounded loop) — the step re-arms up to repeat_max iterations ──
+    std::uint8_t  repeat_max   = 0u;  // 0 = no repeat; else the STATIC iteration cap (the tick-bound charges it)
+    std::uint8_t  repeat_count = 0u;  // runtime iterations (<= max; 0 = max). Clamped to max.
+    std::uint8_t  slot_stride  = 0u;  // menu_slot += iter*stride per iteration (multi-slot chest sweep)
+    GateSpec      repeat_until{};      // early-exit-AS-SUCCESS between iterations (e.g. inv_lacks = nothing left)
     std::uint8_t  pulse = 0u;            // 1 = de-dupe by seq (PLACE pattern); >=2-tick spacing forced
     // ── RoutineScript v1 control flow (ROUTINE_AUTOMATA §9) — routing after success / fail(abort|timeout) ──
     // Targets are STEP INDICES (the loader resolves the schema's label gotos to indices). A BACKWARD goto
@@ -235,6 +240,7 @@ struct MotionScriptState {
     std::array<bool, kMaxMilestones> ms_was_held{};    // latched: held at least once this activation
     std::array<bool, kMaxMilestones> ms_holds_now{};   // holds_when held THIS tick
     std::array<bool, kMaxMilestones> ms_lost{};        // ms_was_held && !ms_holds_now (divergence)
+    std::uint8_t  repeat_iter = 0u;                    // current repeat iteration of the active step (0-based)
 };
 
 enum class ScriptOutcome : std::uint8_t { Idle = 0, Running, Succeeded, Aborted, Preempted };

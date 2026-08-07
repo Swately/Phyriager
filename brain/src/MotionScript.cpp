@@ -195,7 +195,7 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
         // ride along for CLICK. A step that sets F_MENU without pulse leaves fire=false → menu_op=NONE
         // every tick (harmless no-op) — F_MENU is ALWAYS pulsed by contract.
         out.menu_op     = fire ? s.menu_op : shm::menu_op::NONE;
-        out.menu_slot   = s.menu_slot;
+        out.menu_slot   = static_cast<std::uint8_t>(s.menu_slot + st.repeat_iter * s.slot_stride);   // multi-slot sweep
         out.menu_button = s.menu_button;
         out.menu_click  = s.menu_click;
         out.menu_arg    = s.menu_arg;
@@ -254,13 +254,13 @@ bool route_step(MotionScriptState& st, const MotionScriptDef* def, bool is_succe
                 --budget;
             }
             st.step = target;                                  // jump; reset the step-local state
-            st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false;
+            st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false; st.repeat_iter = 0u;
             res.outcome = ScriptOutcome::Running; return false;
         }
         case routing::NEXT:
         default:                                               // success NEXT: advance; past the last = Succeeded
             ++st.step;
-            st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false;
+            st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false; st.repeat_iter = 0u;
             if (st.step >= def->n_steps) {
                 end_script(st, prim, true, "success", src, log, tick);
                 res.outcome = ScriptOutcome::Succeeded; return true;
@@ -355,7 +355,7 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
         }
         --st.guard_budget_left[gi];                             // GOTO recovery
         st.step = gu.do_to;
-        st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false;
+        st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false; st.repeat_iter = 0u;
         res.outcome = ScriptOutcome::Running; return res;
     }
 
@@ -409,7 +409,21 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
     const bool success_now = gate_holds(cur.success, perc, st, cur);
     const bool timed_out   = st.ticks_in_step >= cur.max_ticks;
     if (success_now || (timed_out && cur.success.kind == GateKind::TimeoutOnly)) {
-        res.end_gate = cur.success.kind;            // success → on_success routing (NEXT/DONE/FAIL/GOTO)
+        // repeat: re-arm the SAME step up to repeat_max iterations, unless repeat_until says done early
+        // (e.g. inv_lacks = nothing left to deposit). Each iteration slot_stride-shifts the menu slot.
+        if (cur.repeat_max > 0u) {
+            const std::uint8_t reps = (cur.repeat_count > 0u && cur.repeat_count <= cur.repeat_max)
+                                    ? cur.repeat_count : cur.repeat_max;
+            const bool until_hit = (cur.repeat_until.kind != GateKind::None)
+                                 && gate_holds(cur.repeat_until, perc, st, cur);
+            if (!until_hit && static_cast<std::uint8_t>(st.repeat_iter + 1u) < reps) {
+                ++st.repeat_iter;                    // next iteration re-arms the same step next tick
+                st.entered = false; st.enter_wait = 0u; st.ticks_in_step = 0u; st.move_captured = false;
+                res.outcome = ScriptOutcome::Running; res.end_step = st.step;
+                return res;
+            }
+        }
+        res.end_gate = cur.success.kind;            // iterations done → on_success routing (NEXT/DONE/FAIL/GOTO)
         route_step(st, def, /*is_success=*/true, prim, log, tick, res);
         return res;
     }
