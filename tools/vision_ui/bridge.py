@@ -1309,6 +1309,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_schema()
         if path == '/agent.json':
             return self._serve_agent()
+        if path == '/lessons.json':
+            return self._serve_lessons()
         if path == '/' or path == '/index.html':
             return self._serve_index()
         return self._serve_static(path)
@@ -1319,7 +1321,66 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_control()
         if path == '/routines':
             return self._serve_routines()
+        if path == '/lessons':
+            return self._serve_lesson_post()
         self.send_error(404)
+
+    # ── LESSONS — LLM-taught corrections as durable, queryable documentation ────────────────────
+    # The operator's teaching loop (2026-08-08): when an LLM's world knowledge corrects a Phyriager
+    # assumption (e.g. chop_tree demanded an axe; wood chops BY HAND), the correction is captured as
+    # a LESSON: trigger (the typed failure) + diagnosis (the knowledge applied) + correction (the
+    # authored routine) + evidence (run ids). Lessons feed BACK into authoring context: /schema.json
+    # inlines the recent ones, so future authors inherit the corrections instead of rediscovering.
+    # Distinct from the brain's P7 Lessons store (context-keyed, brain-internal): this file is the
+    # LLM-facing teaching channel. state/llm_lessons.jsonl, append-only.
+    def _lessons_path(self):
+        return str(phyriager_paths.state_dir() / 'llm_lessons.jsonl')
+
+    def _read_lessons(self, cap=100):
+        out = []
+        p = self._lessons_path()
+        try:
+            if os.path.isfile(p):
+                with open(p, 'r', encoding='utf-8') as f:
+                    for ln in f:
+                        try:
+                            out.append(json.loads(ln))
+                        except Exception:
+                            pass
+        except Exception as e:
+            sys.stderr.write('[bridge] lessons read failed: %s\n' % e)
+        return out[-cap:]
+
+    def _serve_lessons(self):
+        self._json_reply(200, {'ok': True, 'lessons': self._read_lessons(),
+                               'path': self._lessons_path()})
+
+    def _serve_lesson_post(self):
+        ok, status, err = self._control_authorized()
+        if not ok:
+            return self._json_reply(status, {'ok': False, 'error': err})
+        try:
+            n = int(self.headers.get('Content-Length', 0))
+        except ValueError:
+            n = 0
+        if n <= 0 or n > 8192:
+            return self._json_reply(400, {'ok': False, 'error': 'body required (JSON, <=8 KiB)'})
+        try:
+            lesson = json.loads(self.rfile.read(n).decode('utf-8'))
+        except Exception as e:
+            return self._json_reply(400, {'ok': False, 'error': 'bad JSON: %s' % e})
+        if not isinstance(lesson, dict) or not isinstance(lesson.get('diagnosis'), str) \
+                or not lesson['diagnosis'].strip():
+            return self._json_reply(400, {'ok': False, 'error':
+                                          'a lesson REQUIRES a non-empty "diagnosis" string (the '
+                                          'knowledge applied); trigger/correction/evidence optional'})
+        lesson['ts'] = int(time.time() * 1000)
+        try:
+            with open(self._lessons_path(), 'ab') as f:
+                f.write(json.dumps(lesson, separators=(',', ':')).encode('utf-8') + b'\n')
+        except Exception as e:
+            return self._json_reply(500, {'ok': False, 'error': 'lesson append failed: %s' % e})
+        self._json_reply(200, {'ok': True, 'recorded': lesson})
 
     def _serve_agent(self):
         # The LLM observation surface: ONE GET = the whole game-state briefing for a play turn.
@@ -1519,6 +1580,9 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     errors.append({'file': fn, 'error': str(e)})
         payload['examples'] = examples
+        # LESSONS as authoring context: the last corrections other LLMs taught (world knowledge vs
+        # baked assumptions — e.g. "wood chops by hand"). Inherit, don't rediscover.
+        payload['lessons'] = self._read_lessons(cap=10)
         validator_ok = bool(self.validator_path and os.path.isfile(self.validator_path))
         compiler = os.path.join(self.tools_dir, self.COMPILER_NAME) if self.tools_dir else None
         payload['authoring'] = {
