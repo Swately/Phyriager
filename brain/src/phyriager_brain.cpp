@@ -1424,7 +1424,9 @@ int main() {
             }
             if (ctx.command.attack && ctx.command.has_move == 0u) {   // a dig step → aim at the cell to break
                 const double ex = ctx.perception.px, ey = ctx.perception.py + 1.6, ez = ctx.perception.pz;
-                const double ddx = nr.step_x - ex, ddy = nr.step_y - ey, ddz = nr.step_z - ez;
+                // AIM FIX (2026-08-08): step_y is the block BASE (no +0.5 by design — jump anchor);
+                // aiming at it lands ~0.5 low. Aim the CENTER. Shared fix with NavSolvers/boxed-escape.
+                const double ddx = nr.step_x - ex, ddy = (nr.step_y + 0.5) - ey, ddz = nr.step_z - ez;
                 const double horiz = std::sqrt(ddx * ddx + ddz * ddz);
                 ctx.command.yaw   = static_cast<float>(std::atan2(-ddx, ddz) * 180.0 / 3.14159265358979323846);
                 ctx.command.pitch = static_cast<float>(-std::atan2(ddy, horiz) * 180.0 / 3.14159265358979323846);
@@ -2186,7 +2188,8 @@ int main() {
                             if (!nr.dig_step) ctx.command.jump = (nr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;
                             if (ctx.command.attack && ctx.command.has_move == 0u) {
                                 const double ex = ctx.perception.px, ey = ctx.perception.py + 1.6, ez = ctx.perception.pz;
-                                const double ddx = nr.step_x - ex, ddy = nr.step_y - ey, ddz = nr.step_z - ez;
+                                // AIM FIX (2026-08-08): aim the block CENTER (see the B1 site).
+                                const double ddx = nr.step_x - ex, ddy = (nr.step_y + 0.5) - ey, ddz = nr.step_z - ez;
                                 const double horiz = std::sqrt(ddx * ddx + ddz * ddz);
                                 ctx.command.yaw   = static_cast<float>(std::atan2(-ddx, ddz) * 180.0 / 3.14159265358979323846);
                                 ctx.command.pitch = static_cast<float>(-std::atan2(ddy, horiz) * 180.0 / 3.14159265358979323846);

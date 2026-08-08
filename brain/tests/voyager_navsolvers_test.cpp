@@ -204,14 +204,14 @@ void test_escape_walk_only_is_honest() {
     std::puts("--- T3 (b): the SAME pocket at tier 0 -> walk-only, never digs, honest NoPath ---");
     build_pocket();
 
-    // THE CONTRAST THAT MAKES THIS TEST MEAN SOMETHING (measured): local_nav_escape hands back a
-    // DIG route even at tier 0 — its Step-5 boxed fallback never consults s_pick_tier
-    // (LocalNav.cpp:851-893). A solver that called it unconditionally would command a bare-handed
-    // agent to mine stone, then blame the physics with Stalled when nothing moved.
+    // ENGINE FIXED (2026-08-08, the defect this census reported): local_nav_escape's Step-5 boxed
+    // fallback now HONORS s_pick_tier — at tier 0 it refuses (Unreachable) instead of commanding
+    // a bare-handed agent to mine stone. This pin flips from "the trap exists" to "the trap is
+    // gone"; the solver's own tier>=1 gate remains as defense in depth.
     local_nav_set_pick_tier(0);
     const NavResult esc0 = local_nav_escape(g_m, A + 0.5f, static_cast<float>(A), A + 0.5f, g_arena);
-    check(esc0.has_path && esc0.dig_step,
-          "t3-1: local_nav_escape offers a DIG even at tier 0 (the trap this solver must not fall into)");
+    check(!esc0.has_path,
+          "t3-1: local_nav_escape at tier 0 refuses honestly (the bare-hand dig trap is FIXED)");
 
     auto p = perc(A + 0.5f, static_cast<float>(A), A + 0.5f);
     ns::SolverState st{};

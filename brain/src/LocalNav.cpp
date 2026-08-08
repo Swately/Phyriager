@@ -854,6 +854,14 @@ NavResult local_nav_escape(const sh::LocalMapPayload& m,
     // TOWARD the brightest perceived direction is a valid exit we should commit to.
     // Score each wall direction: light[wall] + 2×light[beyond] as an honest "toward-daylight"
     // proxy. NEVER target UNKNOWN (byte-0) or LAVA (D-13 honesty).
+    // TIER FIX (2026-08-08, the module census's defect #1): this fallback ignored s_pick_tier —
+    // at tier 0 it commanded a bare-handed agent to mine stone (a lie about capability). The
+    // dig-edge builder skips dig nodes at tier 0 (:85); the fallback now honors the same rule.
+    if (s_pick_tier == 0u) {
+        r.has_path    = false;
+        r.obstruction = Obstruction::Unreachable;   // same verdict as truly-boxed: no honest exit
+        return r;
+    }
     static constexpr int BDX[6]={1,-1,0,0,0,0};
     static constexpr int BDY[6]={0,0,1,-1,0,0};
     static constexpr int BDZ[6]={0,0,0,0,1,-1};

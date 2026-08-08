@@ -46,7 +46,10 @@ void apply_route(const NavResult& nr, const shm::RawPerception& p, shm::RawComma
         const double ey = static_cast<double>(p.py) + static_cast<double>(kEyeHeight);
         const double ez = static_cast<double>(p.pz);
         const double ddx = static_cast<double>(nr.step_x) - ex;
-        const double ddy = static_cast<double>(nr.step_y) - ey;
+        // AIM FIX (2026-08-08, the module census's defect #2): step_y is the block's BASE y
+        // (step_x/z get +0.5, step_y deliberately does not — it anchors jump comparisons), so
+        // aiming at it points ~0.5 low (measured +31°/+58° error). Aim the block CENTER.
+        const double ddy = (static_cast<double>(nr.step_y) + 0.5) - ey;
         const double ddz = static_cast<double>(nr.step_z) - ez;
         const double horiz = std::sqrt(ddx * ddx + ddz * ddz);
         out.yaw   = static_cast<float>(std::atan2(-ddx, ddz) * 180.0 / kPi);
