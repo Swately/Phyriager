@@ -1366,7 +1366,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # The op vocabulary the brain's OperatorInbox understands (OperatorInbox.hpp contract).
     CONTROL_OPS = ('run', 'stop', 'goal', 'clear', 'pause', 'resume', 'say', 'manual', 'auto',
-                   'drive', 'float', 'goto')
+                   'drive', 'float', 'goto', 'sneak', 'face')
     # The brain reads inbox lines into a 512-byte buffer; an over-long line would be TORN into
     # two garbled lines. Reject before the file, loudly.
     CONTROL_LINE_CAP = 500

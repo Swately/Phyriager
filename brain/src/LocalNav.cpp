@@ -668,7 +668,23 @@ void fill_dir(NavResult& r, float ax, float ay, float az,
 void fill_step_from_path(const LocalMapPayload& map, std::uint32_t len, NavResult& r) noexcept {
     r.has_path = true;
     r.obstruction = Obstruction::None;
+    r.jump_run = false;
     std::uint32_t k = (len > 1u) ? 1u : 0u;
+    // Single-hop emit: a ≥2-cell first hop IS a jump edge (jump-gap/diagonal/jump-2/3).
+    if (len > 1u) {
+        const LC h0 = coord_of(static_cast<int>(s_graph.node(s_path[0]).cell));
+        const LC h1 = coord_of(static_cast<int>(s_graph.node(s_path[1]).cell));
+        const int hdx = h1.x - h0.x, hdz = h1.z - h0.z;
+        const int hax = hdx < 0 ? -hdx : hdx, haz = hdz < 0 ? -hdz : hdz;
+        if ((hax > haz ? hax : haz) >= 2) {
+            r.jump_run = true;
+            static std::uint32_t s_jr1_n = 0u;   // OC6 TEMP: first-hop jump flag
+            if ((s_jr1_n++ % 40u) == 0u)
+                std::fprintf(stderr, "[nav] jump_run FIRST hop (%d,%d,%d)->(%d,%d,%d)\n",
+                             map.origin_x + h0.x, map.origin_y + h0.y, map.origin_z + h0.z,
+                             map.origin_x + h1.x, map.origin_y + h1.y, map.origin_z + h1.z);
+        }
+    }
     if (len > 2u) {
         const LC c0 = coord_of(static_cast<int>(s_graph.node(s_path[0]).cell));   // agent cell
         const LC c1 = coord_of(static_cast<int>(s_graph.node(s_path[1]).cell));   // first hop
@@ -685,7 +701,21 @@ void fill_step_from_path(const LocalMapPayload& map, std::uint32_t len, NavResul
             const int sx = (b.x > a.x) - (b.x < a.x);
             const int sz = (b.z > a.z) - (b.z < a.z);
             // Only advance k when next cell is also walkable AND same heading/level.
-            if (sx == dirx && sz == dirz && b.y == a.y && b_walkable) ++k;
+            if (sx == dirx && sz == dirz && b.y == a.y && b_walkable) {
+                // JUMP-RUN detection: a ≥2-cell hop swallowed by the merge is a real jump edge.
+                const int mdx = b.x - a.x, mdz = b.z - a.z;
+                const int max_ = (mdx < 0 ? -mdx : mdx) > (mdz < 0 ? -mdz : mdz)
+                               ? (mdx < 0 ? -mdx : mdx) : (mdz < 0 ? -mdz : mdz);
+                if (max_ >= 2) {
+                    r.jump_run = true;
+                    static std::uint32_t s_jr_n = 0u;   // OC6 TEMP: name the hop that flags jump_run
+                    if ((s_jr_n++ % 40u) == 0u)
+                        std::fprintf(stderr, "[nav] jump_run hop (%d,%d,%d)->(%d,%d,%d)\n",
+                                     map.origin_x + a.x, map.origin_y + a.y, map.origin_z + a.z,
+                                     map.origin_x + b.x, map.origin_y + b.y, map.origin_z + b.z);
+                }
+                ++k;
+            }
             else break;
         }
     }

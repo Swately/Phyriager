@@ -49,11 +49,16 @@ public class PhyriagerClient implements ClientModInitializer {
     private static int airborneCmdTicks = 0; // landing-brake flight counter: a REAL gap flight is
                                              // 8-14 airborne ticks; a run-up bump is 1-2. Braking on
                                              // every bump killed sprint momentum mid-approach.
-    private static float bridgePitch = 76.0f; // BRIDGE aim sweep: 76 deg missed the support face by
-                                              // half a block live (ray crossed the face plane at
-                                              // -55.5 vs the -56 face top). The exact angle depends
-                                              // on the creep standoff, so sweep steeper (+2/tick to
-                                              // 88) until the crosshair lands on the face.
+    private static float bridgePitch = 76.0f; // (legacy sweep seed, superseded by the aim lock)
+    // BRIDGE FSM latch (operator's live read: "se acomoda, se des-agacha, da vueltas, se cae").
+    // The brain replans per tick and its step FLAPS between bridge (sneak+use) and walk — sneak
+    // flickered mid-overhang (clamp released → fall) and the aim whipsawed between the face and
+    // the walk target (the spinning). The latch makes the maneuver STATEFUL client-side: one
+    // bridge command arms N ticks of locked stance; the aim point is computed ONCE per support
+    // block and only re-derived when the body advances onto the next block.
+    private static int      bridgeLatch = 0;
+    private static BlockPos bridgeSup   = null;
+    private static double   bAimX, bAimY, bAimZ;
 
     // BUILD-C: de-dupe for PLACE — track the last cmdSeq for which we fired keyUse so that a
     // single brain command (one seq) places exactly one block even though the client runs at 20 Hz
@@ -151,6 +156,7 @@ public class PhyriagerClient implements ClientModInitializer {
         Voyager.openScreen = classifyScreen(mc);
 
         final var keyForward = mc.options.keyUp;
+        final var keyBack    = mc.options.keyDown;    // BACKWARD BRIDGE (obstacle course 6)
         final var keyJump    = mc.options.keyJump;
         final var keyAttack  = mc.options.keyAttack;
         final var keyUse     = mc.options.keyUse;
@@ -161,6 +167,7 @@ public class PhyriagerClient implements ClientModInitializer {
         if (!Voyager.active) {
             if (wasDriving) {
                 keyForward.setDown(false);
+                keyBack.setDown(false);
                 keyJump.setDown(false);
                 keyAttack.setDown(false);
                 keyUse.setDown(false);
@@ -184,6 +191,7 @@ public class PhyriagerClient implements ClientModInitializer {
         else                       { staleTicks++; }
         if (staleTicks > DEAD_MAN_TICKS) {
             keyForward.setDown(false);
+            keyBack.setDown(false);
             keyJump.setDown(false);
             keyAttack.setDown(false);
             keyUse.setDown(false);
@@ -233,6 +241,7 @@ public class PhyriagerClient implements ClientModInitializer {
             if (dist < 0.35) {                 // arrived → stop, await next command
                 Voyager.hasTarget = false;
                 keyForward.setDown(false);
+                keyBack.setDown(false);
                 keyJump.setDown(false);
                 keySprint.setDown(false);
                 keyAttack.setDown(false);
@@ -248,65 +257,37 @@ public class PhyriagerClient implements ClientModInitializer {
             // steeply down-forward at the current support block's far vertical face, and pulse
             // use once per brain seq — each placement extends the floor one cell; the creep
             // resumes on the new block. The brain re-plans per tick, so the cycle self-advances.
-            if (Voyager.cmdSneak && Voyager.cmdUse && !Voyager.cmdAttack) {
-                final double inx = dx / Math.max(dist, 1e-6), inz = dz / Math.max(dist, 1e-6);
-                final double ahx = p.getX() + inx * 0.45;
-                final double ahz = p.getZ() + inz * 0.45;
-                final BlockPos ap = BlockPos.containing(ahx, p.getY() - 0.6, ahz);
-                final boolean supportAhead = mc.level != null
-                        && !mc.level.getBlockState(ap).getCollisionShape(mc.level, ap).isEmpty();
-                p.setYRot(approachAngle(p.getYRot(), targetYaw, MAX_TURN));
-                if (supportAhead) {
-                    // Creep forward on solid footing; no placement needed yet.
-                    p.setXRot(approachAngle(p.getXRot(), 35.0f, MAX_TURN));
-                    keyForward.setDown(true);
-                    keyUse.setDown(false);
-                    bridgePitch = 76.0f;
-                } else {
-                    // At the lip: OVERHANG-AND-AIM — from an eye above the block, its top face
-                    // occludes every ray to the far vertical face (proven live: aim 84.3 settled,
-                    // hit=BLOCK top, onFace=false). The vanilla technique: keep pressing forward
-                    // WHILE SNEAKING — the sneak edge-clamp itself stops the body at max overhang
-                    // (~0.6 past the lip), putting the EYE beyond the face plane; the exact-point
-                    // aim below then looks down-BACK at the face (the vector math self-adjusts as
-                    // ddz flips sign) and the crosshair lands on it unoccluded.
-                    keyForward.setDown(true);
-                    final BlockPos sup = BlockPos.containing(p.getX(), p.getY() - 0.5, p.getZ());
-                    final double faceX = (Math.abs(inx) > Math.abs(inz))
-                            ? sup.getX() + (inx > 0 ? 1.0 : 0.0) : p.getX();
-                    final double faceZ = (Math.abs(inz) >= Math.abs(inx))
-                            ? sup.getZ() + (inz > 0 ? 1.0 : 0.0) : p.getZ();
-                    final double faceY = sup.getY() + 0.35;
-                    final double ddx = faceX - p.getX(), ddy = faceY - p.getEyeY(), ddz = faceZ - p.getZ();
-                    final double dh  = Math.sqrt(ddx * ddx + ddz * ddz);
-                    final float aimYaw   = (float) Math.toDegrees(Math.atan2(-ddx, ddz));
-                    final float aimPitch = (float) Math.toDegrees(Math.atan2(-ddy, Math.max(dh, 1e-4)));
-                    p.setYRot(approachAngle(p.getYRot(), aimYaw,   MAX_TURN));
-                    p.setXRot(approachAngle(p.getXRot(), aimPitch, MAX_TURN));
-                    final boolean settled = Math.abs(Mth.wrapDegrees(p.getYRot() - aimYaw)) < 3.0f
-                                         && Math.abs(p.getXRot() - aimPitch) < 3.0f;
-                    final HitResult bh = mc.hitResult;
-                    boolean onFace = false;
-                    if (bh instanceof BlockHitResult hb)
-                        onFace = hb.getBlockPos().equals(sup) && hb.getDirection().getAxis().isHorizontal();
-                    if (onFace && settled && Voyager.cmdSeq != lastPlaceSeq) {
-                        lastPlaceSeq = Voyager.cmdSeq;
-                        keyUse.setDown(true);   // ONE placement per brain command
-                        Phyriager.LOGGER.info("[Phyriager] [bridge] PLACE fired (pitch={}, seq={})",
-                                String.format("%.1f", p.getXRot()), Voyager.cmdSeq);
-                    } else {
-                        keyUse.setDown(false);
-                        if ((p.tickCount % 20) == 0)
-                            Phyriager.LOGGER.info("[Phyriager] [bridge] at lip: aim=({},{}) settled={} onFace={} hit={}",
-                                    String.format("%.1f", aimYaw), String.format("%.1f", aimPitch), settled, onFace,
-                                    (bh == null ? "null" : bh.getType().toString()));
-                    }
-                }
+            // ── BACKWARD BRIDGE — the operator's "memoria muscular" (obstacle course 6) ──
+            // The human technique, verbatim: face AWAY from travel (down-back at ~77°), hold
+            // sneak + hold USE + walk BACKWARD. The crosshair rests on the last block's face by
+            // construction at every step, the sneak clamp stops the body at each edge, MC's own
+            // held-use repeat places the moment a face is under the crosshair, and the body backs
+            // onto the fresh block. ONE fixed stance — no per-block aiming, no overhang math.
+            // (The forward-overhang FSM this replaces needed four instrumented iterations and
+            // still fought its own motion; the backward stance is self-stabilizing.)
+            final boolean bridgeCmd = Voyager.cmdSneak && Voyager.cmdUse && !Voyager.cmdAttack;
+            if (bridgeCmd) bridgeLatch = 15;                      // arm/refresh the stance latch
+            if (bridgeLatch > 0 && !Voyager.cmdAttack) {
+                bridgeLatch--;
+                keyShift.setDown(true);                           // NEVER un-sneak mid-maneuver
+                final float stanceYaw = Mth.wrapDegrees(targetYaw + 180.0f);   // face the bridge origin
+                p.setYRot(approachAngle(p.getYRot(), stanceYaw, MAX_TURN));
+                p.setXRot(approachAngle(p.getXRot(), 77.0f, MAX_TURN));
+                final boolean stanced = Math.abs(Mth.wrapDegrees(p.getYRot() - stanceYaw)) < 10.0f
+                                     && Math.abs(p.getXRot() - 77.0f) < 10.0f;
+                keyBack.setDown(stanced);      // back toward the goal only once facing away
+                keyUse.setDown(stanced);       // HELD — MC's 4-tick use-repeat is the metronome
+                keyForward.setDown(false);
                 keyJump.setDown(false);
                 keySprint.setDown(false);
                 keyAttack.setDown(false);
+                if (stanced && (p.tickCount % 40) == 0)
+                    Phyriager.LOGGER.info("[Phyriager] [bridge] backward stance held (yaw={}, pitch={})",
+                            String.format("%.1f", p.getYRot()), String.format("%.1f", p.getXRot()));
                 return;
             }
+            keyBack.setDown(false);
+            bridgeSup = null;
 
             if (!Voyager.cmdAttack) {
                 // ── STEPPING: move to target, no attack ─────────────────────────────
@@ -413,6 +394,7 @@ public class PhyriagerClient implements ClientModInitializer {
 
         // ── BRANCH B: no move target — MINING, STANDING COMBAT, PLACE, or LOOK ──────
         keyForward.setDown(false);
+        keyBack.setDown(false);
         keyJump.setDown(Voyager.cmdJump);   // ABI v4: commanded jump (enables pillar-up: jump + place below)
         keySprint.setDown(false);
 

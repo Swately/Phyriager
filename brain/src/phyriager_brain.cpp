@@ -2626,7 +2626,10 @@ int main() {
                         const float sjz = gnr.step_z - ctx.perception.pz;
                         const float sj2 = sjx * sjx + sjz * sjz;
                         const bool step_up  = gnr.step_y > ctx.perception.py + 0.4f;
-                        bool gap_jump = !step_up && sj2 > 4.0f;
+                        // TRUTH over heuristic (three lip deaths): jump ONLY when the A* run
+                        // actually contains a jump edge. A far colinear-merged WALK target is a
+                        // walk — guard + lip caution apply to it.
+                        bool gap_jump = !step_up && gnr.jump_run;
                         // LIVE-LANDING VERIFICATION (obstacle course 4): jump steps are EXEMPT
                         // from the ledge guard, so a jump onto a union GHOST landing (remembered
                         // walkable, live void — the operator rebuilt the course; the SeenMap
@@ -2691,6 +2694,15 @@ int main() {
                         }
                         ctx.command.sneak = (otask.sneak_on || lip_ahead) ? 1u : 0u;
                         ctx.command.use = 0u;
+                        {
+                            static std::uint32_t s_em_n = 0u;   // OC6 TEMP: goto walk-emit inputs
+                            if ((s_em_n++ % 40u) == 0u)
+                                std::fprintf(stderr, "[goto-emit] step=(%.1f,%.1f,%.1f) su=%u jr=%u lip=%u j=%u\n",
+                                             static_cast<double>(gnr.step_x), static_cast<double>(gnr.step_y),
+                                             static_cast<double>(gnr.step_z),
+                                             static_cast<unsigned>(step_up), static_cast<unsigned>(gnr.jump_run),
+                                             static_cast<unsigned>(lip_ahead), static_cast<unsigned>(ctx.command.jump));
+                        }
                         ++ctx.command.seq; ctx.command_dirty = true;
                     } else {
                         // OBSTACLE-COURSE-2 fix: the old else walked BLIND toward the raw goal —
@@ -3025,12 +3037,14 @@ int main() {
             ctx.command_dirty = false;
             ++commands_written;
             std::fprintf(stderr,
-                "[brain] command #%llu seq=%llu move=%u(%.1f,%.1f) walk=%u yaw=%.0f pitch=%.0f atk=%u use=%u hold=0x%02X pos=(%.0f,%.0f) say=\"%s\"\n",
+                "[brain] command #%llu seq=%llu move=%u(%.1f,%.1f) walk=%u j=%u sn=%u sp=%u yaw=%.0f pitch=%.0f atk=%u use=%u hold=0x%02X pos=(%.0f,%.0f) say=\"%s\"\n",
                 static_cast<unsigned long long>(commands_written),
                 static_cast<unsigned long long>(ctx.command.seq),
                 static_cast<unsigned>(ctx.command.has_move),
                 static_cast<double>(ctx.command.move_x), static_cast<double>(ctx.command.move_z),
                 static_cast<unsigned>(ctx.command.walk),
+                static_cast<unsigned>(ctx.command.jump), static_cast<unsigned>(ctx.command.sneak),
+                static_cast<unsigned>(ctx.command.sprint),
                 static_cast<double>(ctx.command.yaw),    static_cast<double>(ctx.command.pitch),
                 static_cast<unsigned>(ctx.command.attack), static_cast<unsigned>(ctx.command.use),
                 static_cast<unsigned>(ctx.command.hold_slot),

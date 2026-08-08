@@ -45,6 +45,10 @@ struct NavResult {                   // POD; B1a → B1b
     bool         dig_step;           // NEW (FR-MININGNAV A): true → the next cell is SOLID;
                                      //   aim at step_* + hold attack in-place (has_move=0).
                                      //   false → walk/step to step_* as today (unchanged behaviour).
+    bool         jump_run;          // TRUE ⇔ the emitted run CONTAINS a real jump edge (a ≥2-cell hop
+                                     //   between consecutive path nodes). The old distance heuristic
+                                     //   (target >2 blocks ⇒ jump) read every colinear-merged WALK as a
+                                     //   jump: bunny-hop everywhere, guard exempted, three lip deaths.
     bool         place_step;         // BRIDGE (obstacle course 6): true → the next cell is a VOID the
                                      //   agent can bridge INTO by sneak-placing a block against its own
                                      //   support (the classic bridge). Emit sneak+use+move toward step_*;
