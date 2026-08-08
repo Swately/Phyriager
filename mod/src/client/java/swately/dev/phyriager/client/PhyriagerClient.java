@@ -295,7 +295,16 @@ public class PhyriagerClient implements ClientModInitializer {
                 // Far targets keep the old fluid behavior (the arc is harmless on open ground, and
                 // the scan sweep deliberately wobbles desiredYaw out there).
                 final float yawErr = Math.abs(Mth.wrapDegrees(targetYaw - p.getYRot()));
-                final boolean aligned = (dist > SCAN_FAR) || yawErr <= 35.0f;
+                // MEASURE-THEN-LEAP (obstacle course 6, operator's live read: "no se detiene a
+                // medir y salta directo al vacio"): a commanded JUMP demands a TIGHT launch cone.
+                // At 35° a diagonal 2.83-block flight lands ~1.6 blocks off the pad — and worse,
+                // the wide cone held forward at the lip while still turning, walking the body off
+                // the edge before the jump ever fired. 10° forces the vanilla parkour discipline:
+                // stand on the pad, settle the heading (the visible "measuring" pause), THEN run
+                // the short strip and launch aligned. Straight jumps are unaffected (heading is
+                // already settled from the approach).
+                final float cone = Voyager.cmdJump ? 10.0f : 35.0f;
+                final boolean aligned = (dist > SCAN_FAR && !Voyager.cmdJump) || yawErr <= cone;
                 keyForward.setDown(aligned);
                 // LIP-JUMP (obstacle course 4): a commanded gap-jump pressed at first alignment
                 // launches from the pad CENTER and wastes ~1.5 blocks of arc before the edge —
