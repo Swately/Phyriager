@@ -1,5 +1,34 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
+## LATEST (2026-08-08 — THE COMPOSITE AUTOMATON IS LIVE; supersedes everything below)
+
+**§4.5 COMPLETE end-to-end (merged 81d8591 module + c6c3197 wiring, deployed, LIVE-PROVEN):**
+the operator's coursework triples [from],[on],[to] execute in vivo. The demo cascade, quoted:
+run wood_bootstrap BY NAME → ack kind:"composite" → chop_tree ×4 attempts (1 + budget 3 on the
+[find_wood, fail, find_wood] arc), each ok:false gate HoldingItem item 1248 (no axe held — the
+LLM-readable replan detail) → composite record {"run":1,"routine":"wood_bootstrap","id":200,
+"ok":false,"why":"budget"} — the honest deadlock-abort. Module facts: pure runner (81 bench
+checks), 432-B Python/C++ .bin parity, validator selftest rejects 10 composite violations,
+composites hot-load as .composite.bin (magic BNTC) from routines_compiled, cadence rescan
+guards on composite-idle too. The agent CAUGHT a defect in my §4.5 sketch (unbudgeted success
+arc on a cycle breaks the tick-bound formula) — wood_bootstrap ships budgeted, deviation noted
+in its _note. stop kills the automaton FIRST (never fail-transitions it). Suite 87/88 (G-11;
+the motion perf test is marginal-under-load on this box — recorded).
+
+**THE STACK NOW (all live):** observe /agent.json (~700-token briefing, named, compass, events
+cursor) · act /control (run by name/id, manual/auto, stop) · author POST /routines (validate→
+install→compile→hot-load, surgical errors in-band) · results /outbox.json (typed completion
+records, R2) · compose type:composite automata (triples + budgets) · the cockpit dashboard.
+TAS-core design recorded (§4.9): solver-routines (PF1/PF3) FIRST, LLM block-composition as the
+typed-failure escape hatch (/terrain.json + dig_at/place_at pending).
+
+**NEXT (operator directs):** PF1 NavProgram + PF3 solver-routines (goto_xz/escape_to_surface —
+the cave example in ONE call) · /terrain.json + coordinate primitives (the TAS hatch) · cockpit
+state-diagram SVG (both automaton levels; body serving now possible via /schema.json patterns) ·
+live waiting-on export · damage src attribution · ANTHROPIC_API_KEY on the OMEN for the real
+operator_loop. All local, NOT pushed (operator's call). Manual-mode discipline: re-arm after
+every brain restart.
+
 ## LATEST (2026-08-07 evening — PATHFINDING researched+decided; PF0+policy DEPLOYED; supersedes below)
 
 **The pathfinding arc closed its research phase and shipped its first increment.** Inputs (all
