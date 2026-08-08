@@ -1,6 +1,26 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
-## LATEST (2026-08-08 — THE TEACHING LOOP CLOSED; supersedes below)
+## LATEST (2026-08-08 later — PF1 v1 LIVE: routine moves are PATHFOUND; supersedes below)
+
+**The generalization lever shipped (92308a2, deployed):** root cause read from the loop order —
+the B1 A* seam runs BEFORE the MotionScript block, so routine F_MOVE bypassed it (straight-line
+to the mod = the walked-into-a-wall class). NAV-ASSIST: after a script writes its move, the
+brain re-routes the step through the same A*-over-union (walk tier, world-y jump); the routine
+keeps goal/gates/outcome. goto_xz (112) = the general approach primitive ($x,$z,$radius,
+absolute capture, 60 s honest timeout). Validator now REFUSES on_fail:"next" (lesson 2
+institutionalized; installed chop_tree_hand needs a respell at next install — behavior same).
+
+**LIVE MEASURE (quoted):** goto_xz from (-20.6,-53) to (7,-39) [26.6 away]: navigated to
+have:11.83 then stalled → honest timeout abort {"gate":"ArrivedWithin","need":2.0,
+"have":11.828}. PRE-PF1 (run 11): died at 4.8 WITHOUT advancing. Real navigation now; the
+remaining stall class = PF1 v2 (resumable wider search + frontier segmentation + dig-through
+solvers, batch C). Suite 87/88 (G-11). Validator 8/8.
+
+**NEXT:** PF1 v2 stall-breakers (escape/dig-through as invocable solvers — the cave answer) ·
+/terrain.json + dig_at/place_at (TAS hatch) · cockpit diagrams · then the FULL chain demo
+(goto→chop_hand→craft) needs trees within nav reach — pick coordinates from a panorama sweep.
+
+## (superseded) 2026-08-08 — THE TEACHING LOOP CLOSED
 
 **The operator's test passed by its own consumer (ae292f7):** chop_tree failed on
 HoldingItem(axe); the session LLM applied WORLD KNOWLEDGE — wood chops by hand; chop_tree also
