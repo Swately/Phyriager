@@ -484,6 +484,22 @@ int main() {
     std::printf("[brain] motion catalog: %u scripts (%u P0 + %u routine.json)\n",
                 static_cast<unsigned>(ms_catalog.n), ms_p0_n,
                 static_cast<unsigned>(ms_catalog.n) - ms_p0_n);
+    // ── §4.7 point 4: RUNTIME-INSTALLED routines (hot-load, no recompile) ────────────────────
+    // <data_dir>/routines_compiled/*.routine.bin are POD images emitted by tools/routine_compile.py
+    // from a VALIDATED routine JSON. They load AFTER the codegen'd catalog, so a .bin sharing an id
+    // with a compiled-in routine deliberately supersedes it (that is the authoring loop: edit the
+    // JSON, POST it, watch the live brain pick it up). ids < 100 are refused by the loader, so the
+    // hand-written P0 survival scripts can never be overridden this way.
+    static char ms_bin_dir[512];
+    {
+        const char* dd = std::getenv("PHYRIAGER_DATA_DIR");
+        std::snprintf(ms_bin_dir, sizeof(ms_bin_dir), "%s/routines_compiled",
+                      (dd && *dd) ? dd : paths::data_dir());
+    }
+    int  ms_bin_loaded = motionscript::scan_routine_bins(ms_bin_dir, ms_catalog);
+    auto ms_bin_total  = static_cast<unsigned>(ms_catalog.n);
+    std::printf("[brain] runtime routines: %d .bin loaded from %s (catalog now %u scripts)\n",
+                ms_bin_loaded, ms_bin_dir, ms_bin_total);
     motionscript::MotionScriptState        ms_state{};   // cross-tick executor state (idle at rest)
     // R2 (ROUTINE_LIBRARY): the CURRENT invocation's identity — set at dispatch, consumed by the
     // completion record when the script ends (any path: outcome, preempt, operator stop).
@@ -2243,6 +2259,22 @@ int main() {
                     bb.script_request.p0 = bb.script_request.p1 = bb.script_request.p2 = 0.0f;
                     bb.script_request.src = 0u;            // drive (auto-requester)
                     bb.script_request.active = true;
+                }
+            }
+            // ── §4.7 point 4: the cadence RESCAN — an installed routine appears WITHOUT a restart ──
+            // Slow on purpose (~30 s at 20 Hz): this touches the filesystem and rereads every .bin,
+            // which is fine cold and unacceptable per-tick. GUARDED ON IDLE (active_id == 0): a
+            // reload REPLACES a def in place, and doing that under a running script would swap the
+            // steps out from beneath the executor's step index / goto budgets mid-flight. Idle is
+            // the only moment where "the catalog changed" cannot mean "the running routine changed".
+            if (loop_n % 600 == 0 && loop_n > 0 && ms_state.active_id == 0u) {
+                const int n_now = motionscript::scan_routine_bins(ms_bin_dir, ms_catalog);
+                const auto total_now = static_cast<unsigned>(ms_catalog.n);
+                if (n_now != ms_bin_loaded || total_now != ms_bin_total) {
+                    std::printf("[brain] runtime routines: %d .bin loaded (was %d), catalog %u scripts\n",
+                                n_now, ms_bin_loaded, total_now);
+                    ms_bin_loaded = n_now;
+                    ms_bin_total  = total_now;
                 }
             }
             // R2 (ROUTINE_LIBRARY): the typed COMPLETION record — every script end (outcome,
