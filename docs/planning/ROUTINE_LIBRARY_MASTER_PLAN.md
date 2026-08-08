@@ -204,6 +204,28 @@ What an LLM actually needs to author routines comfortably — stated first-hand 
    way. `?dry_run=1` validates without installing. The composite (routineautomaton.v1) rides the
    same pipeline with its own POD (TransitionTable) when its executor lands.
 
+## §4.9 The TAS core — micro-composition against adversity (operator ask 2026-08-08, corrected)
+
+The operator's insight: the transferable nucleus of a TAS is composing a PRECISE, situation-
+specific micro-plan against the KNOWN current state and executing it deterministically. The
+correction applied (stated to the operator): an LLM picking individual blocks is the LAST
+resort, not the first — the LLM decides at ~turn cadence while the dig-aware A* decides at
+20 Hz with a fresh localmap, and that solver already exists live (LocalNav dig edges, Recovery's
+23 maneuvers). The layered answer:
+
+| Layer | Cadence | Owner | Status |
+|---|---|---|---|
+| Reflex (survival, MLG) | 20 Hz | machine | live |
+| **Invocable solver-routines** — goto_xz, escape_to_surface, dig_to(x,y,z), bridge_to, scaffold_up | 20 Hz under LLM command | machine solves, LLM commands | **the gap = PF1/PF3**: today the solvers are autonomous drives, NOT routines; a stuck bot in manual has no button. Covers the operator's cave example in ONE call. |
+| **TAS hatch** — LLM-composed block-order micro-routines | turn cadence | LLM authors, machine executes | needs: (a) `/terrain.json?x&y&z&r` — the localmap/SeenMap slice AS TEXT (columns, air pockets, block names, walkability); (b) coordinate-targeted act channels `dig_at{x,y,z}` / `place_at{x,y,z}` (each a per-block mini-solver: aim + sustained act + perception-verified change — the ObtainExecutor's existing mechanics, lifted to an act channel). The authoring loop (§4.7, LIVE) is the rest. |
+| Composite automaton (§4.5) | event cadence | LLM authors the triples | in construction |
+
+The escalation contract that makes it honest: each layer's FAILURE is a typed completion record
+the next layer up replans on — solver fails "no-path-in-memory" → the LLM opens the TAS hatch
+with /terrain.json → composes dig_at sequence → runs → typed result. Mobs half: combat dmg
+events exist (amt); src attribution is the declared gap. Build order: composite lands first,
+then PF1/PF3 solver-routines, then the hatch (/terrain.json + dig_at/place_at).
+
 ## §5. Phases (each ships + is visible in the cockpit)
 
 - **R1 — the inventory + batch A+B.** Add move/menu-slot param bindings (the §2.3 construct);
