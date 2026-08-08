@@ -429,10 +429,35 @@ int dump_mode(const char* out_dir) {
     return wrote > 0 ? 0 : 1;
 }
 
+// --load <dir>: scan a directory of .routine.bin through the REAL loader and report what landed.
+// This is how a PYTHON-emitted routine gets verified end-to-end without starting the brain:
+//   python tools/routine_compile.py --out-dir <dir>
+//   voyager_routinebin_test --load <dir>
+// It is also the operator's answer to "will the brain actually accept what I just installed?" —
+// same code path, same refusals, no Minecraft and no SHM required.
+int load_mode(const char* in_dir) {
+    ms::MotionCatalog cat{};
+    ms::build_p0_catalog(cat);
+    const std::uint8_t p0_n = cat.n;
+    const int n = ms::scan_routine_bins(in_dir, cat);
+    std::printf("scanned %s: %d .routine.bin loaded (catalog %u -> %u)\n",
+                in_dir, n, static_cast<unsigned>(p0_n), static_cast<unsigned>(cat.n));
+    for (std::uint8_t i = p0_n; i < cat.n; ++i)
+        std::printf("  id %-5u %-20s %u step(s), %u guard(s), %u milestone(s), p=[%g %g %g]\n",
+                    static_cast<unsigned>(cat.defs[i].id), cat.defs[i].name,
+                    static_cast<unsigned>(cat.defs[i].n_steps),
+                    static_cast<unsigned>(cat.defs[i].n_guards),
+                    static_cast<unsigned>(cat.defs[i].n_milestones),
+                    static_cast<double>(cat.defs[i].p0), static_cast<double>(cat.defs[i].p1),
+                    static_cast<double>(cat.defs[i].p2));
+    return n > 0 ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc >= 3 && std::strcmp(argv[1], "--dump") == 0) return dump_mode(argv[2]);
+    if (argc >= 3 && std::strcmp(argv[1], "--load") == 0) return load_mode(argv[2]);
 
     const fs::path dir = scratch_dir();
     std::printf("scratch: %s\n", dir.string().c_str());
