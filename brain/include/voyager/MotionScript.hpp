@@ -401,6 +401,10 @@ StepResult step(const MotionCatalog& cat, const shm::RawPerception& perc, float 
 // (why supplied). Does NOT write `out` (the preempting driver already owns it this tick).
 void abort_active(MotionScriptState& st, EventLog* log, std::uint64_t tick, const char* why) noexcept;
 
+// PF1 v2: end the active script with an EXPLICIT ok (the NavSolvers hook's verdict translation —
+// Arrived => success the gates could not express). Emits prim_e with the honest ok, resets to idle.
+void end_active(MotionScriptState& st, bool ok, EventLog* log, std::uint64_t tick, const char* why) noexcept;
+
 // ── S3.3 — SAFE-DESCENT GUARD (transversal; does NOT touch Recovery — D-16, one owner) ────────
 // Accumulates PERCEIVED descent (fall_distance while airborne + downward delta-y while grounded/
 // digging) and raises a hazard SIGNAL when a controlled descent would exceed kSafeDrop without a

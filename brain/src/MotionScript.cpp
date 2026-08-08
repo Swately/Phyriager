@@ -485,6 +485,15 @@ void abort_active(MotionScriptState& st, EventLog* log, std::uint64_t tick, cons
     st.active_id = 0u; st.step = 0u; st.entered = false;
 }
 
+void end_active(MotionScriptState& st, bool ok, EventLog* log, std::uint64_t tick, const char* why) noexcept {
+    // PF1 v2 (NavSolvers hook): a SOLVER's verdict ends the script with the HONEST ok — Arrived is
+    // a success the step's gates could not express (no sky/dig-arrival gate exists), so the brain
+    // translates SolveStatus here instead of letting timeout_only report a vacuous outcome.
+    if (st.active_id == 0u) return;
+    if (log) log->prim_end(tick, "ms:active", ok, why ? why : (ok ? "solver-done" : "solver-fail"));
+    st.active_id = 0u; st.step = 0u; st.entered = false;
+}
+
 // ── S3.3 safe-descent guard ──────────────────────────────────────────────────────────────────
 DescentSignal descent_guard(const shm::RawPerception& perc, bool mlg_active,
                             DescentGuardState& st) noexcept {

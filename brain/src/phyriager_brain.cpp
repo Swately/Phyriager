@@ -17,6 +17,7 @@
 #include "voyager/ItemIds.hpp"          // G-12: symbolic ids resolved by name
 #include "voyager/OperatorInbox.hpp"     // LLM-operator command channel (file JSONL, no ABI)   // paths::* — every default derives from the executable
 #include "voyager/CompositeRunner.hpp"   // §4.5: the composite automaton (routines as states)
+#include "voyager/NavSolvers.hpp"        // PF1 v2: solver routines (escape_up / dig_to)
 #include "voyager/ShmDataTap.hpp"
 #include "voyager/ReflexHolon.hpp"
 #include "voyager/VerifierHolon.hpp"
@@ -2467,6 +2468,49 @@ int main() {
                                 || sr.outcome == motionscript::ScriptOutcome::Preempted)) {
                         emit_completion(sr.outcome == motionscript::ScriptOutcome::Succeeded,
                                         motionscript::outcome_name(sr.outcome), sr.end_step);
+                    }
+                    // ── PF1 v2: the SOLVER HOOK. While the active step declares a solver, the 20 Hz
+                    // dig-aware machinery drives the command, and its verdict — not the step's
+                    // timeout_only gate — becomes the outcome (Arrived => success the gates could
+                    // not express; NoPath/Stalled => honest fail with the named why).
+                    if (sr.outcome == motionscript::ScriptOutcome::Running && ms_state.active_id != 0u
+                            && ctx.have_perception && localmap_open
+                            && localmap_r.try_read_consistent(&lm_snapshot)) {
+                        const auto* sdef = ms_catalog.find(ms_state.active_id);
+                        const std::uint8_t sv = (sdef && ms_state.step < sdef->n_steps)
+                                              ? sdef->steps[ms_state.step].solver : 0u;
+                        if (sv != 0u) {
+                            static std::uint32_t s_last_skey = 0xFFFFFFFFu;
+                            static navsolve::SolverState solver_st{};
+                            const std::uint32_t skey =
+                                (static_cast<std::uint32_t>(ms_state.active_id) << 8) | ms_state.step;
+                            if (skey != s_last_skey) { solver_st = navsolve::SolverState{}; s_last_skey = skey; }
+                            const std::size_t su2 = seen_map.synthesize(lm_snapshot, seen_synth);
+                            const sh::LocalMapPayload& smap = (su2 > 0u) ? seen_synth : lm_snapshot;
+                            const std::uint8_t tier = lmwire::best_pickaxe_tier(
+                                ctx.perception, pickaxe_ids, lmwire::kPickaxeTier, n_pick);
+                            navsolve::SolveStatus ss;
+                            if (sv == motionscript::solver::ESCAPE_UP) {
+                                ss = navsolve::solve_escape_up(ctx.perception, smap, tier,
+                                                               nav_arena, solver_st, ctx.command);
+                            } else {
+                                ss = navsolve::solve_dig_to(ctx.command.move_x, ms_state.p2, ctx.command.move_z,
+                                                            ctx.perception, smap, tier,
+                                                            nav_arena, solver_st, ctx.command);
+                            }
+                            script_driving = true;
+                            if (!sr.bumped_seq) { ++ctx.command.seq; ctx.command_dirty = true; }
+                            if (ss != navsolve::SolveStatus::Driving) {
+                                const bool sok = (ss == navsolve::SolveStatus::Arrived);
+                                const char* swhy = sok ? "solver:arrived"
+                                                 : (ss == navsolve::SolveStatus::NoPath) ? "solver:no-path"
+                                                                                         : "solver:stalled";
+                                const std::uint8_t sstep = ms_state.step;
+                                motionscript::end_active(ms_state, sok, &event_log,
+                                                         ctx.perception.game_tick, swhy);
+                                if (ms_run_script != 0u) emit_completion(sok, swhy, sstep);
+                            }
+                        }
                     }
                 }
             }
