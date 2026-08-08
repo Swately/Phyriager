@@ -175,6 +175,35 @@ vocabulary, reachability, budget presence on backward arcs, worst-path tick boun
 executor, then the cockpit UI (both levels rendered as state diagrams; hand-rolled SVG — no
 external libs on the LAN-only bridge).
 
+## §4.7 The LLM authoring loop (operator ask 2026-08-07; the answering LLM is the consumer)
+
+What an LLM actually needs to author routines comfortably — stated first-hand by one:
+1. **The whole vocabulary in one GET** — `/schema.json`: routine.schema.json + permitted_actions +
+   perception_fields + param model + two canonical examples, served together. LLMs author JSON
+   well against a visible contract and badly from memory.
+2. **Surgical validation errors, returned in-band** — the validator's exact-path reports (already
+   built) come back in the POST response; an LLM one-shots the fix when told the exact path, and
+   loops forever on "invalid". The loud codegen (no silent mistranslation) is the same principle.
+3. **The full loop over HTTP, no human, no recompile:** author → POST dry-run → install → appears
+   in /playbook.json → run → typed completion record (R2) → correct. The alphabet closing the
+   loop is why R2 shipped first.
+4. **Hot-load without recompiling the brain** — the missing piece. The original codegen-not-
+   runtime-parser decision explicitly deferred the loader "until routines are authored AT
+   RUNTIME"; the operator just ordered that era open. The honest shape that keeps the brain
+   JSON-free: the validated Python stays the ONLY compiler and emits `<name>.routine.bin` — the
+   MotionScriptDef POD BYTES (standard-layout + trivially-copyable, already static_asserted) with
+   a versioned refuse-loud header (magic, kRoutineBinVersion, sizeof(MotionScriptDef) — the
+   SeenMap persistence pattern). The brain's loader: fread → header check → catalog append/replace
+   (ids >= 100 only; hand-written 1-4 untouchable), cold cadence rescan. Byte parity Python↔C++
+   is pinned by a PARITY GATE (a C++ test dumps the compiled catalog's def bytes; the Python
+   emission must match exactly — the house rule for every new engine) and the offsets come from
+   an offsetof generator (the proven gen_offsets.cpp pattern).
+5. **Install surface:** bridge `POST /routines` (token-gated like /control): body = the routine
+   JSON; the bridge runs validate (+ compile on pass) via the Python toolchain ALREADY on the
+   box, installs .json+.bin into the routines dir, and returns the full validation report either
+   way. `?dry_run=1` validates without installing. The composite (routineautomaton.v1) rides the
+   same pipeline with its own POD (TransitionTable) when its executor lands.
+
 ## §5. Phases (each ships + is visible in the cockpit)
 
 - **R1 — the inventory + batch A+B.** Add move/menu-slot param bindings (the §2.3 construct);
