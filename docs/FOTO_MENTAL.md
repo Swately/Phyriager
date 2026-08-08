@@ -1,5 +1,38 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
+## LATEST (2026-08-07 evening — PATHFINDING researched+decided; PF0+policy DEPLOYED; supersedes below)
+
+**The pathfinding arc closed its research phase and shipped its first increment.** Inputs (all
+verified): a first-hand code map (LocalNav A*/SeenMap/RouteGraph exist but DISCONNECTED; map_range
+was hardcoded 12 → 2.5 Hz map vs 20 Hz planner; x-ray line = ONE line Voyager.java:1257; two live
+honesty leaks), an evidence-graded literature sweep (JPS/D*Lite/Theta*/HPA* all REJECT with cited
+preconditions — falls are one-way, costs 3.5-20+ ticks; the right family = real-time bounded
+search, Koenig&Sun 2009), and a primary-source study of Baritone/mineflayer/SwarmBot (convergent
+shape: flat weighted A*, resumable deadline slices, Baritone's 7-coefficient commitment ladder —
+spot-verified verbatim — two-tier live/remembered trust, frontier-stall segmentation; Baritone
+reads FULL chunk columns, zero LoS filtering, load-bearing).
+
+**Synthesis: docs/planning/PATHFINDING_MASTER_PLAN.md (147c645, T2)** — PF0 reconnect → PF1
+NavProgram (resumable A* + ladder + two-tier trust) → PF2 RouteGraph macro → PF3 the `nav` act
+channel for goto_xz routines. Sequencing vs routine library: PF0 → R2 (typed results) → PF1 →
+PF3(+goto/chain) → PF2.
+
+**OPERATOR DECISIONS (explicit, 2026-08-07): x-ray policy = (c) FULL BARITONE PARITY for terrain**
+(cost named and accepted: ORE crosses walls in the terrain channel; a "seen-honestly bit"
+refinement is noted if resource-honesty is ever wanted back) **+ fix both leaks** (consistency).
+
+**SHIPPED aa99f90 + deployed (brain+jar, AUTOSTART re-verified 19:33:39):** LoS cull REMOVED from
+the localmap fill (terrain = full loaded chunks; seen() stays the law for perception streams);
+biome now canSeeSky-gated; CAP_TABLE scan LoS-gated; PF0.1 dynamic map_range (threat→8 = 20 Hz
+refresh, explore→20, cruise 12; R=24 gated on the nav_walk node-cap measurement); PF0.3 the
+follow_step jump bug fixed at the two uncorrected call sites. PF0.2 (SeenMap union first-class)
+DEFERRED one increment — synthesize() cost unmeasured, the 50 ms loop demands measure-first.
+Earlier same arc: move $param bindings + absolute capture mode (139129f) — the goto plumbing.
+
+**NEXT:** PF0.2 with timing measurement → R2 typed results → PF1 NavProgram. Session limit hit
+once mid-research (resumed clean); llm_router SyntaxError fixed (f55ff39); operator_loop merged
+(9d70032) — real-model run still needs ANTHROPIC_API_KEY on the OMEN.
+
 **Stamped:** 2026-08-06 night (Mexico City). This file is the live thread carrier
 (MENTAL_SNAPSHOT_PROTOCOL); supersedes nothing, expires when the next snapshot does.
 
