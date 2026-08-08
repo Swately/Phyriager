@@ -127,6 +127,38 @@ or stair-place over obstacles. Design consequences, ranked:
    20 as scarcity pricing): pillar/bridge/staircase cells become path edges when holding
    placeables. The research already graded this transferable; this is its entry point.
 
+## §4.6 VIABILITY ≠ TRAVERSABILITY (operator insight 2026-08-08, the 30-block-fall question)
+
+A path can be geometrically walkable and still kill: viability is traversability priced by
+resources and survival. The operator's canonical case — "un camino es transitable si existe una
+caída de 30 bloques, pero si Phyriager se avienta sin más moriría." Verified state of every
+death-by-motion vector, by layer:
+
+| Vector | Layer | Status (verified in source) |
+|---|---|---|
+| Death fall routed by the planner | A* graph | **closed by construction** — safe-drop edges are 1..3 only (zero-damage envelope; MC damage = fall−3), hazard-checked per fall column; the direct-line diagnoser flags ≥4-block voids as `Gap` |
+| Lava contact | A* + diagnoser | **closed** — LAVA never entered/dug (D-13); `HazardAhead` |
+| Death fall from a RAW walk (drives, force-move routines, blind pursuit) | command emission | **closed 2026-08-08** — LEDGE GUARD: single choke point vetoes a plain walk (walk=1, no jump/attack, on ground) whose destination column shows no standable floor ≤3 below, no wall, no water in the fall column. Localmap honesty note: seen-void and unseen both read byte 0 (AIR==UNKNOWN) — the guard deliberately vetoes blind steps too; that blind step is how the agent entered the ravine. Commanded jumps exempt (A* jump-gap and hop routines are deliberate). |
+| Survivable-but-damaging drops taken ON PURPOSE (hp-priced 4..H edges) | A* cost model | **open, queued** — opportunity, not risk: needs hp plumbed into build_graph + damage-scaled cost (PF1's policy-penalty slot). Water-landing drops idem (landing cell is water → refused today). |
+| Drowning on a submerged path | A* | closed conservatively — water cells refused (R2 verified live: goto parks on shore); air-budget pathing = open/queued |
+| Knockback/momentum carrying over a lip | physics | **open** — no guard can veto the tick after impact; mitigation = the 1..3 envelope keeps planned routes off lethal lips. PEACEFUL makes it moot for now. |
+| Irreversible descent (can't climb back without blocks) | plan structure | open — one-way edges are costed but not flagged as commitments; PLACE edges (§4.5.3) are the honest fix |
+| Resource-gated dig (tier 0 vs stone) | A* dig edges | closed — dig edges skip at pick tier 0 (census defect #1, fixed) |
+
+**Navmesh verdict (operator question 2026-08-08, answered with evidence):** wrong abstraction for
+mutable voxel terrain — meshes precompute static walkable polygons (every dig/place invalidates →
+re-bake), and block-quantized actuation cannot execute polygon paths (same reason Theta* was
+rejected). Field evidence: all three shipping MC pathfinders (Baritone / mineflayer / SwarmBot)
+are flat voxel A*, none uses a navmesh; Baritone runs 300+ block paths flat. What a mesh would
+buy (long-range abstraction) is PF2's RouteGraph, voxel-native with measured edges. The REAL
+long-path weaknesses are horizon (addressed: cruise 12→16, explore 20→24 = kRMax, node cap
+8192→16384 shipped 2026-08-08 — note: shipped on the analytic bound, live nav_walk census at the
+new R still pending, quote it when the union log fires), missing segment commitment (PF1's
+commitment ladder — the designed fix, not yet built), and missing replan hysteresis.
+**Steering Behaviors (operator proposal 2026-08-08):** complementary execution-layer polish —
+local avoidance between committed A* waypoints, on top of follow_step/Recovery; NOT a planner
+replacement. Queued behind PF1.
+
 ## §5. Risks (T2 register, compact)
 
 | Risk | Mitigation |
