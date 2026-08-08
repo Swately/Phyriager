@@ -2,6 +2,7 @@
 #include "voyager/OperatorInbox.hpp"
 #include "voyager/ItemTable.hpp"
 #include "voyager/MotionScript.hpp"   // inc 8: run/stop resolve routines against the MotionCatalog
+#include "voyager/CompositeRunner.hpp" // §4.5: run also resolves composites (ids >= 200)
 
 #include <cstring>
 #include <cstdlib>
@@ -97,7 +98,8 @@ void OperatorInbox::ack(long line, const char* op, bool ok, const char* extra) n
     std::fclose(f);
 }
 
-int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalog* scripts) noexcept {
+int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalog* scripts,
+                        const composite::CompositeCatalog* composites) noexcept {
     if (!inbox_path_[0]) return 0;
     std::FILE* f = std::fopen(inbox_path_, "rb");
     if (!f) return 0;                       // no inbox yet — not an error, just no operator
@@ -172,6 +174,23 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
             } else {
                 const long rid = json_int(line, "routine", -1);
                 if (rid > 0 && rid <= 0xFFFF) def = scripts->find(static_cast<std::uint16_t>(rid));
+            }
+            if (!def && composites) {
+                // §4.5: not a leaf routine — try the composite catalog (by name, then numeric id).
+                const composite::CompositeDef* comp = rname[0] ? composites->find_by_name(rname) : nullptr;
+                if (!comp && !rname[0]) {
+                    const long rid = json_int(line, "routine", -1);
+                    if (rid >= 200 && rid <= 0xFFFF) comp = composites->find(static_cast<std::uint16_t>(rid));
+                }
+                if (comp) {
+                    task_.run_script = comp->id;
+                    task_.run_p0 = task_.run_p1 = task_.run_p2 = 0.0f;   // composites carry per-state params
+                    task_.run_pending = true;
+                    char ex[160]; std::snprintf(ex, sizeof(ex),
+                                                "\"routine\":\"%s\",\"id\":%u,\"kind\":\"composite\"",
+                                                comp->name, comp->id);
+                    ack(line_no_, op, true, ex); continue;
+                }
             }
             if (!def) {
                 char ex[96]; std::snprintf(ex, sizeof(ex), "\"err\":\"unknown routine '%s'\"",

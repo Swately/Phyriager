@@ -16,6 +16,7 @@
 #include "voyager/ProjectPaths.hpp"
 #include "voyager/ItemIds.hpp"          // G-12: symbolic ids resolved by name
 #include "voyager/OperatorInbox.hpp"     // LLM-operator command channel (file JSONL, no ABI)   // paths::* — every default derives from the executable
+#include "voyager/CompositeRunner.hpp"   // §4.5: the composite automaton (routines as states)
 #include "voyager/ShmDataTap.hpp"
 #include "voyager/ReflexHolon.hpp"
 #include "voyager/VerifierHolon.hpp"
@@ -500,6 +501,15 @@ int main() {
     auto ms_bin_total  = static_cast<unsigned>(ms_catalog.n);
     std::printf("[brain] runtime routines: %d .bin loaded from %s (catalog now %u scripts)\n",
                 ms_bin_loaded, ms_bin_dir, ms_bin_total);
+    // ── §4.5: the COMPOSITE automaton catalog (routines as states, completion records as the
+    // alphabet). Codegen'd composites + runtime .composite.bin from the same install dir.
+    static composite::CompositeCatalog comp_catalog;
+    composite::build_composite_catalog(comp_catalog);
+    int comp_bin_loaded = composite::scan_composite_bins(ms_bin_dir, comp_catalog);
+    std::printf("[brain] composite catalog: %u automata (%d runtime .bin)\n",
+                static_cast<unsigned>(comp_catalog.n), comp_bin_loaded);
+    composite::CompositeState comp_state{};   // cross-tick composite executor state (idle at rest)
+    static std::uint32_t comp_inv = 0u;       // the running composite's invocation id (R2 correlation)
     motionscript::MotionScriptState        ms_state{};   // cross-tick executor state (idle at rest)
     // R2 (ROUTINE_LIBRARY): the CURRENT invocation's identity — set at dispatch, consumed by the
     // completion record when the script ends (any path: outcome, preempt, operator stop).
@@ -977,7 +987,7 @@ int main() {
             // survival: the drives preempt at the arbitration layer exactly as they preempt everything
             // else, which is the role contract ("a preempted plan is not a failure"). Poll is slow
             // cadence; the hot loop never touches disk.
-            if (loop_n % 20 == 0) op_inbox.poll(item_tbl, &ms_catalog);
+            if (loop_n % 20 == 0) op_inbox.poll(item_tbl, &ms_catalog, &comp_catalog);
             if (op_inbox.task().active && op_inbox.task().goal_item != 0u) {
                 goal_id = op_inbox.task().goal_item; goal_want = op_inbox.task().goal_count;
                 goal_why = "operator"; goal_alt_n = 0u;
@@ -2267,7 +2277,14 @@ int main() {
             // reload REPLACES a def in place, and doing that under a running script would swap the
             // steps out from beneath the executor's step index / goto budgets mid-flight. Idle is
             // the only moment where "the catalog changed" cannot mean "the running routine changed".
-            if (loop_n % 600 == 0 && loop_n > 0 && ms_state.active_id == 0u) {
+            if (loop_n % 600 == 0 && loop_n > 0 && ms_state.active_id == 0u
+                    && comp_state.active_id == 0u) {   // §4.5: nor under a running composite
+                const int cn_now = composite::scan_composite_bins(ms_bin_dir, comp_catalog);
+                if (cn_now != comp_bin_loaded) {
+                    std::printf("[brain] runtime composites: %d .composite.bin loaded (was %d)\n",
+                                cn_now, comp_bin_loaded);
+                    comp_bin_loaded = cn_now;
+                }
                 const int n_now = motionscript::scan_routine_bins(ms_bin_dir, ms_catalog);
                 const auto total_now = static_cast<unsigned>(ms_catalog.n);
                 if (n_now != ms_bin_loaded || total_now != ms_bin_total) {
@@ -2286,6 +2303,7 @@ int main() {
             auto emit_completion = [&](bool ok, const char* why, std::uint8_t stepi) {
                 const auto* rdef = ms_catalog.find(ms_run_script);
                 const char* gname = ""; float need = 0.0f, have = 0.0f; std::uint16_t item = 0u;
+                std::uint8_t kind_byte = 0u;   // §4.5: the transition symbol's gate byte
                 if (rdef && stepi < rdef->n_steps) {
                     const motionscript::GateSpec& g = rdef->steps[stepi].success;
                     auto pat = [&](std::int8_t i) -> float {
@@ -2293,6 +2311,7 @@ int main() {
                     const float a_eff = (g.a_param >= 0) ? pat(g.a_param) : g.a;
                     item = (g.item_param >= 0) ? static_cast<std::uint16_t>(pat(g.item_param)) : g.item;
                     gname = motionscript::gate_name(g.kind);
+                    kind_byte = static_cast<std::uint8_t>(g.kind);
                     need  = a_eff;
                     switch (g.kind) {
                         case motionscript::GateKind::InvHas:
@@ -2321,26 +2340,87 @@ int main() {
                 op_inbox.complete(ms_run_inv, rdef ? rdef->name : "?", ms_run_script, ok,
                                   why, stepi, gname, need, have, item);
                 ms_run_script = 0u;   // consumed — one completion per invocation
+                // §4.5: the completion IS the transition symbol — feed the running composite.
+                // (An operator stop clears comp_state BEFORE aborting the leaf, so a stop never
+                // transitions; only genuine sub-routine outcomes drive the automaton.)
+                if (comp_state.active_id != 0u) {
+                    const std::uint16_t cid = comp_state.active_id;
+                    const auto* cdef = comp_catalog.find(cid);
+                    const auto cs = composite::composite_on_completion(comp_catalog, comp_state, ok, kind_byte);
+                    if (cs.action == composite::CompAction::PostSub) {
+                        bb.script_request.script_id = cs.next.routine_id;
+                        bb.script_request.urgency   = 60.0f;
+                        bb.script_request.p0 = cs.next.p0; bb.script_request.p1 = cs.next.p1;
+                        bb.script_request.p2 = cs.next.p2;
+                        bb.script_request.src = 1u;
+                        bb.script_request.active = true;
+                    } else {
+                        const bool cok = (cs.action == composite::CompAction::Done);
+                        event_log.routine_end(ctx.perception.game_tick, comp_inv, cid, cok,
+                                              cs.why ? cs.why : "", cs.state, "", 0.0f, 0.0f, 0u);
+                        op_inbox.complete(comp_inv, cdef ? cdef->name : "?", cid, cok,
+                                          cs.why ? cs.why : "", cs.state, "", 0.0f, 0.0f, 0u);
+                        comp_state = composite::CompositeState{};
+                    }
+                }
             };
             // Operator control bus (inc 8, COCKPIT): stop aborts the active routine (idempotent when
             // idle); run posts to the SAME ScriptRequest slot every requester uses, at urgency 60 —
             // the operator tier: above every planner action value (VAL_* max 55), below survival
             // URG_*. It stays queued (queue of one) while survival overrides or another script runs,
             // so an operator run waits for the wheel instead of being dropped or instantly preempted.
-            if (op_inbox.consume_stop() && ms_state.active_id != 0u) {
-                const std::uint8_t stop_step = ms_state.step;
-                motionscript::abort_active(ms_state, &event_log, ctx.perception.game_tick, "operator:stop");
-                if (ms_run_script != 0u) emit_completion(false, "operator:stop", stop_step);
+            if (op_inbox.consume_stop()) {
+                // §4.5: stop means STOP — kill the whole automaton FIRST (so the leaf abort below
+                // cannot fail-transition it), record its abort, then abort the running leaf.
+                if (comp_state.active_id != 0u) {
+                    const std::uint16_t cid = comp_state.active_id;
+                    const auto* cdef = comp_catalog.find(cid);
+                    event_log.routine_end(ctx.perception.game_tick, comp_inv, cid, false,
+                                          "operator:stop", comp_state.state_idx, "", 0.0f, 0.0f, 0u);
+                    op_inbox.complete(comp_inv, cdef ? cdef->name : "?", cid, false,
+                                      "operator:stop", comp_state.state_idx, "", 0.0f, 0.0f, 0u);
+                    comp_state = composite::CompositeState{};
+                }
+                if (ms_state.active_id != 0u) {
+                    const std::uint8_t stop_step = ms_state.step;
+                    motionscript::abort_active(ms_state, &event_log, ctx.perception.game_tick, "operator:stop");
+                    if (ms_run_script != 0u) emit_completion(false, "operator:stop", stop_step);
+                }
             }
-            if (ms_state.active_id == 0u && !bb.script_request.active
+            if (ms_state.active_id == 0u && !bb.script_request.active && comp_state.active_id == 0u
                     && !reflex_overriding && !survival_overriding) {
                 std::uint16_t op_rid = 0u; float op_p0 = 0.0f, op_p1 = 0.0f, op_p2 = 0.0f;
                 if (op_inbox.consume_run(op_rid, op_p0, op_p1, op_p2)) {
-                    bb.script_request.script_id = op_rid;
-                    bb.script_request.urgency   = 60.0f;
-                    bb.script_request.p0 = op_p0; bb.script_request.p1 = op_p1; bb.script_request.p2 = op_p2;
-                    bb.script_request.src = 1u;   // human (operator channel; the LLM loop will post 2)
-                    bb.script_request.active = true;
+                    if (op_rid >= 200u) {
+                        // §4.5: COMPOSITE dispatch — the automaton owns the ScriptRequest slot until
+                        // done/abort/stop; each sub-routine it posts gets its own dispatch edge +
+                        // completion record automatically (the tree reads by adjacency).
+                        const auto* cdef = comp_catalog.find(op_rid);
+                        event_log.routine(ctx.perception.game_tick, ++ms_run_inv, op_rid,
+                                          cdef ? cdef->name : "?", "human");
+                        comp_inv = ms_run_inv;
+                        const auto cs = composite::composite_start(comp_catalog, op_rid, comp_state);
+                        if (cs.action == composite::CompAction::PostSub) {
+                            bb.script_request.script_id = cs.next.routine_id;
+                            bb.script_request.urgency   = 60.0f;
+                            bb.script_request.p0 = cs.next.p0; bb.script_request.p1 = cs.next.p1;
+                            bb.script_request.p2 = cs.next.p2;
+                            bb.script_request.src = 1u;
+                            bb.script_request.active = true;
+                        } else {   // malformed/unknown → immediate honest abort record
+                            event_log.routine_end(ctx.perception.game_tick, comp_inv, op_rid, false,
+                                                  cs.why ? cs.why : "start-failed", 0u, "", 0.0f, 0.0f, 0u);
+                            op_inbox.complete(comp_inv, cdef ? cdef->name : "?", op_rid, false,
+                                              cs.why ? cs.why : "start-failed", 0u, "", 0.0f, 0.0f, 0u);
+                            comp_state = composite::CompositeState{};
+                        }
+                    } else {
+                        bb.script_request.script_id = op_rid;
+                        bb.script_request.urgency   = 60.0f;
+                        bb.script_request.p0 = op_p0; bb.script_request.p1 = op_p1; bb.script_request.p2 = op_p2;
+                        bb.script_request.src = 1u;   // human (operator channel; the LLM loop will post 2)
+                        bb.script_request.active = true;
+                    }
                 }
             }
             // Dispatch: a pending request activates the executor (idle → active) with its lease + params.

@@ -45,6 +45,7 @@ namespace phyriad::voyager {
 
 class ItemTable;   // fwd — poll() resolves item names against the brain's loaded table
 namespace motionscript { struct MotionCatalog; }   // fwd — poll() resolves routine names/ids (inc 8)
+namespace composite { struct CompositeCatalog; }   // fwd — poll() resolves composite names/ids (§4.5)
 
 struct OperatorTask {
     bool          active     = false;   // an operator goal is standing
@@ -70,7 +71,8 @@ public:
     // (~1 Hz); returns the number of lines consumed. Never throws, never blocks the loop
     // meaningfully (bounded lines per call). `scripts` enables the run/stop ops (inc 8);
     // nullptr keeps the goal/say subset working and acks run with an error.
-    int poll(const ItemTable& items, const motionscript::MotionCatalog* scripts = nullptr) noexcept;
+    int poll(const ItemTable& items, const motionscript::MotionCatalog* scripts = nullptr,
+             const composite::CompositeCatalog* composites = nullptr) noexcept;
 
     [[nodiscard]] const OperatorTask& task() const noexcept { return task_; }
 
