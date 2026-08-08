@@ -1,0 +1,61 @@
+{
+  "id": 200,
+  "name": "wood_bootstrap",
+  "type": "composite",
+  "tier": 2,
+  "tags": ["craft", "world"],
+  "params": [],
+  "doc": "Get logs, then turn them into planks; if planks fail for lack of logs, go back for more.",
+  "risk": "reversible",
+  "capability": "game_action",
+  "version": "1.0",
+  "body": {
+    "shape": "routineautomaton.v1",
+    "tick_bound": 13008,
+    "states": [
+      {
+        "name": "find_wood",
+        "routine": 101,
+        "params": [4],
+        "doc": "chop_tree with max_logs = 4."
+      },
+      {
+        "name": "make_planks",
+        "routine": 104,
+        "params": [8, 9, 8],
+        "doc": "craft_planks: log_item 8 -> planks_item 9, count 8."
+      }
+    ],
+    "initial": "find_wood",
+    "transitions": [
+      {
+        "from": "find_wood",
+        "on": "success",
+        "to": "make_planks",
+        "budget": 3,
+        "doc": "Got logs -> craft. BUDGETED because make_planks can route back here (fail:inv_has), which makes this arc part of a cycle; without a budget the tick bound could not count how often make_planks is entered."
+      },
+      {
+        "from": "find_wood",
+        "on": "fail",
+        "to": "find_wood",
+        "budget": 3,
+        "doc": "Chopping failed for any reason -> try again, at most 3 times."
+      },
+      {
+        "from": "make_planks",
+        "on": "fail:inv_has",
+        "to": "find_wood",
+        "budget": 2,
+        "doc": "The craft's inv_has gate failed = ran out of logs. That is not a crafting problem, it is a wood problem: go back and chop. This is the arc the whole composite exists to express."
+      },
+      {
+        "from": "make_planks",
+        "on": "success",
+        "to": "done",
+        "doc": "Planks in inventory -> the automaton accepts."
+      }
+    ]
+  },
+  "_note": "THE COMPOSITE AUTOMATON's worked example (ROUTINE_LIBRARY_MASTER_PLAN §4.5) — the operator's coursework triples [current],[symbol],[next] with routines as states and R2 typed completion records as the alphabet. DELIBERATE DEVIATION FROM THE §4.5 SKETCH, recorded rather than hidden: the plan's example leaves the find_wood --success--> make_planks arc unbudgeted. The validator REFUSES that, and is right to. Because make_planks can route back to find_wood, that success arc lies on a cycle, so it can fire more times than the declared bound accounts for -- the recomputed tick_bound (activations = 1 + the budgets INTO a state) would then under-count make_planks' activations, and a declared bound the automaton can exceed is worse than none. The sketch was informal; this file is what an admitted composite actually looks like. tick_bound 13008 = find_wood (1 + 3 + 2 = 6 activations) x chop_tree's 2100 + make_planks (1 + 3 = 4) x craft_planks' 102 = 12600 + 408. Made with my soul - Swately <3"
+}

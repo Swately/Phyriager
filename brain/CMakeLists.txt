@@ -195,7 +195,11 @@ add_library(phyriad_voyager_agent_lib STATIC
     src/MotionSense.cpp
     # MOVEMENT_CATALOG P0 (S1) — MotionScript: tick-precise movement-technique executor + P0 scripts
     src/MotionScript.cpp
+    # ROUTINE_LIBRARY §4.5 — the COMPOSITE AUTOMATON: routines as states, typed completion records
+    # as the alphabet. Pure transitions + the .composite.bin loader (no executor: the brain posts).
+    src/CompositeRunner.cpp
     # ROUTINE_AUTOMATA §9 — codegen'd JSON routine catalog (generated above, build tree)
+    # (also carries build_composite_catalog for the routineautomaton.v1 composites)
     ${ROUTINE_CATALOG_GEN}
     # SEENMAP P0 (S1) — SeenMap: persistent seen-voxel memory store (honest merge + per-slot persist)
     src/SeenMap.cpp
@@ -352,7 +356,10 @@ if(BUILD_TESTING OR PHYRIAD_BUILD_TESTS)
             voyager_operator_test
             # §4.7 point 4 — the runtime routine loader's PARITY GATE (also the --dump reference
             # emitter tools/routine_compile.py --parity measures the Python emission against).
-            voyager_routinebin_test)
+            voyager_routinebin_test
+            # §4.5 — the COMPOSITE AUTOMATON: the pure runner's behaviour + the composite .bin
+            # parity gate (its own --dump reference emitter).
+            voyager_composite_test)
         set(_src ${CMAKE_CURRENT_SOURCE_DIR}/tests/${_test_name}.cpp)
         if(EXISTS ${_src})
             add_executable(${_test_name} tests/${_test_name}.cpp)

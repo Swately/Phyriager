@@ -19,6 +19,7 @@
 //       -I framework/architecture/include tools/gen_routine_offsets.cpp -o gen_routine_offsets.exe
 //   ./gen_routine_offsets.exe
 //
+#include <voyager/CompositeRunner.hpp>
 #include <voyager/MotionScript.hpp>
 
 #include <cstddef>
@@ -27,12 +28,17 @@
 
 namespace ms = phyriad::voyager::motionscript;
 namespace sh = phyriad::voyager::shm;
+namespace cp = phyriad::voyager::composite;
 
 using D = ms::MotionScriptDef;
 using S = ms::MotionStep;
 using G = ms::GateSpec;
 using U = ms::Guard;
 using M = ms::Milestone;
+
+using CD = cp::CompositeDef;
+using CS = cp::CompState;
+using CT = cp::CompTransition;
 
 #define OFF(T, m)  static_cast<unsigned long>(offsetof(T, m))
 #define SZ(T)      static_cast<unsigned long>(sizeof(T))
@@ -43,6 +49,8 @@ static_assert(std::is_standard_layout_v<D>,      "MotionScriptDef must be standa
 static_assert(std::is_trivially_copyable_v<D>,   "MotionScriptDef must be trivially copyable");
 static_assert(std::is_standard_layout_v<S>,      "MotionStep must be standard-layout");
 static_assert(std::is_standard_layout_v<G>,      "GateSpec must be standard-layout");
+static_assert(std::is_standard_layout_v<CD>,     "CompositeDef must be standard-layout");
+static_assert(std::is_trivially_copyable_v<CD>,  "CompositeDef must be trivially copyable");
 
 int main() {
     std::printf("ROUTINE_OFFSETS = {\n");
@@ -161,6 +169,46 @@ int main() {
         (unsigned)sh::menu_click::SWAP, (unsigned)sh::menu_click::CLONE,
         (unsigned)sh::menu_click::THROW, (unsigned)sh::menu_click::QUICK_CRAFT,
         (unsigned)sh::menu_click::PICKUP_ALL);
+
+    std::printf("}\n");
+
+    // ── COMPOSITE (routineautomaton.v1) — ROUTINE_LIBRARY §4.5 ─────────────────
+    // The second POD the Python packer emits: <name>.composite.bin is a byte image of CompositeDef
+    // behind its own refuse-loud header ('BNTC'). Same discipline, same reason — and its own
+    // def_size tripwire, independent of MotionScriptDef's, because the two layouts drift separately.
+    // NOTE the composite POD has NO `= -1` defaults: every field's default is the zero byte, so the
+    // Python side needs no pre-seeding pass (contrast MotionStep's eight int8 *_param fields).
+    std::printf("\nCOMPOSITE_OFFSETS = {\n");
+
+    std::printf("    'sizeof': {'def': %lu, 'state': %lu, 'transition': %lu, 'name': %lu, "
+                "'state_name': %lu},\n",
+        SZ(CD), SZ(CS), SZ(CT),
+        (unsigned long)sizeof(CD::name), (unsigned long)sizeof(CS::name));
+
+    std::printf("    'caps': {'states': %lu, 'transitions': %lu, 'composites': %lu},\n",
+        (unsigned long)cp::kMaxCompStates, (unsigned long)cp::kMaxCompTransitions,
+        (unsigned long)cp::kMaxComposites);
+
+    std::printf("    'def': {\n");
+    std::printf("        'id': %lu, 'name': %lu, 'n_states': %lu, 'n_transitions': %lu,\n",
+        OFF(CD, id), OFF(CD, name), OFF(CD, n_states), OFF(CD, n_transitions));
+    std::printf("        'initial': %lu, 'tick_bound': %lu, 'states': %lu, 'transitions': %lu,\n",
+        OFF(CD, initial), OFF(CD, tick_bound), OFF(CD, states), OFF(CD, transitions));
+    std::printf("    },\n");
+
+    std::printf("    'state': {'name': %lu, 'routine_id': %lu, 'n_params': %lu, 'params': %lu},\n",
+        OFF(CS, name), OFF(CS, routine_id), OFF(CS, n_params), OFF(CS, params));
+    std::printf("    'transition': {'from': %lu, 'on_kind': %lu, 'gate': %lu, 'to': %lu, "
+                "'budget': %lu},\n",
+        OFF(CT, from), OFF(CT, on_kind), OFF(CT, gate), OFF(CT, to), OFF(CT, budget));
+
+    std::printf("    'on_kind': {'success': %u, 'fail_any': %u, 'fail_gate': %u},\n",
+        (unsigned)cp::kOnSuccess, (unsigned)cp::kOnFailAny, (unsigned)cp::kOnFailGate);
+    std::printf("    'to_final': {'done': %u, 'abort': %u},\n",
+        (unsigned)cp::kToDone, (unsigned)cp::kToAbort);
+    std::printf("    'first_composite_id': %u,\n", (unsigned)cp::kFirstCompositeId);
+    std::printf("    'bin': {'magic': %u, 'version': %u},\n",
+        (unsigned)cp::kCompositeBinMagic, (unsigned)cp::kCompositeBinVersion);
 
     std::printf("}\n");
     return 0;
