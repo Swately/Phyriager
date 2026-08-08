@@ -676,7 +676,9 @@ public final class Voyager {
                 invBuf.putShort(base,     itemCategory(st));
                 invBuf.putShort(base + 2, (short) Math.min(st.getCount(), 0x7fff));
                 invBuf.putShort(base + 4, (short) (itemTable.getOrDefault(iname, 0) & 0xFFFF));
-                invBuf.putShort(base + 6, (short) 0);
+                // BRIDGE (obstacle course 6): _pad@6 now carries the PLACEABLE truth bit — the
+                // mod owns physics truth: exactly vanilla BlockItem. Old brains read 0 harmlessly.
+                invBuf.putShort(base + 6, (short) ((st.getItem() instanceof net.minecraft.world.item.BlockItem) ? 1 : 0));
             }
             ic++;
         }
@@ -688,7 +690,7 @@ public final class Voyager {
             invBuf.putShort(base,     itemCategory(st));
             invBuf.putShort(base + 2, (short) Math.min(st.getCount(), 0x7fff));
             invBuf.putShort(base + 4, (short) (itemTable.getOrDefault(iname, 0) & 0xFFFF));
-            invBuf.putShort(base + 6, (short) 0);
+            invBuf.putShort(base + 6, (short) ((st.getItem() instanceof net.minecraft.world.item.BlockItem) ? 1 : 0));
             ic++;
         }
 

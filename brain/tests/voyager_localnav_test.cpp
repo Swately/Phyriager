@@ -1246,9 +1246,37 @@ static void test_obstacle_course_precision() {
     local_nav_set_pick_tier(1);
 }
 
+// ── OBSTACLE COURSE 6: BRIDGE — place edges route across unjumpable void iff blocks in hand ──
+static void test_obstacle_course_bridge() {
+    std::puts("--- OC6: sneak-bridge place edges (blocks-in-hand gate) ---");
+    shm::LocalMapPayload m = make_empty_map(0, 0, 0);
+    for (int z = -1; z <= 1; ++z) for (int x = 0; x <= 2; ++x) set_walkable(m, kA + x, kA, kA + z);
+    // void x kA+3..kA+10 (8 cells — beyond every jump shape), landing strip after
+    for (int z = -1; z <= 1; ++z) for (int x = 11; x <= 12; ++x) set_walkable(m, kA + x, kA, kA + z);
+    const float ax = kA + 1.5f, ay = kA, az = kA + 0.5f;
+    const float gx = kA + 11.5f, gy = kA, gz = kA + 0.5f;
+
+    local_nav_set_pick_tier(0);
+    local_nav_set_place_blocks(0u);
+    const NavResult r0 = local_nav(m, ax, ay, az, gx, gy, gz, s_arena);
+    // No blocks: PARTIAL COMMITMENT walks to the lip at most — never a place step.
+    check(!r0.place_step, "OC6a: no blocks in hand → no place step ever");
+
+    local_nav_set_place_blocks(64u);
+    const NavResult r1 = local_nav(m, ax, ay, az, gx, gy, gz, s_arena);
+    std::printf("  OC6 has_path=%d place=%u dig=%u step=(%.1f,%.1f,%.1f)\n",
+                r1.has_path, static_cast<unsigned>(r1.place_step), static_cast<unsigned>(r1.dig_step),
+                static_cast<double>(r1.step_x), static_cast<double>(r1.step_y),
+                static_cast<double>(r1.step_z));
+    check(r1.has_path, "OC6b: blocks in hand → the bridge chain routes across the void");
+    local_nav_set_place_blocks(0u);
+    local_nav_set_pick_tier(1);
+}
+
 int main() {
     std::puts("=== voyager_localnav_test (Foundation B1a — LocalNav path analysis) ===");
 
+    test_obstacle_course_bridge();
     test_obstacle_course_precision();
     test_obstacle_course_jump_pads();
     test_obstacle_course_live_replay();

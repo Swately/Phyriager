@@ -65,6 +65,8 @@ struct OperatorTask {
     // STANDING TOGGLES (operator 2026-08-09: "toggles que mantengan algo activo") — persistent
     // intents that fill otherwise-idle ticks in BOTH modes; never fight an active routine/drive.
     bool  float_on   = true;    // in water + idle tick → hold jump (stay afloat). Default ON.
+    bool  sneak_on   = false;   // BRIDGE (obstacle course 6): hold sneak on every emitted step —
+                                // the operator's teachable "toggle de agacharse". {"op":"sneak","on":b}.
     bool  goto_active = false;  // standing nav goal: pursue (goto_x,goto_z) every idle tick via
     float goto_x = 0.0f;        // the pathfinder until arrival (auto-clears + outbox record) or
     float goto_z = 0.0f;        // {"op":"goto"} with no coords clears it.

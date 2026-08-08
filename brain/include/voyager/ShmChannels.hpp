@@ -219,7 +219,10 @@ struct alignas(8) RawPerception {
                                      // Lets the brain COUNT specific items (planks ≠ logs ≠ sticks) that
                                      // the coarse item_cat lumps into "WOOD". The agent's own inventory
                                      // is fully known to a player (the HUD) → NO discern gate (unlike sight).
-        std::uint16_t _pad;          // → sizeof(Inv) == 8, alignas(4) preserved
+        std::uint16_t placeable;     // BRIDGE (2026-08-08, was _pad): 1 = vanilla BlockItem (the mod's
+                                     // physics truth — this stack can be PLACED as a block). Feeds the
+                                     // A* place-edge gate. Old mods wrote 0 → no place edges (honest
+                                     // degrade). sizeof(Inv) == 8, alignas(4) preserved.
     } inv[kMaxInv];
 
     // FOV sight fan — line-of-sight depth + surface category, a grid of kVisCols × kVisRows

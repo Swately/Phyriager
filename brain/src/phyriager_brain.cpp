@@ -2561,12 +2561,39 @@ int main() {
                     ++ctx.command.seq; ctx.command_dirty = true;
                 } else if (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) {
                     local_nav_set_pick_tier(0);
+                    // BRIDGE (obstacle course 6): declare the placeable-block budget (the mod's
+                    // BlockItem truth bit) so the A* may plan place edges; remember the first
+                    // placeable stack's item id for the hold below.
+                    std::uint32_t n_place = 0u; std::uint16_t place_item = 0u;
+                    {
+                        const int icn2 = ctx.perception.inv_count < sh::RawPerception::kMaxInv
+                                       ? static_cast<int>(ctx.perception.inv_count) : sh::RawPerception::kMaxInv;
+                        for (int ii = 0; ii < icn2; ++ii)
+                            if (ctx.perception.inv[ii].placeable != 0u && ctx.perception.inv[ii].count > 0u) {
+                                n_place += ctx.perception.inv[ii].count;
+                                if (place_item == 0u) place_item = ctx.perception.inv[ii].item_id;
+                            }
+                    }
+                    local_nav_set_place_blocks(n_place);
                     const std::size_t sg = seen_map.synthesize(lm_snapshot, seen_synth);
                     const sh::LocalMapPayload& gmap = (sg > 0u) ? seen_synth : lm_snapshot;
                     const NavResult gnr = local_nav(gmap,
                                                     ctx.perception.px, ctx.perception.py, ctx.perception.pz,
                                                     otask.goto_x, ctx.perception.py, otask.goto_z, nav_arena);
-                    if (gnr.has_path && !gnr.dig_step) {
+                    local_nav_set_place_blocks(0u);   // never leak the budget into other seams
+                    if (gnr.has_path && gnr.place_step && place_item != 0u) {
+                        // ── BRIDGE step (obstacle course 6): sneak-place toward the void cell.
+                        // sneak (edge-clamp = the safety) + use (the client BRIDGE branch owns
+                        // the lip-aim/place micro-cycle) + the placeable block equipped by id.
+                        ctx.command.has_move = 1u; ctx.command.walk = 1u;
+                        ctx.command.move_x = gnr.step_x; ctx.command.move_z = gnr.step_z;
+                        ctx.command.jump = 0u; ctx.command.sprint = 0u;
+                        ctx.command.sneak = 1u;
+                        ctx.command.use = 1u;
+                        ctx.command.hold_item = place_item;
+                        ctx.command.hold_slot = 0x10u;   // equip-by-id (the F_USE fix's mechanism)
+                        ++ctx.command.seq; ctx.command_dirty = true;
+                    } else if (gnr.has_path && !gnr.dig_step) {
                         ctx.command.has_move = 1u; ctx.command.walk = 1u;
                         ctx.command.move_x = gnr.step_x; ctx.command.move_z = gnr.step_z;
                         // GAP-JUMP INFERENCE (obstacle course 2): a same-level step >2.0 blocks out
@@ -2619,6 +2646,9 @@ int main() {
                         // pad is not overshot. The field is sticky — explicitly reset to heuristic
                         // (00) on every other step.
                         ctx.command.sprint = (gap_jump && sj2 > 5.76f) ? 1u : 0u;
+                        // BRIDGE fields are sticky — a plain step must exit bridge mode.
+                        ctx.command.sneak = otask.sneak_on ? 1u : 0u;
+                        ctx.command.use = 0u;
                         ++ctx.command.seq; ctx.command_dirty = true;
                     } else {
                         // OBSTACLE-COURSE-2 fix: the old else walked BLIND toward the raw goal —
@@ -2871,9 +2901,12 @@ int main() {
             // UNKNOWN byte) — the guard therefore also vetoes raw walks into UNKNOWN columns,
             // deliberately: that blind step is exactly how the agent fell into the ravine.
             // Commanded jumps are exempt (A* jump-gap parkour and hop routines are deliberate).
+            // BRIDGE exemption: a SNEAKING step is self-guarded — vanilla's sneak edge-clamp
+            // physically cannot walk off a lip, and the bridge branch NEEDS to press into void.
             if (ctx.have_perception && ctx.perception.on_ground != 0u
                 && ctx.command.has_move != 0u && ctx.command.walk != 0u
                 && ctx.command.attack == 0u && ctx.command.jump == 0u
+                && ctx.command.sneak == 0u
                 && localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) {
                 const std::int32_t gax = static_cast<std::int32_t>(std::floor(ctx.perception.px));
                 const std::int32_t gay = static_cast<std::int32_t>(std::floor(ctx.perception.py));
@@ -2988,8 +3021,10 @@ int main() {
                     aligning = (yerr > 40.0f) || (yerr < -40.0f);
                 }
             }
+            // BRIDGE exemption: sneak steps creep at ~0.6 b/s and deliberately press against the
+            // lip while placing — near-zero displacement is NORMAL there, not blocked physics.
             const bool is_walk = (ctx.command.has_move != 0u) && (ctx.command.walk != 0u)
-                              && (ctx.command.attack == 0u) && !aligning;
+                              && (ctx.command.attack == 0u) && (ctx.command.sneak == 0u) && !aligning;
             const std::int32_t acx = static_cast<std::int32_t>(std::floor(ctx.perception.px));
             const std::int32_t acy = static_cast<std::int32_t>(std::floor(ctx.perception.py));
             const std::int32_t acz = static_cast<std::int32_t>(std::floor(ctx.perception.pz));

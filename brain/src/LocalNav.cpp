@@ -57,6 +57,11 @@ constexpr float kCostJumpDg  = 5.0f;          // diagonal (±2,±2) over the mid
 constexpr float kCostJump3   = 7.0f;          // cardinal, THREE open gap cells, landing 4 away — the
                                               // vanilla MAX sprint jump (obstacle course 5); costliest
                                               // jump, still under every dig
+constexpr float kCostPlace   = 20.0f;         // BRIDGE (obstacle course 6): sneak-place one block and
+                                              // step onto it — Baritone's blockPlacementPenalty as
+                                              // scarcity pricing (PATHFINDING_MASTER_PLAN §4.5.3):
+                                              // every free path beats building; a 15-cell bridge is
+                                              // still findable when it is the ONLY way
 constexpr float kHazardMalus = 4.0f;          // safety margin: entering a cell adjacent to LAVA costs more
 
 // ── Dig-cost model (relative; the mod owns exact timing via getDestroyProgress) ─────────────
@@ -72,6 +77,10 @@ constexpr float kDigOre   = 8.0f;
 // DEFAULT 0 = no pickaxe → NO dig edges → all existing code paths / tests are unaffected.
 // Pickaxe tier >= 1 enables dig edges; tier 2/3 reduce dig costs (diamond digs faster).
 static std::uint8_t s_pick_tier = 0u;
+// BRIDGE (obstacle course 6): placeable-block count — 0 (default) = no place edges, so every
+// pre-existing call-site/test is unaffected until a caller declares blocks in hand.
+static std::uint32_t s_place_blocks = 0u;
+static constexpr std::uint32_t kPlaceNodeCap = 600u;   // flood budget: bounded bridge planning
 
 inline float dig_cost_base(std::uint8_t cat) noexcept {
     switch (cat) {
@@ -321,6 +330,55 @@ void build_graph(const LocalMapPayload& map) noexcept {
         }
     }
 
+    // ── Pass 1c: BRIDGE place nodes (obstacle course 6) — only when blocks are in hand ───────
+    // A place node is a same-level VOID cell (byte 0 / passable air, clear head) the agent can
+    // bridge INTO by sneak-placing against its own support. Seeded from every walkable node's
+    // cardinal void neighbours, then flooded place→place (a bridge is a CHAIN of placements)
+    // under a hard budget. Cost (kCostPlace per cell) keeps the A* off bridges whenever any
+    // free path exists.
+    if (s_place_blocks > 0u) {
+        static std::uint32_t s_pq[kPlaceNodeCap];   // BFS frontier of place-node cell indices (BSS)
+        std::uint32_t qh = 0u, qt = 0u, made = 0u;
+        static constexpr int PDX[4] = { 1,-1, 0, 0 };
+        static constexpr int PDZ[4] = { 0, 0, 1,-1 };
+        auto try_place_cell = [&](int px, int py, int pz) noexcept {
+            if (made >= kPlaceNodeCap || qt >= kPlaceNodeCap) return;
+            if (!in_bounds(px, py, pz)) return;
+            const int pci = cell_of(px, py, pz);
+            if (s_cell_node[pci] != phyriad::search::kInvalidNode) return;   // already a node
+            const std::uint8_t praw = map.cell[pci];
+            if (praw != 0u) {
+                const std::uint8_t pcat = praw & lm::kCatMask;
+                if (is_solid_blocking(pcat) || pcat == bk::LAVA || pcat == bk::WATER) return;
+            }
+            if (is_solid_blocking(cell_cat(map, px, py + 1, pz))) return;    // head room
+            const phyriad::search::NodeId pnid =
+                s_graph.add_node(NavNode{static_cast<std::uint32_t>(pci)});
+            if (pnid == phyriad::search::kInvalidNode) { made = kPlaceNodeCap; return; }
+            s_cell_node[pci] = pnid;
+            s_pq[qt++] = static_cast<std::uint32_t>(pci);
+            ++made;
+        };
+        const std::uint32_t seed_nn = s_graph.node_count();
+        for (std::uint32_t ni = 0; ni < seed_nn && made < kPlaceNodeCap; ++ni) {
+            const std::uint8_t nraw = map.cell[s_graph.node(ni).cell];
+            if (!(nraw & lm::kWalkable)) continue;                           // seed from WALK nodes only
+            const LC c = coord_of(static_cast<int>(s_graph.node(ni).cell));
+            for (int d = 0; d < 4; ++d) {
+                // bridgeable void: NOT walkable there (no floor) — a walkable neighbour is a walk edge
+                if (walkable(map, c.x + PDX[d], c.y, c.z + PDZ[d])) continue;
+                try_place_cell(c.x + PDX[d], c.y, c.z + PDZ[d]);
+            }
+        }
+        while (qh < qt && made < kPlaceNodeCap) {                            // flood place→place chains
+            const LC c = coord_of(static_cast<int>(s_pq[qh++]));
+            for (int d = 0; d < 4; ++d) {
+                if (walkable(map, c.x + PDX[d], c.y, c.z + PDZ[d])) continue;
+                try_place_cell(c.x + PDX[d], c.y, c.z + PDZ[d]);
+            }
+        }
+    }
+
     static constexpr int kDX[4] = { 1,-1, 0, 0 };
     static constexpr int kDZ[4] = { 0, 0, 1,-1 };
     static constexpr int kGX[4] = { 1, 1,-1,-1 };   // diagonal dirs
@@ -460,6 +518,20 @@ void build_graph(const LocalMapPayload& map) noexcept {
                         }
                     }
                 }
+                // BRIDGE entry edge (obstacle course 6): walkable → adjacent place node (same
+                // level). The placement itself happens against this cell's own support — always
+                // available from the lip. Gated by blocks-in-hand via the node's mere existence
+                // (pass 1c runs only when s_place_blocks > 0).
+                if (s_place_blocks > 0u && in_bounds(nx, c.y, nz)) {
+                    const int pci2 = cell_of(nx, c.y, nz);
+                    const phyriad::search::NodeId pnid = s_cell_node[pci2];
+                    if (pnid != phyriad::search::kInvalidNode) {
+                        const std::uint8_t praw2 = map.cell[pci2];
+                        if (!(praw2 & lm::kWalkable)
+                            && (praw2 == 0u || !is_solid_blocking(praw2 & lm::kCatMask)))
+                            s_graph.add_edge(ni, pnid, NavEdge{kCostPlace});
+                    }
+                }
             }  // cardinal loop
 
             // Diagonal walk (cost √2) with the corner-cut rule — unchanged
@@ -489,13 +561,36 @@ void build_graph(const LocalMapPayload& map) noexcept {
             }
 
         } else {
-            // ── FR-MININGNAV A: Dig node — exit-walk edges to adjacent walkable cells ─
-            // Models the cells reachable after the solid block is mined. The agent mines the
-            // block in one tick (dig_step=true), steps into it the next tick (A* re-plans over
-            // the updated localmap where that cell is now air). These exit edges let A* find
-            // complete paths through walls in a single planning call.
-            for (int d = 0; d < 4; ++d) {
-                link(ni, map, c.x + kDX[d], c.y, c.z + kDZ[d], kCostWalk);
+            const std::uint8_t cat_i = raw_i & lm::kCatMask;
+            const bool place_node = (raw_i == 0u) || !is_solid_blocking(cat_i);
+            if (place_node) {
+                // ── BRIDGE place node (obstacle course 6): chain + rejoin edges ─────────
+                // place → place (the bridge continues, kCostPlace per cell) and
+                // place → walkable (step off the bridge onto land, plain walk).
+                for (int d = 0; d < 4; ++d) {
+                    const int nx = c.x + kDX[d], nz = c.z + kDZ[d];
+                    if (!in_bounds(nx, c.y, nz)) continue;
+                    if (walkable(map, nx, c.y, nz)) {
+                        link(ni, map, nx, c.y, nz, kCostWalk);
+                    } else {
+                        const int qci = cell_of(nx, c.y, nz);
+                        const phyriad::search::NodeId qnid = s_cell_node[qci];
+                        if (qnid != phyriad::search::kInvalidNode) {
+                            const std::uint8_t qraw = map.cell[qci];
+                            if (qraw == 0u || !is_solid_blocking(qraw & lm::kCatMask))
+                                s_graph.add_edge(ni, qnid, NavEdge{kCostPlace});
+                        }
+                    }
+                }
+            } else {
+                // ── FR-MININGNAV A: Dig node — exit-walk edges to adjacent walkable cells ─
+                // Models the cells reachable after the solid block is mined. The agent mines the
+                // block in one tick (dig_step=true), steps into it the next tick (A* re-plans over
+                // the updated localmap where that cell is now air). These exit edges let A* find
+                // complete paths through walls in a single planning call.
+                for (int d = 0; d < 4; ++d) {
+                    link(ni, map, c.x + kDX[d], c.y, c.z + kDZ[d], kCostWalk);
+                }
             }
         }
     }  // for ni
@@ -595,8 +690,15 @@ void fill_step_from_path(const LocalMapPayload& map, std::uint32_t len, NavResul
     r.step_x = static_cast<float>(map.origin_x + next_lc.x) + 0.5f;
     r.step_y = static_cast<float>(map.origin_y + next_lc.y);
     r.step_z = static_cast<float>(map.origin_z + next_lc.z) + 0.5f;
-    // FR-MININGNAV A: dig_step — true when the selected step cell is currently solid (mine in place).
-    r.dig_step = !(map.cell[s_graph.node(s_path[k]).cell] & lm::kWalkable);
+    // FR-MININGNAV A: dig_step — true when the selected step cell is currently SOLID (mine in
+    // place). BRIDGE (obstacle course 6): a non-walkable VOID step cell is a place_step instead —
+    // sneak-place a block against the current support and step onto it.
+    {
+        const std::uint8_t sraw = map.cell[s_graph.node(s_path[k]).cell];
+        const bool swalk = (sraw & lm::kWalkable) != 0u;
+        r.dig_step   = !swalk && sraw != 0u && is_solid_blocking(sraw & lm::kCatMask);
+        r.place_step = !swalk && !r.dig_step;
+    }
 }
 
 // ── Diagnose when A* found no path (for Recovery / B1b) ────────────────────────────────────────
@@ -808,6 +910,9 @@ NavResult local_nav(const sh::LocalMapPayload& map, float ax, float ay, float az
 // ── local_nav_set_pick_tier ───────────────────────────────────────────────────────────────────
 // Exposed outside the anonymous namespace so it matches the header declaration.
 void local_nav_set_pick_tier(std::uint8_t tier) noexcept { s_pick_tier = tier; }
+
+// ── local_nav_set_place_blocks (BRIDGE, obstacle course 6) ───────────────────────────────────
+void local_nav_set_place_blocks(std::uint32_t n) noexcept { s_place_blocks = n; }
 
 // ── TOUCH-NAV public API (learned-blocked world cells; see LocalNav.hpp) ─────────────────────────
 void local_nav_touch_tick(std::uint64_t now_tick) noexcept {

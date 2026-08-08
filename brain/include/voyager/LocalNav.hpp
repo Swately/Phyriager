@@ -45,6 +45,11 @@ struct NavResult {                   // POD; B1a → B1b
     bool         dig_step;           // NEW (FR-MININGNAV A): true → the next cell is SOLID;
                                      //   aim at step_* + hold attack in-place (has_move=0).
                                      //   false → walk/step to step_* as today (unchanged behaviour).
+    bool         place_step;         // BRIDGE (obstacle course 6): true → the next cell is a VOID the
+                                     //   agent can bridge INTO by sneak-placing a block against its own
+                                     //   support (the classic bridge). Emit sneak+use+move toward step_*;
+                                     //   the client's BRIDGE branch owns the micro-mechanics. Gated by
+                                     //   local_nav_set_place_blocks (0 = no place edges, the default).
 };
 static_assert(std::is_standard_layout_v<NavResult>,
               "NavResult must be standard-layout for the B1a→B1b cross-module seam (D-8)");
@@ -77,6 +82,11 @@ NavResult local_nav(const sh::LocalMapPayload& map, float ax, float ay, float az
 //   3 = diamond / netherite pickaxe (dig costs halved → A* digs more readily).
 // Default is 0 so pre-existing call-sites that never call this get zero dig edges.
 void local_nav_set_pick_tier(std::uint8_t tier) noexcept;
+
+// BRIDGE (obstacle course 6): how many placeable blocks the agent carries (vanilla BlockItem
+// count from the inventory's placeable bit). 0 = no place edges (the default — pre-existing
+// call-sites unaffected). >0 enables cardinal same-level PLACE edges into bridgeable void.
+void local_nav_set_place_blocks(std::uint32_t n) noexcept;
 
 // ── UB-A: committed escape from an enclosure (PHYRIAGER_INSTRUMENTAL_ESCALATION §2) ────────────
 // Routes toward the nearest *perceived-open* escape: the walkable cell with the highest escape

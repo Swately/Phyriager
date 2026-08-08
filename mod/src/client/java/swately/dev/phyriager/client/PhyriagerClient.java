@@ -235,6 +235,44 @@ public class PhyriagerClient implements ClientModInitializer {
             // Face the move target (smooth turn at MAX_TURN).
             final float targetYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
 
+            // ── BRIDGE branch (obstacle course 6): cmdSneak + cmdUse + a move target ─────
+            // The classic sneak-bridge: creep (sneak already held via cmdSneak above) toward the
+            // target; when the support under the point ahead is gone (the lip), stop, aim
+            // steeply down-forward at the current support block's far vertical face, and pulse
+            // use once per brain seq — each placement extends the floor one cell; the creep
+            // resumes on the new block. The brain re-plans per tick, so the cycle self-advances.
+            if (Voyager.cmdSneak && Voyager.cmdUse && !Voyager.cmdAttack) {
+                final double inx = dx / Math.max(dist, 1e-6), inz = dz / Math.max(dist, 1e-6);
+                final double ahx = p.getX() + inx * 0.45;
+                final double ahz = p.getZ() + inz * 0.45;
+                final BlockPos ap = BlockPos.containing(ahx, p.getY() - 0.6, ahz);
+                final boolean supportAhead = mc.level != null
+                        && !mc.level.getBlockState(ap).getCollisionShape(mc.level, ap).isEmpty();
+                p.setYRot(approachAngle(p.getYRot(), targetYaw, MAX_TURN));
+                if (supportAhead) {
+                    // Creep forward on solid footing; no placement needed yet.
+                    p.setXRot(approachAngle(p.getXRot(), 35.0f, MAX_TURN));
+                    keyForward.setDown(true);
+                    keyUse.setDown(false);
+                } else {
+                    // At the lip: hold position (sneak clamps), aim at the support's far face.
+                    keyForward.setDown(false);
+                    p.setXRot(approachAngle(p.getXRot(), 76.0f, MAX_TURN));
+                    final HitResult bh = mc.hitResult;
+                    final boolean face = bh != null && bh.getType() == HitResult.Type.BLOCK;
+                    if (face && Math.abs(p.getXRot() - 76.0f) < 8.0f && Voyager.cmdSeq != lastPlaceSeq) {
+                        lastPlaceSeq = Voyager.cmdSeq;
+                        keyUse.setDown(true);   // ONE placement per brain command
+                    } else {
+                        keyUse.setDown(false);
+                    }
+                }
+                keyJump.setDown(false);
+                keySprint.setDown(false);
+                keyAttack.setDown(false);
+                return;
+            }
+
             if (!Voyager.cmdAttack) {
                 // ── STEPPING: move to target, no attack ─────────────────────────────
                 float desiredPitch = 0.0f;

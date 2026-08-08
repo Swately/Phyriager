@@ -94,11 +94,12 @@ void OperatorInbox::init(const char* state_dir) noexcept {
 void OperatorInbox::save_toggles() noexcept {
     std::FILE* f = std::fopen(toggles_path_, "wb");
     if (!f) return;   // an unwritable state dir must not take the agent down with it
-    std::fprintf(f, "{\"manual\":%s,\"drives_off\":%u,\"float_on\":%s,"
+    std::fprintf(f, "{\"manual\":%s,\"drives_off\":%u,\"float_on\":%s,\"sneak_on\":%s,"
                     "\"goto_active\":%s,\"goto_x\":%.3f,\"goto_z\":%.3f}\n",
                  task_.manual ? "true" : "false",
                  static_cast<unsigned>(task_.drives_off),
                  task_.float_on ? "true" : "false",
+                 task_.sneak_on ? "true" : "false",
                  task_.goto_active ? "true" : "false",
                  static_cast<double>(task_.goto_x), static_cast<double>(task_.goto_z));
     std::fclose(f);
@@ -114,6 +115,7 @@ void OperatorInbox::load_toggles() noexcept {
     task_.manual      = std::strstr(line, "\"manual\":true")      != nullptr;
     task_.drives_off  = static_cast<std::uint16_t>(json_int(line, "drives_off", 0));
     task_.float_on    = std::strstr(line, "\"float_on\":false")   == nullptr;   // default ON
+    task_.sneak_on    = std::strstr(line, "\"sneak_on\":true")    != nullptr;   // default OFF
     task_.goto_active = std::strstr(line, "\"goto_active\":true") != nullptr;
     const char* px = std::strstr(line, "\"goto_x\":");
     const char* pz = std::strstr(line, "\"goto_z\":");
@@ -213,6 +215,11 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
                                            static_cast<unsigned>(task_.drives_off));
                 ack(line_no_, op, true, ex);
             }
+        } else if (std::strcmp(op, "sneak") == 0) {
+            task_.sneak_on = !(std::strstr(line, "\"on\":false") || std::strstr(line, "\"on\":0"));
+            save_toggles();
+            ack(line_no_, op, true, task_.sneak_on ? "\"detail\":\"sneak ON (held on every step — bridge stance)\""
+                                                   : "\"detail\":\"sneak OFF\"");
         } else if (std::strcmp(op, "float") == 0) {
             task_.float_on = !(std::strstr(line, "\"on\":false") || std::strstr(line, "\"on\":0"));
             save_toggles();
