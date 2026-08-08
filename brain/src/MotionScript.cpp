@@ -206,7 +206,11 @@ bool apply_fields(const MotionStep& s, const shm::RawPerception& p, MotionScript
     bool fire = false;
     if (s.pulse != 0u) {   // 1 = PULSE (repeated), 2 = ONCE (first edge only)
         std::uint32_t gap = 2u;
-        if (st.p0 >= 2.0f) gap = static_cast<std::uint32_t>(std::lround(st.p0));
+        // The p0-as-weapon-cooldown override is an ATTACK-pulse convention (swing spacing).
+        // A use-pulse routine whose param 0 is anything else must NOT inherit it: pillar_up's
+        // p0 is the BLOCK ID (447) -> gap 447 ticks = one place attempt per 22 s (found live,
+        // obstacle course 1). F_USE pulses always space at the 2-tick channel minimum.
+        if ((m & F_ATTACK) && st.p0 >= 2.0f) gap = static_cast<std::uint32_t>(std::lround(st.p0));
         if (gap < 2u) gap = 2u;
         const bool first  = !st.have_pulsed;
         const bool spaced = (st.brain_tick - st.last_pulse_tick) >= gap;

@@ -1,0 +1,37 @@
+{
+  "id": 128,
+  "name": "pillar_up",
+  "type": "coroutine",
+  "tier": 1,
+  "tags": ["world", "movement"],
+  "params": [
+    {"name": "block", "kind": "int", "default": 447, "doc": "Item-table id of the block to pillar with (dirt=447, cobblestone=262)."},
+    {"name": "target_y", "kind": "float", "default": -56, "doc": "Stop once the body is above this Y."}
+  ],
+  "doc": "PILLAR-JUMP v2 (supervisor rewrite, obstacle course 1). v1 could NEVER place: it split jump (step 0) and use-pulse (step 1), so the pulse always reached the client AIRBORNE without cmdJump in the same command - and the mod's PLACE branch requires (onGround || cmdJump) at fire time (ABI v4 place-at-feet exemption expects jump+use in the SAME step). Evidence: brain emitted use=1 hold=0x10 pitch=90 correctly; the client log NEVER printed '[place] block placement fired'; dirt never decremented across 1/3/11/64-dirt runs. v2 is ONE step: jump HELD (F_JUMP is emitted unconditionally) while use PULSES every 2 brain ticks (pulse=1 re-fires each gap) - pulses land across the whole jump arc including the apex, each with cmdJump=1, so canPlace passes airborne; MC's 4-tick right-click delay eats the extras, one placement per arc. Success is the real gate now: y_above target_y (compiles since the enum-append fix, byte 22). Out of ammo = honest abort via inv_lacks.",
+  "risk": "reversible",
+  "capability": "game_action",
+  "version": "2.0",
+  "body": {
+    "shape": "routinescript.v1",
+    "tick_bound": 434,
+    "steps": [
+      {
+        "label": "pillar",
+        "doc": "Look straight down, block in hand, jump held, use pulsing. Exits the moment the body clears target_y; re-arms itself (budget 40 arcs) otherwise; aborts honestly when the ammo runs out.",
+        "timeout_ticks": 14,
+        "act": {
+          "emit": "pulse",
+          "use": 1,
+          "jump": 1,
+          "pitch": 90,
+          "hold_item": "$block"
+        },
+        "success": {"kind": "y_above", "a": "$target_y"},
+        "abort": {"kind": "inv_lacks", "item": "$block", "a": 1},
+        "on_fail": {"goto": "pillar", "budget": 30}
+      }
+    ]
+  },
+  "_note": "Made with my soul - Swately <3"
+}
