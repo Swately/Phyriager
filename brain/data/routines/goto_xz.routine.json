@@ -1,0 +1,39 @@
+{
+  "id": 112,
+  "name": "goto_xz",
+  "type": "coroutine",
+  "tier": 1,
+  "tags": ["movement", "nav"],
+  "params": [
+    { "name": "x", "kind": "float", "default": 0, "doc": "Absolute world X of the destination." },
+    { "name": "z", "kind": "float", "default": 0, "doc": "Absolute world Z of the destination." },
+    { "name": "radius", "kind": "float", "default": 2, "doc": "Arrival radius in blocks." }
+  ],
+  "doc": "THE general approach primitive (ROUTINE_LIBRARY batch B / PF1 v1): walk to an absolute world (x,z) and succeed within radius. The step's straight-line move is replaced each tick by the brain's NAV-ASSIST (A* over live localmap + SeenMap memory, obstacle-aware, auto-jump on steps) — the routine owns the goal and the honest outcome; the pathfinder owns the footwork. Everything in Minecraft starts with 'go there': farm plots, build sites, chests, trees, trades all ride this.",
+  "risk": "reversible",
+  "capability": "game_action",
+  "version": "1.0",
+  "body": {
+    "shape": "routinescript.v1",
+    "tick_bound": 1200,
+    "guards": [
+      { "name": "bail_low_health", "when": { "kind": "health_below", "a": 3 }, "do": "abort" }
+    ],
+    "steps": [
+      {
+        "label": "walk",
+        "doc": "Absolute-capture move to ($x,$z); sprint; success = within $radius of the captured target; timeout 60 s = the honest 'could not get there' abort with the measured distance in the completion record.",
+        "timeout_ticks": 1200,
+        "act": {
+          "emit": "hold",
+          "move": { "dx": "$x", "dz": "$z", "absolute": true },
+          "sprint": 1
+        },
+        "success": { "kind": "arrived_within", "a": "$radius" },
+        "on_success": "done",
+        "on_fail": "abort"
+      }
+    ]
+  },
+  "_note": "Made with my soul - Swately <3"
+}

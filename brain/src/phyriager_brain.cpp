@@ -2464,6 +2464,30 @@ int main() {
             }
         }
 
+        // ── PF1 v1 (PATHFINDING): NAV-ASSIST for routine moves. The B1 A* seam runs BEFORE the
+        // MotionScript block, so a routine's F_MOVE went STRAIGHT to the mod — the walked-into-a-
+        // wall failure class (run 11: ArrivedWithin 4.8 > 1.5). Route the script's move through
+        // the SAME A*-over-union machinery: the ROUTINE still owns goal, gates and outcome (the
+        // ArrivedWithin gate measures the CAPTURED target, untouched); only the next STEP the mod
+        // walks toward comes from the pathfinder. No path → the straight line stands (the mod's
+        // collision hop may still make it) and the routine's own timeout keeps the honest abort.
+        // Attack steps excluded (dig aim is load-bearing there). Walk-only tier (no dig edges).
+        if (script_driving && ctx.command.has_move != 0u && ctx.command.attack == 0u
+                && ctx.have_perception && localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) {
+            const float sgx = ctx.command.move_x, sgz = ctx.command.move_z;
+            local_nav_set_pick_tier(0);
+            const std::size_t su = seen_map.synthesize(lm_snapshot, seen_synth);
+            const sh::LocalMapPayload& snav = (su > 0u) ? seen_synth : lm_snapshot;
+            const NavResult snr = local_nav(snav,
+                                            ctx.perception.px, ctx.perception.py, ctx.perception.pz,
+                                            sgx, ctx.perception.py, sgz, nav_arena);
+            if (snr.has_path && !snr.dig_step) {
+                ctx.command.move_x = snr.step_x;
+                ctx.command.move_z = snr.step_z;
+                ctx.command.jump = (snr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;
+            }
+        }
+
         // Survival/reflex owns the wheel this tick → drop any craft/smelt the obtain or planner queued.
         // Else a stale craft_item/smelt_item leaks into a shelter/flee command (the agent "digs in for
         // the night" AND tries to craft a table — the craft never lands and the command is incoherent).

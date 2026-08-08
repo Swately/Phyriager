@@ -1025,6 +1025,16 @@ def validate_routine_file(path: Path, schema: dict, permitted: set, perception: 
     elif "body" in routine:
         errors.append("<root>.body: expected an object")
 
+    # (lesson 2, 2026-08-08) on_fail "next" is ENCODED AS ABORT by the executor (routing has no
+    # fail-side advance verb; the codegen maps it to NEXT(0), which route_step's fail side treats
+    # as abort). Refuse the spelling LOUD so an author's fail-forward intent never silently inverts.
+    if isinstance(body, dict):
+        for i, s in enumerate(body.get("steps") or []):
+            if isinstance(s, dict) and s.get("on_fail") == "next":
+                errors.append(f"step[{i}]({s.get('label', '?')}).on_fail: 'next' is ENCODED AS ABORT "
+                              f"by the executor (no fail-side advance verb) — write "
+                              f"on_fail {{goto: <label>, budget: N}} for fail-forward (lesson 2)")
+
     # name/filename agreement (cheap consistency guard)
     stem = path.name[:-len(".routine.json")] if path.name.endswith(".routine.json") else path.stem
     if isinstance(routine.get("name"), str) and routine["name"] != stem:
