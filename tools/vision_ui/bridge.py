@@ -517,6 +517,183 @@ def decode_perception(buf, O):
     }
 
 
+# ── /agent.json helpers — the LLM observation surface (ROUTINE_LIBRARY telemetry ask) ─────────
+# Name tables: id -> registry name, the same canonical tables the mod + brain load (data_dir).
+# Loaded once (they are static per game version); a missing table degrades to "item_<id>".
+_NAME_TABLES = {'loaded': False, 'items': [], 'blocks': []}
+
+def _load_name_tables():
+    if _NAME_TABLES['loaded']:
+        return _NAME_TABLES
+    _NAME_TABLES['loaded'] = True
+    import glob as _glob
+    dd = str(phyriager_paths.data_dir())
+    for key, pat in (('items', 'item_table_*.json'), ('blocks', 'block_table_*.json')):
+        try:
+            files = sorted(_glob.glob(os.path.join(dd, pat)))
+            if files:
+                with open(files[-1], 'r', encoding='utf-8') as f:
+                    _NAME_TABLES[key] = json.load(f).get('index') or []
+        except Exception as e:
+            sys.stderr.write('[bridge] agent name-table %s load failed: %s\n' % (pat, e))
+    return _NAME_TABLES
+
+def _item_name(i):
+    t = _load_name_tables()['items']
+    return t[i] if 0 <= i < len(t) else ('item_%d' % i)
+
+def _block_name(i):
+    t = _load_name_tables()['blocks']
+    return t[i] if 0 <= i < len(t) else ('block_%d' % i)
+
+# Compass semantics (LLMs think N/S/E/W; MC thinks yaw where 0=south, -90=east, 90=west, ±180=north).
+_COMPASS8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+
+def _facing_from_yaw(yaw_deg):
+    ang = (yaw_deg + 180.0) % 360.0          # 0 = north, 90 = east
+    return _COMPASS8[int(round(ang / 45.0)) % 8]
+
+def _bearing_of(dx, dz):
+    """Compass sector + degrees-from-north of a world XZ offset. MC: -z = north, +x = east."""
+    ang = (math.degrees(math.atan2(-dx, dz)) + 180.0) % 360.0
+    return _COMPASS8[int(round(ang / 45.0)) % 8], round(ang, 1)
+
+_ENT_CAT_NAME = {0: 'unknown', 1: 'passive', 2: 'hostile', 3: 'creeper',
+                 4: 'player', 5: 'dropped_item', 6: 'water_creature'}
+_INTERACT_KIND_NAME = {}   # kind byte -> name; filled lazily from perception_fields if ever needed
+
+# Block names worth surfacing in the spatial digest (resources/hazards/stations, not generic terrain).
+_NOTABLE_SUBSTR = ('log', 'leaves', 'ore', 'water', 'lava', 'chest', 'crafting_table', 'furnace',
+                   'bed', 'sapling', 'pumpkin', 'melon', 'wheat', 'carrot', 'potato', 'sugar_cane')
+
+_SIGNIFICANT_EVENT_KINDS = frozenset((
+    'death', 'routine', 'routine_e', 'stuck', 'adv', 'goal', 'combat', 'recov', 'milestone'))
+
+def read_significant_events(telemetry_dir, since_tick, cap=64, tail_bytes=262144):
+    """Bounded tail of the newest events file, filtered to the significant kinds with t > since.
+    Torn/malformed lines skipped. Returns newest-last, at most `cap`."""
+    newest = find_newest_events_file(telemetry_dir)
+    out = []
+    if not newest:
+        return out
+    try:
+        size = os.path.getsize(newest)
+        with open(newest, 'rb') as f:
+            if size > tail_bytes:
+                f.seek(-tail_bytes, os.SEEK_END)
+            lines = f.read().decode('utf-8', 'replace').splitlines()
+        for ln in lines:
+            try:
+                ev = json.loads(ln)
+            except Exception:
+                continue
+            if ev.get('k') in _SIGNIFICANT_EVENT_KINDS and isinstance(ev.get('t'), int) \
+                    and ev['t'] > since_tick:
+                out.append(ev)
+        return out[-cap:]
+    except Exception as e:
+        sys.stderr.write('[bridge] agent events read failed: %s\n' % e)
+        return out
+
+def compose_agent_briefing(perc, tail, events, since_tick):
+    """The one-GET game-state briefing for an LLM turn (~1-2k tokens): named inventory, compass
+    spatial digest from the FOV rays + entities (the no-vision-model substitute), activity from
+    the telemetry tail, significant events since the cursor. Declared limits ride in `notes`."""
+    px, pz = perc['pos']['x'], perc['pos']['z']
+    py = perc['pos']['y']
+
+    # Inventory: aggregate by item, named. Held = mainhand gear slot.
+    counts = {}
+    for it in perc['inv']:
+        if it['item_id'] and it['count']:
+            counts[it['item_id']] = counts.get(it['item_id'], 0) + it['count']
+    inventory = [{'name': _item_name(i), 'id': i, 'count': c}
+                 for i, c in sorted(counts.items(), key=lambda kv: -kv[1])]
+    gear = [{'slot': g['slot'], 'name': _item_name(g['item_id']), 'dur_pct': g['dur_pct']}
+            for g in perc['gear'] if g['item_id']]
+
+    # Spatial digest from the FOV fan (±55° around the gaze — honest limit, declared): per compass
+    # octant the nearest body-band obstacle, plus named notable blocks (nearest per name).
+    octants = {}
+    notables = {}
+    for r in perc['rays']:
+        d = r['dist']
+        if d >= 95.5:   # kRayMax = open ray
+            continue
+        dx, dz = r['hx'] - px, r['hz'] - pz
+        if abs(dx) < 0.05 and abs(dz) < 0.05:
+            continue
+        sector, _ang = _bearing_of(dx, dz)
+        if (py - 1.5) <= r['hy'] <= (py + 2.5):   # body band = walkable-relevant obstacles
+            cur = octants.get(sector)
+            if cur is None or d < cur:
+                octants[sector] = round(d, 1)
+        if r['block_id']:
+            nm = _block_name(r['block_id'])
+            if any(s in nm for s in _NOTABLE_SUBSTR):
+                prev = notables.get(nm)
+                if prev is None or d < prev['dist']:
+                    notables[nm] = {'name': nm, 'dist': round(d, 1), 'bearing': sector}
+    spatial_terrain = [{'bearing': s, 'nearest_obstacle': octants.get(s)}
+                       for s in _COMPASS8 if s in octants]
+
+    ents = []
+    for e in perc['entities']:
+        dx, dz = e['x'] - px, e['z'] - pz
+        sector, ang = _bearing_of(dx, dz)
+        ents.append({'kind': _ENT_CAT_NAME.get(e['cat'], 'cat_%d' % e['cat']),
+                     'dist': round(math.sqrt(dx * dx + dz * dz), 1),
+                     'bearing': sector, 'bearing_deg': ang,
+                     'approaching': bool(e['flags'] & 1)})
+    ents.sort(key=lambda x: x['dist'])
+
+    sounds = []
+    for s in perc['sounds']:
+        sector, _ang = _bearing_of(s['dx'], s['dz'])
+        sounds.append({'text': s['text'], 'bearing': sector,
+                       'dist': round(math.sqrt(s['dx'] ** 2 + s['dz'] ** 2), 1)})
+
+    last_goal = tail.get('last_goal') or {}
+    return {
+        'ok': True,
+        'tick': perc['t'],
+        'since': since_tick,
+        'vitals': {
+            'health': perc['health'], 'food': perc['food'], 'air': perc['air'],
+            'armor': perc['armor'], 'xp_level': perc['xp'],
+            'pos': perc['pos'], 'facing': _facing_from_yaw(perc['yaw']),
+            'light': perc['light'], 'time_of_day': perc['time_of_day'],
+            'is_day': perc['is_day'], 'weather': perc['weather'],
+            'biome': perc['biome'] or 'unknown (no sky view)',
+        },
+        'inventory': inventory,
+        'gear': gear,
+        'spatial': {
+            'coverage': 'FOV fan only (±55° around the gaze) — run inspect_panorama (routine 105) '
+                        'for a 360° sweep; unlisted bearings were NOT looked at, not empty',
+            'terrain': spatial_terrain,
+            'notable_blocks': sorted(notables.values(), key=lambda x: x['dist'])[:10],
+            'entities': ents,
+            'sounds': sounds,
+        },
+        'activity': {
+            'goal': last_goal,
+            'mode': 'manual' if (isinstance(last_goal, dict) and last_goal.get('why') == 'manual')
+                    else 'autonomous',
+            'plan': tail.get('last_plan'),
+            'events_since': events,
+        },
+        'act': {'playbook': '/playbook.json', 'control': 'POST /control',
+                'author': 'POST /routines', 'contract': '/schema.json', 'results': '/outbox.json'},
+        'notes': [
+            'spatial covers only where the bot is LOOKING; entity list is FOV+LoS+light-gated (16 max)',
+            'live routine waiting-on state is NOT exported yet (gap: brain export pending) — '
+            'completion records in /outbox.json carry the post-hoc detail',
+            'no damage-cause events yet (gap: mod-side); deaths appear in events_since',
+        ],
+    }
+
+
 # ── frame.v1 reader + minimal stdlib PNG encoder ───────────────────────────────
 class FrameReader:
     def __init__(self):
@@ -1130,6 +1307,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_outbox()
         if path == '/schema.json':
             return self._serve_schema()
+        if path == '/agent.json':
+            return self._serve_agent()
         if path == '/' or path == '/index.html':
             return self._serve_index()
         return self._serve_static(path)
@@ -1141,6 +1320,34 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/routines':
             return self._serve_routines()
         self.send_error(404)
+
+    def _serve_agent(self):
+        # The LLM observation surface: ONE GET = the whole game-state briefing for a play turn.
+        # ?since=<tick> filters events_since (a polling LLM passes the last tick it saw). Degrades
+        # per-section, never 500s: no live perception → ok:false with the reason + the telemetry
+        # half still present (the bot may be between sessions; the LLM should know, not crash).
+        qs = self.path.split('?', 1)[1] if '?' in self.path else ''
+        since = 0
+        for part in qs.split('&'):
+            if part.startswith('since='):
+                try: since = int(part[6:])
+                except ValueError: pass
+        try:
+            perc = self.sources.perception()
+            newest = find_newest_events_file(self.sources.telemetry_dir)
+            tail = scan_telemetry_tail(newest)
+            events = read_significant_events(self.sources.telemetry_dir, since)
+            if perc is None:
+                return self._json_reply(200, {
+                    'ok': False, 'reason': 'no live perception (grifo not attached — client down?)',
+                    'since': since,
+                    'activity': {'goal': tail.get('last_goal'), 'plan': tail.get('last_plan'),
+                                 'events_since': events},
+                })
+            self._json_reply(200, compose_agent_briefing(perc, tail, events, since))
+        except Exception as e:
+            sys.stderr.write('[bridge] /agent.json error: %s\n' % e)
+            self._json_reply(200, {'ok': False, 'reason': 'agent briefing error: %s' % e})
 
     # ── COCKPIT P1/P3 — playbook + control bus ─────────────────────────────────
     def _json_reply(self, status, payload):
