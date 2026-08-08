@@ -2566,14 +2566,98 @@ int main() {
                     const NavResult gnr = local_nav(gmap,
                                                     ctx.perception.px, ctx.perception.py, ctx.perception.pz,
                                                     otask.goto_x, ctx.perception.py, otask.goto_z, nav_arena);
-                    ctx.command.has_move = 1u; ctx.command.walk = 1u;
                     if (gnr.has_path && !gnr.dig_step) {
+                        ctx.command.has_move = 1u; ctx.command.walk = 1u;
                         ctx.command.move_x = gnr.step_x; ctx.command.move_z = gnr.step_z;
-                        ctx.command.jump = (gnr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;
+                        // GAP-JUMP INFERENCE (obstacle course 2): a same-level step >2.0 blocks out
+                        // is the A*'s jump-gap edge (parkour over one void cell; colinear cells may
+                        // compress it farther) — it MUST carry jump=1 or it degrades into a plain
+                        // walk that the ledge guard rightly vetoes (observed live: step (-1.5,18.5)
+                        // over the void at (-2,14), vetoed 20/s forever). Adjacent-cell steps are
+                        // ≤~1.6 blocks from any in-cell position — the 2.0 threshold never falsely
+                        // hops a normal step.
+                        const float sjx = gnr.step_x - ctx.perception.px;
+                        const float sjz = gnr.step_z - ctx.perception.pz;
+                        const bool step_up  = gnr.step_y > ctx.perception.py + 0.4f;
+                        const bool gap_jump = !step_up && (sjx * sjx + sjz * sjz) > 4.0f;
+                        ctx.command.jump = (step_up || gap_jump) ? 1u : 0u;
+                        ++ctx.command.seq; ctx.command_dirty = true;
                     } else {
-                        ctx.command.move_x = otask.goto_x; ctx.command.move_z = otask.goto_z;
+                        // OBSTACLE-COURSE-2 fix: the old else walked BLIND toward the raw goal —
+                        // on a 1-wide path over void that blind diagonal is a death vector (the
+                        // ledge guard caught it live at (-1,-56,7)). No path = STOP + say why,
+                        // throttled; the operator/LLM replans. Never guess with the body.
+                        // STALE-REBROADCAST fix (found live at (-2,13)): the clear must happen EVERY
+                        // no-path tick, not only inside the log throttle — between throttled clears,
+                        // narration/digest emitters bumped seq+dirty and REBROADCAST the stale walk
+                        // command (ctx.command is sticky), which the ledge guard then vetoed and
+                        // re-marked 20/s, refreshing a ghost mark forever. Only the LOG is throttled.
+                        ctx.command.has_move = 0u; ctx.command.walk = 0u;
+                        static std::uint64_t s_last_gnp_log = 0u;
+                        if (ctx.perception.game_tick - s_last_gnp_log >= 60u) {
+                            s_last_gnp_log = ctx.perception.game_tick;
+                            std::fprintf(stderr, "[brain] GOTO: no A* path to (%.1f,%.1f) — holding "
+                                         "(obstruction=%d dig=%u block=(%d,%d,%d) cat=%u)\n",
+                                         static_cast<double>(otask.goto_x), static_cast<double>(otask.goto_z),
+                                         static_cast<int>(gnr.obstruction), static_cast<unsigned>(gnr.dig_step),
+                                         static_cast<int>(gnr.block_x), static_cast<int>(gnr.block_y),
+                                         static_cast<int>(gnr.block_z), static_cast<unsigned>(gnr.block_cat));
+                            std::snprintf(ctx.command.say, sizeof(ctx.command.say), "goto: sin camino (obs %d)",
+                                          static_cast<int>(gnr.obstruction));
+                            // DEBUG CAPTURE (obstacle course 2): dump the EXACT payload the A*
+                            // consumed, once per boot — replayed offline through local_nav on the
+                            // build rig for full introspection. Args recorded in the sidecar line.
+                            {
+                                static bool s_dumped = false;
+                                if (!s_dumped) {
+                                    s_dumped = true;
+                                    std::FILE* df = std::fopen("C:/PhyriagerShare/goto_nopath_map.bin", "wb");
+                                    if (df) {
+                                        std::fwrite(&gmap, sizeof(gmap), 1, df);
+                                        std::fclose(df);
+                                        std::fprintf(stderr, "[brain] GOTO DUMP: payload %zu B + args "
+                                                     "agent=(%.3f,%.3f,%.3f) goal=(%.1f,%.1f,%.1f)\n",
+                                                     sizeof(gmap),
+                                                     static_cast<double>(ctx.perception.px),
+                                                     static_cast<double>(ctx.perception.py),
+                                                     static_cast<double>(ctx.perception.pz),
+                                                     static_cast<double>(otask.goto_x),
+                                                     static_cast<double>(ctx.perception.py),
+                                                     static_cast<double>(otask.goto_z));
+                                    }
+                                }
+                            }
+                            // DEBUG SLICE (obstacle course 2): the live truth of the nav layer.
+                            // '#'=walkable '.'=unknown 'X'=solid-ish (cat, no walkable bit), '@'=agent.
+                            {
+                                const int S = sh::localmap::kSide;
+                                const int alx = static_cast<int>(std::floor(ctx.perception.px)) - gmap.origin_x;
+                                const int aly = static_cast<int>(std::floor(ctx.perception.py)) - gmap.origin_y;
+                                const int alz = static_cast<int>(std::floor(ctx.perception.pz)) - gmap.origin_z;
+                                std::fprintf(stderr, "[brain] GOTO slice y=%d (x %d..%d, z %d..%d):\n",
+                                             gmap.origin_y + aly, gmap.origin_x + alx - 7, gmap.origin_x + alx + 7,
+                                             gmap.origin_z + alz - 3, gmap.origin_z + alz + 14);
+                                for (int dz2 = -3; dz2 <= 14; ++dz2) {
+                                    char row[32]; int w = 0;
+                                    for (int dx2 = -7; dx2 <= 7; ++dx2) {
+                                        const int lx = alx + dx2, lz = alz + dz2;
+                                        char ch = '?';
+                                        if (lx < 0 || lz < 0 || lx >= S || lz >= S || aly < 0 || aly >= S) ch = '!';
+                                        else {
+                                            const std::uint8_t cb = gmap.cell[(static_cast<std::size_t>(aly) * S + lz) * S + lx];
+                                            ch = (dx2 == 0 && dz2 == 0) ? '@'
+                                               : (cb & sh::localmap::kWalkable) ? '#'
+                                               : (cb == 0u) ? '.' : 'X';
+                                        }
+                                        row[w++] = ch;
+                                    }
+                                    row[w] = '\0';
+                                    std::fprintf(stderr, "[brain]   z=%+03d %s\n", dz2, row);
+                                }
+                            }
+                            ++ctx.command.seq; ctx.command_dirty = true;
+                        }
                     }
-                    ++ctx.command.seq; ctx.command_dirty = true;
                 }
             }
             if (otask.float_on && ctx.perception.in_water != 0u && !ctx.command_dirty) {
@@ -2758,8 +2842,19 @@ int main() {
                 const std::int32_t gaz = static_cast<std::int32_t>(std::floor(ctx.perception.pz));
                 const std::int32_t gtx = static_cast<std::int32_t>(std::floor(ctx.command.move_x));
                 const std::int32_t gtz = static_cast<std::int32_t>(std::floor(ctx.command.move_z));
-                const std::int32_t gdx = (gtx > gax) - (gtx < gax);
-                const std::int32_t gdz = (gtz > gaz) - (gtz < gaz);
+                std::int32_t gdx = (gtx > gax) - (gtx < gax);
+                std::int32_t gdz = (gtz > gaz) - (gtz < gaz);
+                // FAR targets: sign-of-both-axes fabricates a DIAGONAL first column the walk may
+                // never enter (found live at the obstacle-2 turn: target 12 south + 1 east vetoed
+                // on the diagonal). The client walks the dominant axis first — when one axis
+                // clearly dominates (2x), judge THAT column only. Near-diagonal stays diagonal.
+                {
+                    const float fdx = ctx.command.move_x - ctx.perception.px;
+                    const float fdz = ctx.command.move_z - ctx.perception.pz;
+                    const float adx = fdx < 0 ? -fdx : fdx, adz = fdz < 0 ? -fdz : fdz;
+                    if      (adx >= 2.0f * adz) gdz = 0;
+                    else if (adz >= 2.0f * adx) gdx = 0;
+                }
                 if (gdx != 0 || gdz != 0) {
                     const int S = sh::localmap::kSide;
                     auto lmc = [&](std::int32_t wx, std::int32_t wy, std::int32_t wz) -> std::uint8_t {
@@ -2784,9 +2879,26 @@ int main() {
                     if (!wall && !floor_near && !water_below && fcat != sh::block::WATER) {
                         ctx.command.has_move = 0u;
                         ctx.command.walk = 0u;
+                        // TWO-TIER TRUST RECONCILIATION (obstacle course 2): the veto must TEACH
+                        // the nav, or the A* keeps proposing the same step through a union GHOST
+                        // cell (remembered walkable, live void — the world changed) and the guard
+                        // keeps vetoing it: an infinite stalemate observed live at (-1,-56,9).
+                        // A veto is evidence-grade (the LIVE map shows no floor) — mark the cell
+                        // learned-blocked so build_graph drops it and the A* reroutes over REAL
+                        // cells. TTL-bounded like any touch-block; re-observation clears it.
+                        // NEAR-TARGET GATE: teach ONLY from an immediate follow-step (target ≤2.5
+                        // blocks out). A far/stale target's derived column is speculative — marking
+                        // from it poisoned real course cells during turns (found live at (-2,13)).
+                        {
+                            const float tdx = ctx.command.move_x - ctx.perception.px;
+                            const float tdz = ctx.command.move_z - ctx.perception.pz;
+                            if (tdx * tdx + tdz * tdz <= 6.25f)
+                                local_nav_mark_blocked(dwx, gay, dwz, gax, gay, gaz, ctx.perception.game_tick);
+                        }
                         std::fprintf(stderr, "[brain] LEDGE GUARD: vetoed raw walk (%+d,%+d) at "
                                      "(%d,%d,%d) — no standable floor within 3 below, no water, "
-                                     "not a wall (column may be void OR unseen)\n",
+                                     "not a wall (column may be void OR unseen); cell marked "
+                                     "learned-blocked (nav will reroute)\n",
                                      static_cast<int>(gdx), static_cast<int>(gdz),
                                      static_cast<int>(dwx), static_cast<int>(gay),
                                      static_cast<int>(dwz));
@@ -2819,8 +2931,27 @@ int main() {
         // destination is solid-in-effect (perception marked it walkable; physics refused it — the live
         // dripstone pocket). Marking it makes the nav stop the walk-in-place and mine a real way out.
         if (ctx.have_perception) {
+            // STEERING-GATE AWARENESS (obstacle course 2): the client now deliberately HOLDS
+            // forward while its heading error is >35° (face-before-walk) — commanded-walk ticks
+            // with zero displacement during that alignment are NOT physics refusing the cell, and
+            // counting them poisoned every corner of the 1-wide course (tn marks severed the sole
+            // edge). Skip touch-counting while the bearing to the move target is outside a cone
+            // slightly wider than the client's gate (40° > 35° — never count an aligning tick).
+            bool aligning = false;
+            {
+                const float mdx = ctx.command.move_x - ctx.perception.px;
+                const float mdz = ctx.command.move_z - ctx.perception.pz;
+                if (mdx * mdx + mdz * mdz > 1e-4f) {
+                    const float want_yaw = static_cast<float>(
+                        std::atan2(-static_cast<double>(mdx), static_cast<double>(mdz)) * 180.0 / 3.14159265358979);
+                    float yerr = want_yaw - ctx.perception.yaw;
+                    while (yerr > 180.0f)  yerr -= 360.0f;
+                    while (yerr < -180.0f) yerr += 360.0f;
+                    aligning = (yerr > 40.0f) || (yerr < -40.0f);
+                }
+            }
             const bool is_walk = (ctx.command.has_move != 0u) && (ctx.command.walk != 0u)
-                              && (ctx.command.attack == 0u);
+                              && (ctx.command.attack == 0u) && !aligning;
             const std::int32_t acx = static_cast<std::int32_t>(std::floor(ctx.perception.px));
             const std::int32_t acy = static_cast<std::int32_t>(std::floor(ctx.perception.py));
             const std::int32_t acz = static_cast<std::int32_t>(std::floor(ctx.perception.pz));

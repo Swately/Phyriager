@@ -216,7 +216,13 @@ public class PhyriagerClient implements ClientModInitializer {
             final double dx   = Voyager.targetX - p.getX();
             final double dz   = Voyager.targetZ - p.getZ();
             final double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist < 1.0) {                  // arrived → stop, await next command
+            // OBSTACLE-COURSE-2 root cause (2026-08-08): 1.0 here froze ALL cell-by-cell A* walking.
+            // follow_step targets the NEXT CELL CENTER — as close as ~0.5-0.73 from a cell-boundary
+            // position — so a 1.0 radius declared "arrived" without ever pressing forward; the brain
+            // re-emitted the same cell, TOUCH-NAV honestly marked it walk-in-place-blocked, and the
+            // 1-wide course's only edge got severed (A* no-path from then on). 0.35 > the 0.28
+            // blocks/tick sprint step, so no orbiting; coarse far targets are unaffected.
+            if (dist < 0.35) {                 // arrived → stop, await next command
                 Voyager.hasTarget = false;
                 keyForward.setDown(false);
                 keyJump.setDown(false);
@@ -242,11 +248,20 @@ public class PhyriagerClient implements ClientModInitializer {
                 p.setYRot(approachAngle(p.getYRot(), desiredYaw,   MAX_TURN));
                 p.setXRot(approachAngle(p.getXRot(), desiredPitch, MAX_TURN));
 
-                keyForward.setDown(true);
-                keyJump.setDown(p.horizontalCollision || p.isInWater() || Voyager.cmdJump);   // hop / swim / commanded
+                // STEERING GATE (obstacle course 2, 2026-08-08): face-before-walk. Walking at full
+                // speed while the yaw slews at MAX_TURN traces an arc — a 90° turn is ~13 ticks of
+                // forward motion in the WRONG heading (~2 blocks), which swung the body off a 1-wide
+                // rail into a void death (trace: fall dy=-284.6 at the course's first corner). Near
+                // targets demand precision: hold forward until the heading error is inside the cone.
+                // Far targets keep the old fluid behavior (the arc is harmless on open ground, and
+                // the scan sweep deliberately wobbles desiredYaw out there).
+                final float yawErr = Math.abs(Mth.wrapDegrees(targetYaw - p.getYRot()));
+                final boolean aligned = (dist > SCAN_FAR) || yawErr <= 35.0f;
+                keyForward.setDown(aligned);
+                keyJump.setDown(aligned && (p.horizontalCollision || p.isInWater() || Voyager.cmdJump));   // hop / swim / commanded
                 // Sprint on the open straightaway: not colliding, far enough, fed enough.
                 // ABI v4: the brain may force ON / veto OFF via the 2-bit sprint field (default = this heuristic).
-                keySprint.setDown(resolveSprint(dist > 3.0 && !p.horizontalCollision
+                keySprint.setDown(resolveSprint(aligned && dist > 3.0 && !p.horizontalCollision
                                   && p.getFoodData().getFoodLevel() > 6));
                 keyAttack.setDown(false);
                 return;

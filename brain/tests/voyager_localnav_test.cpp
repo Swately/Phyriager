@@ -1129,9 +1129,65 @@ static void test_touch_zero_alloc() {
     local_nav_set_pick_tier(0);
 }
 
+// ── OBSTACLE COURSE 2 repro (2026-08-08 live): 1-wide cardinally-connected zigzag over void ──
+// Exact geometry probed via server FIFO (execute-if-block, y=-57 supports): the operator's
+// amethyst path. The live goto pursuit reported has_path=false from the bot's cell — this pins
+// whatever that defect is. World cells (x,z) at walk level y=-56, agent at (-1.4,-56,6.8),
+// goal (0,-56,19) (1.6 blocks off the path end (-2,18) — inside the 2.0 arrival radius).
+static void test_obstacle_course_zigzag() {
+    std::puts("--- OC2: 1-wide zigzag over void (live obstacle-course repro) ---");
+    static const int kPath[][2] = {
+        {-2,6},{-2,7},{-2,8},{-1,8},{0,8},{1,8},
+        {1,9},{1,10},{1,11},{1,12},{1,13},
+        {0,13},{-1,13},{-2,13},{-3,13},{-4,13},
+        {-4,14},{-4,15},{-3,15},{-2,15},
+        {-2,16},{-2,17},{-2,18}};
+    // origin so the agent's world cell (-2,-56,6) sits at local (kA,kA,kA): origin = cell - kA.
+    shm::LocalMapPayload m = make_empty_map(-2 - kA, -56 - kA, 6 - kA);
+    for (const auto& p : kPath)
+        set_walkable(m, kA + (p[0] + 2), kA, kA + (p[1] - 6));
+    const NavResult r = local_nav(m, -1.4f, -56.0f, 6.8f, 0.0f, -56.0f, 19.0f, s_arena);
+    std::printf("  OC2 has_path=%d dig=%u obstruction=%d step=(%.1f,%.1f,%.1f) block=(%d,%d,%d)\n",
+                r.has_path, static_cast<unsigned>(r.dig_step), static_cast<int>(r.obstruction),
+                static_cast<double>(r.step_x), static_cast<double>(r.step_y), static_cast<double>(r.step_z),
+                static_cast<int>(r.block_x), static_cast<int>(r.block_y), static_cast<int>(r.block_z));
+    check(r.has_path, "OC2a: A* finds the cardinally-connected zigzag (live goto returned no-path)");
+    if (r.has_path) {
+        // First step stays ON the path: south along x=-2 (never the void diagonal the guard vetoed).
+        const bool on_path = (r.step_x > -2.0f - 0.6f && r.step_x < -1.0f + 0.6f) && (r.step_z > 6.5f);
+        check(on_path, "OC2b: first step advances south on the x=-2 rail");
+    }
+}
+
+// ── OC2-LIVE: replay the EXACT captured payload from the failing live call (skips if absent) ──
+static void test_obstacle_course_live_replay() {
+    const char* kDump = "C:/Users/Swately/AppData/Local/Temp/claude/F--Phyriad/"
+                        "53606e8d-1d5c-4968-9d68-188d15451e5f/scratchpad/goto_nopath_map.bin";
+    std::FILE* f = std::fopen(kDump, "rb");
+    if (!f) { std::puts("--- OC2-LIVE: no captured payload — skip ---"); return; }
+    std::puts("--- OC2-LIVE: replay of the captured live payload ---");
+    static shm::LocalMapPayload m;
+    const std::size_t got = std::fread(&m, 1, sizeof(m), f);
+    std::fclose(f);
+    std::printf("  loaded %zu/%zu B origin=(%d,%d,%d) active_r=%u\n", got, sizeof(m),
+                m.origin_x, m.origin_y, m.origin_z, static_cast<unsigned>(m.active_r));
+    if (got != sizeof(m)) { check(false, "OC2L: payload size mismatch"); return; }
+    local_nav_set_pick_tier(0);
+    const NavResult r = local_nav(m, -1.394f, -56.0f, 6.776f, 0.0f, -56.0f, 19.0f, s_arena);
+    std::printf("  OC2L has_path=%d dig=%u obstruction=%d step=(%.1f,%.1f,%.1f) block=(%d,%d,%d) cat=%u\n",
+                r.has_path, static_cast<unsigned>(r.dig_step), static_cast<int>(r.obstruction),
+                static_cast<double>(r.step_x), static_cast<double>(r.step_y), static_cast<double>(r.step_z),
+                static_cast<int>(r.block_x), static_cast<int>(r.block_y), static_cast<int>(r.block_z),
+                static_cast<unsigned>(r.block_cat));
+    check(r.has_path, "OC2L: the captured live payload must route (this is the live defect)");
+    local_nav_set_pick_tier(1);
+}
+
 int main() {
     std::puts("=== voyager_localnav_test (Foundation B1a — LocalNav path analysis) ===");
 
+    test_obstacle_course_live_replay();
+    test_obstacle_course_zigzag();
     test_route_around_lava();
     test_route_off_cliff();
     test_pit_diagnosis();
