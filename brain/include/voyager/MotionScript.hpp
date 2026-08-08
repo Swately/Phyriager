@@ -86,6 +86,9 @@ enum class GateKind : std::uint8_t {
                         // with F_MOVE + capture_move=1 (the executor snapshots px+move_x,pz+move_z once at arm).
     InWater,            // in_water != 0
     NotInWater,         // in_water == 0
+    YAbove,             // py > a — absolute-height gate (environment-as-tool 2026-08-09: a pillar-up
+                        // routine's SUCCESS is "I reached height H", which no delta gate could say)
+    YBelow,             // py < a — the descent twin
     AirBelow,           // vitals.air < a  (drowning self-check)
     HealthBelow,        // health < a
     FoodAbove,          // food > a

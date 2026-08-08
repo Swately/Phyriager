@@ -110,6 +110,23 @@ on" — a real cost signal. Our doctrine is LoS honesty; the line is held by ONE
 (b) only if replan cost proves painful in the field. EITHER WAY fix the two existing leaks (or
 amend the doctrine to bless them explicitly): consistency is the point of having a doctrine.
 
+## §4.5 ENVIRONMENT-AS-TOOL (operator insight 2026-08-09, from the ravine screenshot)
+
+The trapped-in-a-ravine case exposed the missing edge class: the agent's affordances are a
+FUNCTION OF WORLD STATE + INVENTORY, and the terrain itself is a toolkit. Concretely in MC:
+hand-mining STONE breaks (8 s) with NO drop; DIRT/sand/gravel harvest FAST (~0.75 s) WITH
+drops — so every reachable soft block is both PASSAGE and AMMO: harvest dirt → pillar-jump
+(look down, jump, place beneath: +1 y per block — the cheapest vertical mobility in the game)
+or stair-place over obstacles. Design consequences, ranked:
+1. **y_above / y_below gates** (SHIPPED 2026-08-09 with this insight): a pillar routine's
+   success is "I reached height H" — now expressible; pillar_up is authorable TODAY (act:
+   pitch down + jump hold + use pulse + hold_item $block; success y_above $h).
+2. **Tier-0 escape mode for the solver** (queued): escape does not need DROPS, only passage —
+   allow hand-carve dig edges through soft cats (and slow-carve stone) when escaping.
+3. **PLACE edges in the A*** (queued, the Baritone-parity ingredient — blockPlacementPenalty
+   20 as scarcity pricing): pillar/bridge/staircase cells become path edges when holding
+   placeables. The research already graded this transferable; this is its entry point.
+
 ## §5. Risks (T2 register, compact)
 
 | Risk | Mitigation |

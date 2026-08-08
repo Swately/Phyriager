@@ -234,6 +234,7 @@ GATE_KIND_FIELDS = {
     "screen_is": ["open_screen"], "screen_not": ["open_screen"],
     "screen_any": ["open_screen"], "screen_none": ["open_screen"],
     "milestone_holds": [], "milestone_lost": [],
+    "y_above": ["py"], "y_below": ["py"],
 }
 GATE_KINDS = set(GATE_KIND_FIELDS)
 MILESTONE_GATE_KINDS = {"milestone_holds", "milestone_lost"}

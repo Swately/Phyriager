@@ -35,6 +35,8 @@ const char* gate_name(GateKind k) noexcept {
         case GateKind::ArrivedWithin:     return "ArrivedWithin";
         case GateKind::InWater:           return "InWater";
         case GateKind::NotInWater:        return "NotInWater";
+        case GateKind::YAbove:            return "YAbove";
+        case GateKind::YBelow:            return "YBelow";
         case GateKind::AirBelow:          return "AirBelow";
         case GateKind::HealthBelow:       return "HealthBelow";
         case GateKind::FoodAbove:         return "FoodAbove";
@@ -148,6 +150,8 @@ constexpr int kCentreRay = (shm::RawPerception::kVisRows / 2) * shm::RawPercepti
         }
         case GateKind::InWater:     return p.in_water != 0u;
         case GateKind::NotInWater:  return p.in_water == 0u;
+        case GateKind::YAbove:      return p.py > a_eff;
+        case GateKind::YBelow:      return p.py < a_eff;
         case GateKind::AirBelow:    return p.vitals.air < static_cast<std::int32_t>(a_eff);
         case GateKind::HealthBelow: return p.health < a_eff;
         case GateKind::FoodAbove:   return static_cast<float>(p.food) > a_eff;

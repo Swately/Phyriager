@@ -28,6 +28,7 @@ GATE_KIND_CPP = {
     "ground_below_within": "GroundBelowWithin", "on_ground": "OnGroundInferred",
     "speed_below": "SpeedBelow", "arrived_within": "ArrivedWithin",
     "in_water": "InWater", "not_in_water": "NotInWater",
+    "y_above": "YAbove", "y_below": "YBelow",
     "air_below": "AirBelow", "health_below": "HealthBelow", "food_above": "FoodAbove",
     "inv_has": "InvHas", "inv_lacks": "InvLacks", "holding_item": "HoldingItem",
     "screen_is": "ScreenIs", "screen_not": "ScreenNot", "screen_any": "ScreenAny", "screen_none": "ScreenNone",
