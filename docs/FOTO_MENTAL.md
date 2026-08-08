@@ -52,7 +52,27 @@ level renders in the cockpit; hand-rolled SVG state diagrams queued (no external
 **MANUAL DISCIPLINE:** every brain redeploy now re-arms manual seconds after restart (the
 operator reads the log clean; cps 0.0 / yvar 0.0 is the stillness proof, say = frozen label).
 
-**LLM AUTHORING LOOP designed (§4.7, commit 2b3b6b3) + TWO WORKTREE AGENTS IN FLIGHT:**
+**THE LLM AUTHORING LOOP IS LIVE (merged 77eee58 + 046978c, deployed, DEMO PROVEN 2026-08-07
+night):** the session LLM authored `face_north` (id 110) in-message, POSTed it to /routines →
+validator PASS + .json installed + .bin compiled ON the OMEN (4480 B, the parity-gated format)
+→ the brain HOT-LOADED it (~30 s idle rescan) → appeared in /playbook.json → run by NAME →
+completion record quoted: {"run":1,"routine":"face_north","id":110,"ok":true,"why":"success"}.
+No recompile, no human. Loader agent's key finding (documented in voyager_routinebin_test):
+stack-local MotionScriptDef padding is NOT zeroed under g++ — parity dumps must come from
+catalog-resident defs. Suite on merged main: 86/87 (G-11 only; the agent's motion-test perf
+fail did not reproduce). Deploy set: deploy_authoring.bat (brain + bridge + validate_routine/
+phyriager_paths/routine_compile into OMEN tools/ + routines_compiled dir).
+
+**PENDING (designed, not built): /agent.json** — the LLM observation surface (the operator's
+telemetry ask, analyzed in-chat 2026-08-07): ONE GET = full game-state briefing ~1-2k tokens:
+vitals + NAMED inventory (id→name tables) + egocentric compass spatial digest FROM the rays/
+entities the bridge already decodes (the no-vision-model substitute) + active goal/routine with
+live waiting-on (NEEDS a brain export — gap declared) + significant-events-since ?since=cursor +
+pointers. decode_perception in bridge.py already yields absolute entities/rays/inv — the digest
+is a Python composition over it. Item tables load from data_dir. Enrichment gaps named: live
+gate-waiting export (brain), damage-cause events (mod), chat capture (social layer).
+
+(superseded below) LLM AUTHORING LOOP designed (§4.7, commit 2b3b6b3) + TWO WORKTREE AGENTS IN FLIGHT:
 - Agent LOADER (brain+tools lane): tools/routine_compile.py (JSON→.routine.bin = header 'BNTR'
   v1 + MotionScriptDef POD bytes; offsets from a gen_routine_offsets.cpp offsetof dump — the
   gen_offsets.cpp pattern), motionscript::load_routine_bin + scan_routine_bins (refuse-loud
