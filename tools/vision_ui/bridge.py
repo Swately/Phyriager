@@ -1962,14 +1962,22 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     crc, cout, cerr = self._run_tool([sys.executable, comp, name],
                                                      self.VALIDATOR_TIMEOUT_S)
+                    # Round-2 audit #3: a per-routine REFUSAL can ride a zero exit code (the
+                    # skip-list pattern) — scan the report; and a compile failure must fail the
+                    # TOP-LEVEL ok, never hide in a subfield ("only the routine.bin line proves
+                    # a routine reached the brain" was the player's lived diagnosis).
+                    comp_ok = (crc == 0) and ('REFUSED' not in cout) and ('refused' not in cout)
                     payload['compile'] = {
-                        'ran': True, 'tool': comp, 'returncode': crc, 'ok': (crc == 0),
+                        'ran': True, 'tool': comp, 'returncode': crc, 'ok': comp_ok,
                         'report': cout if not cerr.strip() else (cout + '\n[stderr]\n' + cerr)}
-                    if crc != 0:
-                        payload['note'] = ('the .json IS installed and valid, but %s exited %d — no '
-                                           'compiled artifact was produced. The routine will not reach '
-                                           'the brain until that is fixed; read compile.report.'
-                                           % (self.COMPILER_NAME, crc))
+                    if not comp_ok:
+                        payload['ok'] = False
+                        payload['errors'] = (payload.get('errors') or []) + [
+                            'HOT-LOAD FAILED: the .json installed and validated, but the compiler '
+                            'refused/failed — the routine will NOT reach the live brain until fixed. '
+                            'Read compile.report.']
+                        payload['note'] = ('the .json IS installed and valid, but the compiler did not '
+                                           'produce the .bin (rc=%d). See compile.report.' % crc)
                 except subprocess.TimeoutExpired:
                     payload['compile'] = {'ran': True, 'tool': comp, 'ok': False,
                                           'error': 'compiler exceeded %ds' % self.VALIDATOR_TIMEOUT_S}

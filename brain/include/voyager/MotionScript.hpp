@@ -86,9 +86,6 @@ enum class GateKind : std::uint8_t {
                         // with F_MOVE + capture_move=1 (the executor snapshots px+move_x,pz+move_z once at arm).
     InWater,            // in_water != 0
     NotInWater,         // in_water == 0
-    YAbove,             // py > a — absolute-height gate (environment-as-tool 2026-08-09: a pillar-up
-                        // routine's SUCCESS is "I reached height H", which no delta gate could say)
-    YBelow,             // py < a — the descent twin
     AirBelow,           // vitals.air < a  (drowning self-check)
     HealthBelow,        // health < a
     FoodAbove,          // food > a
@@ -120,6 +117,13 @@ enum class GateKind : std::uint8_t {
     // gate holds now; it is LOST when it was held earlier this activation but no longer holds (divergence).
     MilestoneHolds,     // milestone[item] currently holds
     MilestoneLost,      // milestone[item] was held this activation AND does not hold now (edge-free recovery signal)
+
+    // ── ENUM APPEND RULE (2026-08-09, learned the hard way): these byte values are BAKED into
+    // every installed .routine.bin (routine_compile.py's gate_kind table). New kinds are APPENDED
+    // here at the END, never inserted mid-enum — an insertion silently re-means every later byte
+    // of every already-compiled routine. (YAbove/YBelow were briefly mid-enum; moved here.)
+    YAbove,             // py > a — absolute-height gate (environment-as-tool: pillar_up's success)
+    YBelow,             // py < a — the descent twin
 };
 
 [[nodiscard]] const char* gate_name(GateKind k) noexcept;
