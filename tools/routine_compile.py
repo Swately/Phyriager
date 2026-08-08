@@ -111,6 +111,31 @@ ROUTINE_OFFSETS = {
     'menu_op': {'respawn': 1, 'click': 2, 'close': 3, 'move_item': 4},
     'menu_click': {'pickup': 0, 'quick_move': 1, 'swap': 2, 'clone': 3, 'throw': 4, 'quick_craft': 5, 'pickup_all': 6},
 }
+
+# ── GENERATED — paste of `gen_routine_offsets.exe` stdout (composite half). DO NOT HAND-EDIT. ────
+# The COMPOSITE POD (ROUTINE_LIBRARY §4.5), emitted as <name>.composite.bin behind its own
+# refuse-loud header ('BNTC'). It drifts INDEPENDENTLY of MotionScriptDef, so it carries its own
+# def_size tripwire; regenerate and re-paste on ANY change to CompositeRunner.hpp's shape.
+# Padding at this layout (all of it MUST read as zero for parity — Python writes into a zeroed
+# buffer and the C++ side's catalog value-init zeroes the whole table): CompositeDef byte 29
+# (between initial@28 and the u16 tick_bound@30), and byte 27 of every CompState (between
+# n_params@26 and the float params@28). 1 + 8 = 9 padding bytes per def.
+# NOTE: unlike MotionStep, NO field of this POD defaults to -1 — every default is the zero byte, so
+# the composite buffer needs no pre-seeding pass.
+COMPOSITE_OFFSETS = {
+    'sizeof': {'def': 432, 'state': 40, 'transition': 5, 'name': 24, 'state_name': 24},
+    'caps': {'states': 8, 'transitions': 16, 'composites': 8},
+    'def': {
+        'id': 0, 'name': 2, 'n_states': 26, 'n_transitions': 27,
+        'initial': 28, 'tick_bound': 30, 'states': 32, 'transitions': 352,
+    },
+    'state': {'name': 0, 'routine_id': 24, 'n_params': 26, 'params': 28},
+    'transition': {'from': 0, 'on_kind': 1, 'gate': 2, 'to': 3, 'budget': 4},
+    'on_kind': {'success': 0, 'fail_any': 1, 'fail_gate': 2},
+    'to_final': {'done': 254, 'abort': 255},
+    'first_composite_id': 200,
+    'bin': {'magic': 1129598530, 'version': 1},
+}
 # ── end GENERATED ────────────────────────────────────────────────────────────────────────────────
 
 OFF_DEF = ROUTINE_OFFSETS['def']
@@ -471,6 +496,168 @@ def bin_image(pod: bytes) -> bytes:
     return struct.pack(HEADER_FMT, ROUTINE_BIN_MAGIC, ROUTINE_BIN_VERSION, len(pod), 0) + pod
 
 
+# ── COMPOSITE (routineautomaton.v1) -> <name>.composite.bin ──────────────────────────────────────
+# ROUTINE_LIBRARY §4.5. The composite's byte image, produced by the SAME compiler and pinned by the
+# SAME kind of parity gate (brain/tests/voyager_composite_test --dump is the C++ reference). This
+# packer only transcribes: the admission gate has already proved the state refs resolve, that no
+# state names another composite, that every cycle-closing arc carries a budget, and that tick_bound
+# is the recomputed value. It re-decides nothing.
+COMPOSITE_BIN_MAGIC = COMPOSITE_OFFSETS['bin']['magic']       # 0x43544E42 -> 'BNTC' on disk
+COMPOSITE_BIN_VERSION = COMPOSITE_OFFSETS['bin']['version']
+C_OFF_DEF = COMPOSITE_OFFSETS['def']
+C_OFF_STATE = COMPOSITE_OFFSETS['state']
+C_OFF_TRANS = COMPOSITE_OFFSETS['transition']
+C_SZ = COMPOSITE_OFFSETS['sizeof']
+C_CAPS = COMPOSITE_OFFSETS['caps']
+
+
+def composite_drift_message(found_def_size: int) -> str:
+    return (
+        f"LAYOUT DRIFT: this tool bakes sizeof(CompositeDef) = {C_SZ['def']}, but the C++ side "
+        f"reports {found_def_size}. CompositeRunner.hpp changed shape and every offset in "
+        f"COMPOSITE_OFFSETS is now suspect. Regenerate tools/gen_routine_offsets.cpp's stdout and "
+        f"re-paste it, then re-run the parity gate (brain/tests/voyager_composite_test)."
+    )
+
+
+def check_composite_def_size(found_def_size: int) -> None:
+    if found_def_size != C_SZ['def']:
+        raise CompileError(composite_drift_message(found_def_size))
+
+
+class CompDefBuffer:
+    """A zeroed sizeof(CompositeDef) bytearray. No pre-seeding pass: unlike MotionStep (whose eight
+    int8 *_param fields declare `= -1`), EVERY field of the composite POD defaults to the zero byte,
+    so zero-fill IS the C++ default and the alignment holes Python never writes stay 0 — which is
+    exactly what the catalog-resident C++ def holds too."""
+
+    def __init__(self):
+        self.buf = bytearray(C_SZ['def'])
+
+    def u8(self, off: int, val: int) -> None:
+        struct.pack_into("<B", self.buf, off, val & 0xFF)
+
+    def u16(self, off: int, val: int) -> None:
+        struct.pack_into("<H", self.buf, off, val & 0xFFFF)
+
+    def f32(self, off: int, val: float) -> None:
+        struct.pack_into("<f", self.buf, off, float(val))
+
+    def cstr(self, off: int, cap: int, text: str) -> None:
+        """snprintf(dst, cap, "%s", text) semantics — the same call the codegen emits."""
+        raw = str(text).encode("utf-8")[:cap - 1]
+        self.buf[off:off + len(raw)] = raw
+        self.buf[off + len(raw)] = 0
+
+    def bytes(self) -> bytes:
+        return bytes(self.buf)
+
+
+def pack_composite(routine: dict) -> bytes:
+    """A validated composite dict -> sizeof(CompositeDef) POD bytes. Byte-for-byte what
+    build_composite_catalog() produces for the same JSON (pinned by the parity gate)."""
+    body = routine["body"]
+    states = body.get("states", []) or []
+    transitions = body.get("transitions", []) or []
+
+    if len(states) == 0 or len(states) > C_CAPS['states']:
+        raise CompileError(f"n_states {len(states)} out of range 1..{C_CAPS['states']}")
+    if len(transitions) == 0 or len(transitions) > C_CAPS['transitions']:
+        raise CompileError(f"n_transitions {len(transitions)} out of range 1..{C_CAPS['transitions']}")
+    if int(routine["id"]) < COMPOSITE_OFFSETS['first_composite_id']:
+        raise CompileError(f"composite id {routine['id']} is below "
+                           f"{COMPOSITE_OFFSETS['first_composite_id']} (the leaf-routine id space)")
+
+    name_to_idx = {s["name"]: i for i, s in enumerate(states) if isinstance(s, dict) and "name" in s}
+    initial = body.get("initial")
+    if initial not in name_to_idx:
+        raise CompileError(f"initial {initial!r} does not resolve to a state")
+
+    buf = CompDefBuffer()
+    buf.u16(C_OFF_DEF['id'], int(routine["id"]))
+    buf.cstr(C_OFF_DEF['name'], C_SZ['name'], routine["name"])
+    buf.u8(C_OFF_DEF['n_states'], len(states))
+    buf.u8(C_OFF_DEF['n_transitions'], len(transitions))
+    buf.u8(C_OFF_DEF['initial'], name_to_idx[initial])
+    buf.u16(C_OFF_DEF['tick_bound'], int(body["tick_bound"]))
+
+    for si, s in enumerate(states):
+        sbase = C_OFF_DEF['states'] + si * C_SZ['state']
+        buf.cstr(sbase + C_OFF_STATE['name'], C_SZ['state_name'], s["name"])
+        buf.u16(sbase + C_OFF_STATE['routine_id'], int(s["routine"]))
+        params = s.get("params", []) or []
+        if len(params) > 3:
+            raise CompileError(f"state {s['name']!r} declares {len(params)} params; the executor "
+                               f"binds only p0/p1/p2")
+        buf.u8(sbase + C_OFF_STATE['n_params'], len(params))
+        for pi, pv in enumerate(params):
+            buf.f32(sbase + C_OFF_STATE['params'] + pi * 4, float(pv))
+
+    for ti, t in enumerate(transitions):
+        tbase = C_OFF_DEF['transitions'] + ti * C_SZ['transition']
+        if t.get("from") not in name_to_idx:
+            raise CompileError(f"transition[{ti}] from {t.get('from')!r} does not resolve to a state")
+        kind, gate_tok = vr._parse_on(t.get("on"))
+        if kind == "success":
+            on_kind, gate_byte = COMPOSITE_OFFSETS['on_kind']['success'], 0
+        elif kind == "fail":
+            on_kind, gate_byte = COMPOSITE_OFFSETS['on_kind']['fail_any'], 0
+        elif kind == "fail_gate":
+            if gate_tok not in ROUTINE_OFFSETS['gate_kind']:
+                raise CompileError(f"transition[{ti}] `on` names gate kind {gate_tok!r}, which is "
+                                   f"not in the GateKind vocabulary")
+            on_kind = COMPOSITE_OFFSETS['on_kind']['fail_gate']
+            gate_byte = ROUTINE_OFFSETS['gate_kind'][gate_tok]
+        else:
+            raise CompileError(f"transition[{ti}] symbol {t.get('on')!r} is not in the alphabet "
+                               f"(success | fail | fail:<gate_kind>)")
+        to = t.get("to")
+        if to == "done":
+            to_byte = COMPOSITE_OFFSETS['to_final']['done']
+        elif to == "abort":
+            to_byte = COMPOSITE_OFFSETS['to_final']['abort']
+        elif to in name_to_idx:
+            to_byte = name_to_idx[to]
+        else:
+            raise CompileError(f"transition[{ti}] targets {to!r}, which is neither a state nor a final")
+
+        buf.u8(tbase + C_OFF_TRANS['from'], name_to_idx[t["from"]])
+        buf.u8(tbase + C_OFF_TRANS['on_kind'], on_kind)
+        buf.u8(tbase + C_OFF_TRANS['gate'], gate_byte)
+        buf.u8(tbase + C_OFF_TRANS['to'], to_byte)
+        buf.u8(tbase + C_OFF_TRANS['budget'], int(t.get("budget", 0)))
+
+    out = buf.bytes()
+    assert len(out) == C_SZ['def']
+    return out
+
+
+def composite_bin_image(pod: bytes) -> bytes:
+    """HEADER + the raw POD bytes — the exact file composite::load_composite_bin() freads."""
+    return struct.pack(HEADER_FMT, COMPOSITE_BIN_MAGIC, COMPOSITE_BIN_VERSION, len(pod), 0) + pod
+
+
+def read_composite_bin(path: Path) -> bytes:
+    """Read a .composite.bin and return its POD bytes. Refuses loud on every header disagreement —
+    the same checks the brain loader makes, so a file this tool accepts is a file it loads."""
+    raw = path.read_bytes()
+    if len(raw) < HEADER_SIZE:
+        raise CompileError(f"{path}: {len(raw)} bytes is shorter than the {HEADER_SIZE}-byte header")
+    magic, version, def_size, _reserved = struct.unpack_from(HEADER_FMT, raw, 0)
+    if magic != COMPOSITE_BIN_MAGIC:
+        raise CompileError(f"{path}: bad magic 0x{magic:08X} (expected 0x{COMPOSITE_BIN_MAGIC:08X} 'BNTC')")
+    if version != COMPOSITE_BIN_VERSION:
+        raise CompileError(f"{path}: version {version} (this tool speaks {COMPOSITE_BIN_VERSION})")
+    check_composite_def_size(def_size)
+    if len(raw) != HEADER_SIZE + def_size:
+        raise CompileError(f"{path}: {len(raw)} bytes, header declares {HEADER_SIZE + def_size}")
+    return raw[HEADER_SIZE:]
+
+
+def is_composite(routine: dict) -> bool:
+    return (routine.get("body") or {}).get("shape") == vr.COMPOSITE_SHAPE
+
+
 def read_bin(path: Path) -> bytes:
     """Read a .routine.bin and return its POD bytes. Refuses loud on every header disagreement —
     the same three checks the brain loader makes, so a file this tool accepts is a file it loads."""
@@ -491,16 +678,19 @@ def read_bin(path: Path) -> bytes:
 # ── validation front door (the admission gate runs FIRST, always) ────────────────────────────────
 def _load_ctx():
     rdir = vr.routines_dir()
-    return rdir, vr._load_json(rdir / "routine.schema.json"), vr.load_permitted_actions(), vr.load_perception_fields()
+    return (rdir, vr._load_json(rdir / "routine.schema.json"), vr.load_permitted_actions(),
+            vr.load_perception_fields(), vr.load_routine_index(rdir))
 
 
 def compile_file(path: Path, ctx) -> bytes:
-    """Validate, then pack. A routine with ANY validation error is REFUSED — no bytes are produced."""
-    _rdir, schema, permitted, perception = ctx
-    errors, _info = vr.validate_routine_file(path, schema, permitted, perception)
+    """Validate, then pack. A routine with ANY validation error is REFUSED — no bytes are produced.
+    Dispatches on body.shape: a composite packs to a CompositeDef, a leaf to a MotionScriptDef."""
+    _rdir, schema, permitted, perception, routines_index = ctx
+    errors, _info = vr.validate_routine_file(path, schema, permitted, perception, routines_index)
     if errors:
         raise CompileError(f"{path.name} FAILED validation ({len(errors)} error(s)); first: {errors[0]}")
-    return pack_routine(vr._load_json(path))
+    routine = vr._load_json(path)
+    return pack_composite(routine) if is_composite(routine) else pack_routine(routine)
 
 
 def _resolve_targets(rdir: Path, names):
@@ -520,26 +710,34 @@ def _arg(argv, flag, default=None):
 
 
 def main(argv) -> int:
-    rdir, schema, permitted, perception = ctx = _load_ctx()
+    rdir, schema, permitted, perception, routines_index = ctx = _load_ctx()
 
     # ── --parity <name>: compile the JSON and memcmp against the C++-dumped reference .bin ───────
     if "--parity" in argv:
         name = _arg(argv, "--parity")
         ref = _arg(argv, "--ref")
         ref_dir = _arg(argv, "--ref-dir")
+        try:
+            target = _resolve_targets(rdir, [name])[0]
+        except CompileError as e:
+            print(f"parity: {e}")
+            return 2
+        comp = is_composite(vr._load_json(target))
+        suffix = ".composite.bin" if comp else ".routine.bin"
+        dumper = "voyager_composite_test" if comp else "voyager_routinebin_test"
         if not ref:
             if not ref_dir:
                 print("parity: need --ref <file.bin> or --ref-dir <dir> (the C++ dump's output)")
                 return 2
-            ref = str(Path(ref_dir) / f"{name}.routine.bin")
+            ref = str(Path(ref_dir) / f"{name}{suffix}")
         ref_path = Path(ref)
         if not ref_path.is_file():
             print(f"parity: reference not found: {ref_path}\n"
-                  f"  produce it with:  voyager_routinebin_test --dump <dir>")
+                  f"  produce it with:  {dumper} --dump <dir>")
             return 2
         try:
-            mine = compile_file(_resolve_targets(rdir, [name])[0], ctx)
-            theirs = read_bin(ref_path)
+            mine = compile_file(target, ctx)
+            theirs = read_composite_bin(ref_path) if comp else read_bin(ref_path)
         except CompileError as e:
             print(f"parity: REFUSED — {e}")
             return 2
@@ -570,15 +768,18 @@ def main(argv) -> int:
         try:
             pod = compile_file(path, ctx)
             routine = vr._load_json(path)
-            dest = out_dir / f"{routine['name']}.routine.bin"
-            dest.write_bytes(bin_image(pod))
-            ok.append((routine["name"], int(routine["id"]), dest))
+            comp = is_composite(routine)
+            suffix = ".composite.bin" if comp else ".routine.bin"
+            dest = out_dir / f"{routine['name']}{suffix}"
+            dest.write_bytes(composite_bin_image(pod) if comp else bin_image(pod))
+            ok.append((routine["name"], int(routine["id"]), dest, len(pod)))
         except CompileError as e:
             refused.append((path.name, str(e)))
 
-    print(f"routine_compile -> {out_dir}  (def_size {SZ['def']}, header {HEADER_SIZE} B)")
-    for nm, rid, dest in ok:
-        print(f"  ok      {nm} (id {rid}) -> {dest.name} [{HEADER_SIZE + SZ['def']} B]")
+    print(f"routine_compile -> {out_dir}  (routine def_size {SZ['def']}, composite def_size "
+          f"{C_SZ['def']}, header {HEADER_SIZE} B)")
+    for nm, rid, dest, podlen in ok:
+        print(f"  ok      {nm} (id {rid}) -> {dest.name} [{HEADER_SIZE + podlen} B]")
     for nm, err in refused:
         print(f"  REFUSED {nm}: {err}")
     return 1 if refused else 0

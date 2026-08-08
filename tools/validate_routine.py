@@ -72,12 +72,43 @@ def _type_ok(value, tname: str) -> bool:
     return isinstance(value, py) if py is not None else True
 
 
+def _discriminated_branch(value, schema: dict):
+    """Resolve a `shape`-discriminated oneOf to the ONE branch that applies, or (None, names).
+
+    The envelope's `body` is a union of two automaton shapes (routinescript.v1 = a flat labelled
+    step-list; routineautomaton.v1 = the composite, ROUTINE_LIBRARY §4.5). Plain oneOf is invisible
+    to this stdlib interpreter, which would silently stop checking `body` at all the moment the
+    union landed -- losing additionalProperties:false and every per-shape `required`. So: when EVERY
+    branch pins `properties.shape.const`, that const IS the discriminator and the branch is selected
+    by it. Deliberately narrow -- a oneOf without that discriminator (num_or_param, guard.do) keeps
+    the old ignore-it behaviour, so this cannot change how any existing construct validates."""
+    branches = schema.get("oneOf")
+    if not isinstance(branches, list) or not branches or not isinstance(value, dict):
+        return None, None
+    consts = []
+    for b in branches:
+        if not isinstance(b, dict):
+            return None, None
+        c = ((b.get("properties") or {}).get("shape") or {}).get("const")
+        if not isinstance(c, str):
+            return None, None
+        consts.append(c)
+    got = value.get("shape")
+    for b, c in zip(branches, consts):
+        if got == c:
+            return b, consts
+    return None, consts
+
+
 def _validate_subschema(value, schema: dict, path: str, errors: list) -> None:
     """Hand-rolled recursive check for the JSON-Schema subset used by the envelope schema."""
     t = schema.get("type")
     if t is not None and not _type_ok(value, t):
         errors.append(f"{path}: expected type {t}, got {type(value).__name__}")
         return  # a wrong container type makes deeper checks meaningless
+
+    if "const" in schema and value != schema["const"]:
+        errors.append(f"{path}: {value!r} != const {schema['const']!r}")
 
     if "enum" in schema and value not in schema["enum"]:
         errors.append(f"{path}: {value!r} not in enum {schema['enum']}")
@@ -114,6 +145,14 @@ def _validate_subschema(value, schema: dict, path: str, errors: list) -> None:
         for key, sub in props.items():
             if key in value and isinstance(sub, dict):
                 _validate_subschema(value[key], sub, f"{path}.{key}", errors)
+        # A shape-discriminated union (the `body`): validate against the ONE branch it selects.
+        if "oneOf" in schema:
+            branch, consts = _discriminated_branch(value, schema)
+            if branch is not None:
+                _validate_subschema(value, branch, path, errors)
+            elif consts is not None:
+                errors.append(f"{path}.shape: {value.get('shape')!r} is not a known automaton shape "
+                              f"(expected one of {consts})")
 
 
 def validate_envelope(routine: dict, schema: dict) -> list:
@@ -589,14 +628,345 @@ def capability_risk_info(routine) -> list:
     return notes
 
 
-def walk_body_structure(routine: dict, body: dict, permitted: set, perception: set) -> list:
+# ── (3b) COMPOSITE AUTOMATON — shape `routineautomaton.v1` (ROUTINE_LIBRARY §4.5) ─────────────
+# The operator's DFA notation lifted one level: ROUTINES are the states, the R2 typed COMPLETION
+# RECORDS are the alphabet, and behaviour is triples [from],[on],[to] with budgets on every arc
+# that can close a cycle. The checks below are the composite's admission gate and they are the
+# reason the runner (brain/src/CompositeRunner.cpp) can be a handful of pure functions: everything
+# the runner would otherwise have to defend against is refused here, statically, before any bytes.
+COMPOSITE_SHAPE = "routineautomaton.v1"
+MAX_COMP_STATES = 8           # mirrors composite::kMaxCompStates
+MAX_COMP_TRANSITIONS = 16     # mirrors composite::kMaxCompTransitions
+MAX_COMP_PARAMS = 3           # the executor binds p0/p1/p2 ONLY (ROUTINE_LIBRARY §6's ceiling)
+FIRST_COMPOSITE_ID = 200      # mirrors composite::kFirstCompositeId
+FIRST_ROUTINE_ID = 100        # 1-99 hand-written P0, 100-199 leaf routines, 200+ composites
+COMPOSITE_TICK_BOUND_CAP = 60000   # ~50 min @20Hz; also the u16 CompositeDef.tick_bound ceiling
+COMPOSITE_FINALS = ("done", "abort")   # the built-in finals a transition's `to` may name
+_STATE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,22}$")   # snake_case, fits the POD char[24] (+NUL)
+
+# Worst-case tick bounds of the HAND-WRITTEN P0 scripts (ids 1-4). They have no .routine.json, so
+# they are derived FIRST-HAND by reading build_p0_catalog in brain/src/MotionScript.cpp and applying
+# the SAME segment-charged convention validate_routine uses for every JSON routine
+# (recompute_tick_bound): timeout x (a real enter gate ? 2 : 1), because the executor charges
+# enter_wait and ticks_in_step as two distinct max_ticks counters.
+#
+#   id 1 mlg_bucket   steps 200(enter none) + 2(enter none) + 15(enter OnGroundInferred)
+#                     = 200 + 2 + 15*2                                        = 232   (raw sum 217)
+#   id 2 melee_chain  step  100(enter none)                                   = 100   (raw sum 100)
+#   id 3 swim_out     step  200(enter InWater)          = 200*2               = 400   (raw sum 200)
+#   id 4 respawn      step   40(enter ScreenIs)         =  40*2               =  80   (raw sum  40)
+#
+# CROSS-CHECK (why these numbers are trustworthy, not asserted): respawn.routine.json is the JSON
+# twin of hand-written id 4 — same single step, max_ticks 40, enter screen_is — and it DECLARES
+# tick_bound 80, which is exactly what this convention produces. The convention is therefore
+# confirmed against an independently-authored, already-admitted file, not just reasoned about.
+BUILTIN_ROUTINE_TICK_BOUND = {1: 232, 2: 100, 3: 400, 4: 80}
+BUILTIN_ROUTINE_NAME = {1: "mlg_bucket", 2: "melee_chain", 3: "swim_out", 4: "respawn"}
+
+_ROUTINE_INDEX_CACHE: dict = {}
+
+
+def load_routine_index(rdir: Path = None, use_cache: bool = True) -> dict:
+    """id -> {'name', 'tick_bound', 'is_composite'} for every routine a composite may reference.
+
+    Two sources, both first-hand: the *.routine.json files in the routines home (their DECLARED
+    tick_bound — which the leaf's own admission already pinned to its recomputed value, so declared
+    and recomputed coincide for anything that can actually be run), and the hand-written P0 scripts
+    1-4 above. A composite referencing anything else is an ERROR that names the id."""
+    rdir = rdir or routines_dir()
+    key = str(rdir)
+    if use_cache and key in _ROUTINE_INDEX_CACHE:
+        return _ROUTINE_INDEX_CACHE[key]
+
+    index = {rid: {"name": BUILTIN_ROUTINE_NAME[rid], "tick_bound": tb, "is_composite": False}
+             for rid, tb in BUILTIN_ROUTINE_TICK_BOUND.items()}
+    for path in sorted(rdir.glob("*.routine.json")):
+        try:
+            r = _load_json(path)
+        except Exception:
+            continue          # a JSON that will not parse fails on its OWN line, not here
+        rid = r.get("id")
+        if not _is_int(rid):
+            continue
+        body = r.get("body") or {}
+        is_comp = (body.get("shape") == COMPOSITE_SHAPE) or (r.get("type") == "composite")
+        tb = body.get("tick_bound")
+        if not _is_int(tb):
+            tb = recompute_tick_bound(body) if not is_comp else 0
+        index[rid] = {"name": r.get("name", path.stem), "tick_bound": tb, "is_composite": is_comp}
+    if use_cache:
+        _ROUTINE_INDEX_CACHE[key] = index
+    return index
+
+
+def _comp_state_ctx(i: int, s) -> str:
+    nm = s.get("name", "?") if isinstance(s, dict) else "?"
+    return f"state[{i}]({nm})"
+
+
+def _comp_trans_ctx(i: int, t) -> str:
+    if not isinstance(t, dict):
+        return f"transition[{i}]"
+    return (f"transition[{i}]({t.get('from', '?')} --{t.get('on', '?')}--> {t.get('to', '?')})")
+
+
+def _parse_on(sym):
+    """An `on` symbol -> ('success'|'fail'|'fail_gate', gate_kind_or_None), or (None, None).
+
+    The alphabet is exactly three shapes: `success`, `fail` (any), and `fail:<gate_kind>` where the
+    gate kind is one of the validator's EXISTING snake_case gate vocabulary — the same vocabulary
+    the R2 completion record's gate field is drawn from, which is what makes the composite's symbols
+    and the executor's outcomes the same alphabet rather than two that merely look alike."""
+    if not isinstance(sym, str):
+        return None, None
+    if sym == "success":
+        return "success", None
+    if sym == "fail":
+        return "fail", None
+    if sym.startswith("fail:"):
+        kind = sym[len("fail:"):]
+        return ("fail_gate", kind) if kind in GATE_KINDS else (None, None)
+    return None, None
+
+
+def check_composite_states(states, routines_index) -> tuple:
+    """(C1) names unique + snake_case; (C2) routine refs resolve; (C3) NO NESTING; (C4) params."""
+    errors, name_to_idx = [], {}
+    for i, s in enumerate(states):
+        ctx = _comp_state_ctx(i, s)
+        if not isinstance(s, dict):
+            errors.append(f"{ctx}: must be an object")
+            continue
+        nm = s.get("name")
+        if not isinstance(nm, str) or _STATE_NAME_RE.match(nm) is None:
+            errors.append(f"{ctx}: name {nm!r} must be snake_case matching ^[a-z][a-z0-9_]{{0,22}}$")
+        elif nm in name_to_idx:
+            errors.append(f"{ctx}: duplicate state name {nm!r} (state names MUST be unique)")
+        else:
+            name_to_idx[nm] = i
+
+        rid = s.get("routine")
+        if not _is_int(rid):
+            errors.append(f"{ctx}.routine: {rid!r} must be an integer routine id")
+        elif rid not in routines_index:
+            errors.append(f"{ctx}.routine: unknown routine id {rid} — no *.routine.json declares it "
+                          f"and it is not a hand-written P0 script (1-4)")
+        elif routines_index[rid]["is_composite"]:
+            errors.append(f"{ctx}.routine: id {rid} ({routines_index[rid]['name']!r}) is a COMPOSITE; "
+                          f"composites may not reference composites (no nesting in v1)")
+
+        params = s.get("params", [])
+        if params is None:
+            params = []
+        if not isinstance(params, list):
+            errors.append(f"{ctx}.params: must be an array of numbers")
+        else:
+            if len(params) > MAX_COMP_PARAMS:
+                errors.append(f"{ctx}.params: {len(params)} values exceeds the {MAX_COMP_PARAMS} the "
+                              f"executor binds (p0/p1/p2)")
+            for pi, pv in enumerate(params):
+                if not isinstance(pv, (int, float)) or isinstance(pv, bool):
+                    errors.append(f"{ctx}.params[{pi}]: {pv!r} must be a number")
+    return errors, name_to_idx
+
+
+def check_composite_transitions(transitions, name_to_idx) -> list:
+    """(C5) from/to resolve (a state, or the built-in finals); (C6) `on` is in the vocabulary."""
+    errors = []
+    for i, t in enumerate(transitions):
+        ctx = _comp_trans_ctx(i, t)
+        if not isinstance(t, dict):
+            errors.append(f"{ctx}: must be an object")
+            continue
+        if t.get("from") not in name_to_idx:
+            errors.append(f"{ctx}.from: {t.get('from')!r} does not resolve to a state name")
+        to = t.get("to")
+        if to not in name_to_idx and to not in COMPOSITE_FINALS:
+            errors.append(f"{ctx}.to: {to!r} is neither a state name nor a built-in final "
+                          f"{list(COMPOSITE_FINALS)}")
+        kind, _gate = _parse_on(t.get("on"))
+        if kind is None:
+            errors.append(f"{ctx}.on: {t.get('on')!r} is not a transition symbol — expected "
+                          f"'success', 'fail', or 'fail:<gate_kind>' with a gate kind from the "
+                          f"perception vocabulary")
+    return errors
+
+
+def _state_reachability(transitions, name_to_idx) -> dict:
+    """name -> the set of state names reachable from it (0 or more state-to-state hops, so a name
+    is always in its own set). Finals terminate and are not nodes."""
+    adj = {nm: set() for nm in name_to_idx}
+    for t in transitions:
+        if not isinstance(t, dict):
+            continue
+        f, to = t.get("from"), t.get("to")
+        if f in adj and to in name_to_idx:
+            adj[f].add(to)
+    reach = {}
+    for start in adj:
+        seen, frontier = set(), [start]
+        while frontier:
+            cur = frontier.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            frontier.extend(adj.get(cur, ()) - seen)
+        reach[start] = seen
+    return reach
+
+
+def check_composite_budgets(transitions, name_to_idx) -> list:
+    """(C7) EVERY transition that can close a cycle MUST carry a budget >= 1.
+
+    "Can close a cycle" = the target is the source (a self-loop), or the target can reach the source
+    again through the state graph. This is stricter than "every cycle contains one budgeted arc",
+    and deliberately so: it is exactly the condition that makes the tick bound below SOUND. An
+    unbudgeted arc INTO a re-enterable state can fire an unbounded number of times, and the bound
+    (1 + the budgets pointing at a state) would then under-count its activations — a declared bound
+    that the automaton can exceed is worse than no bound at all."""
+    errors = []
+    reach = _state_reachability(transitions, name_to_idx)
+    for i, t in enumerate(transitions):
+        if not isinstance(t, dict):
+            continue
+        f, to = t.get("from"), t.get("to")
+        if f not in name_to_idx or to not in name_to_idx:
+            continue          # a final, or an unresolved name already reported by (C5)
+        if f not in reach.get(to, set()):
+            continue          # forward arc: it cannot return to its own source
+        b = t.get("budget")
+        if not _is_int(b) or b < 1:
+            errors.append(f"{_comp_trans_ctx(i, t)}: this arc can close a cycle "
+                          f"({f} -> {to} -> ... -> {f}) and MUST carry an integer budget >= 1; "
+                          f"got {b!r}")
+    return errors
+
+
+def check_composite_coverage(states, transitions, name_to_idx) -> list:
+    """(C8) Every state answers BOTH outcome classes: at least one `success` arm, and at least one
+    arm that catches a failure (`fail`, or one or more `fail:<gate>`).
+
+    Silence on an outcome class is a trap, not a default: the runner would hit it, find no arm, and
+    abort with why="no-arm" at RUNTIME — a definition bug surfacing as a mid-run failure. Refusing
+    it here is what makes "no-arm" unreachable for an admitted composite."""
+    errors = []
+    have_success, have_fail = set(), set()
+    for t in transitions:
+        if not isinstance(t, dict) or t.get("from") not in name_to_idx:
+            continue
+        kind, _g = _parse_on(t.get("on"))
+        if kind == "success":
+            have_success.add(t["from"])
+        elif kind in ("fail", "fail_gate"):
+            have_fail.add(t["from"])
+    for i, s in enumerate(states):
+        if not isinstance(s, dict):
+            continue
+        nm = s.get("name")
+        if nm not in name_to_idx:
+            continue
+        if nm not in have_success:
+            errors.append(f"{_comp_state_ctx(i, s)}: no 'success' transition — every state must say "
+                          f"where a successful completion goes")
+        if nm not in have_fail:
+            errors.append(f"{_comp_state_ctx(i, s)}: no failure transition — every state must carry "
+                          f"'fail' or at least one 'fail:<gate_kind>' arm (silence on an outcome "
+                          f"class is refused)")
+    return errors
+
+
+def recompute_composite_tick_bound(body, routines_index) -> int:
+    """(C9) The composite's worst-case brain-tick bound.
+
+    activations(state) = 1 + the sum of the budgets of every transition INTO it (the 1 is the
+    initial entry; each budgeted arc can deliver at most `budget` further entries, and check (C7)
+    guarantees every arc that could deliver more than that carries one).
+    BOUND = sum over states of activations(state) x tick_bound(the routine it names)."""
+    states = body.get("states") or []
+    transitions = body.get("transitions") or []
+    total = 0
+    for s in states:
+        if not isinstance(s, dict):
+            continue
+        nm = s.get("name")
+        activations = 1
+        for t in transitions:
+            if isinstance(t, dict) and t.get("to") == nm and _is_int(t.get("budget")):
+                activations += t["budget"]
+        entry = routines_index.get(s.get("routine"))
+        leaf_bound = entry["tick_bound"] if entry else 0
+        total += activations * leaf_bound
+    return total
+
+
+def check_composite_tick_bound(body, routines_index) -> list:
+    errors = []
+    computed = recompute_composite_tick_bound(body, routines_index)
+    declared = body.get("tick_bound")
+    if computed != declared:
+        errors.append(f"tick_bound: declared {declared!r} != recomputed {computed} "
+                      f"(sum over states of activations x the referenced routine's tick_bound)")
+    if computed > COMPOSITE_TICK_BOUND_CAP:
+        errors.append(f"tick_bound: recomputed {computed} exceeds the {COMPOSITE_TICK_BOUND_CAP}-tick cap")
+    return errors
+
+
+def walk_composite_structure(routine: dict, body: dict, routines_index: dict) -> list:
+    """The composite admission walk. Returns [] on PASS, else the structural errors."""
+    errors = []
+
+    # (C0) the id partition — 1-99 P0, 100-199 leaf routines, 200+ composites. A composite squatting
+    # in the leaf id space would shadow a routine in every by-id lookup the brain makes.
+    rid = routine.get("id")
+    if not _is_int(rid) or rid < FIRST_COMPOSITE_ID:
+        errors.append(f"<root>.id: {rid!r} — a composite id must be >= {FIRST_COMPOSITE_ID} "
+                      f"({FIRST_ROUTINE_ID}-{FIRST_COMPOSITE_ID - 1} is the leaf-routine id space)")
+    if routine.get("type") != "composite":
+        errors.append(f"<root>.type: {routine.get('type')!r} — a body of shape {COMPOSITE_SHAPE!r} "
+                      f"requires type 'composite'")
+
+    states = body.get("states")
+    if not isinstance(states, list) or not states:
+        return errors + ["body.states must be a non-empty array"]
+    if len(states) > MAX_COMP_STATES:
+        errors.append(f"body.states: {len(states)} states exceeds the cap of {MAX_COMP_STATES}")
+    transitions = body.get("transitions")
+    if not isinstance(transitions, list) or not transitions:
+        return errors + ["body.transitions must be a non-empty array"]
+    if len(transitions) > MAX_COMP_TRANSITIONS:
+        errors.append(f"body.transitions: {len(transitions)} transitions exceeds the cap of "
+                      f"{MAX_COMP_TRANSITIONS}")
+
+    state_errors, name_to_idx = check_composite_states(states, routines_index)   # (C1)-(C4)
+    errors += state_errors
+
+    initial = body.get("initial")
+    if initial not in name_to_idx:
+        errors.append(f"body.initial: {initial!r} does not resolve to a state name")
+
+    errors += check_composite_transitions(transitions, name_to_idx)          # (C5)(C6)
+    errors += check_composite_budgets(transitions, name_to_idx)              # (C7)
+    errors += check_composite_coverage(states, transitions, name_to_idx)     # (C8)
+    errors += check_composite_tick_bound(body, routines_index)               # (C9)
+    return errors
+
+
+def walk_body_structure(routine: dict, body: dict, permitted: set, perception: set,
+                        routines_index: dict = None) -> list:
     """The shape-aware admission walk. Returns [] on PASS, else a list of structural error strings.
     Self-sufficient (does not assume the envelope layer validated the body deeply, since the
-    stdlib envelope interpreter ignores oneOf/$ref/allOf)."""
-    # (1) shape — everything below assumes RoutineScript v1.
+    stdlib envelope interpreter ignores $ref/allOf).
+
+    Two shapes live here, discriminated by body.shape: RoutineScript v1 (the flat labelled
+    step-list) and routineautomaton.v1 (the composite, ROUTINE_LIBRARY §4.5)."""
     shape = body.get("shape")
+    if shape == COMPOSITE_SHAPE:
+        return walk_composite_structure(routine, body,
+                                        routines_index if routines_index is not None
+                                        else load_routine_index())
+    # (1) shape — everything below assumes RoutineScript v1.
     if shape != SHAPE:
-        return [f"body.shape {shape!r} != required {SHAPE!r}"]
+        return [f"body.shape {shape!r} != required {SHAPE!r} (or {COMPOSITE_SHAPE!r} for a composite)"]
 
     steps = body.get("steps")
     if not isinstance(steps, list) or not steps:
@@ -605,6 +975,15 @@ def walk_body_structure(routine: dict, body: dict, permitted: set, perception: s
     milestones = body.get("milestones") or []
 
     label_to_idx, errors = _index_labels(steps)          # (2) uniqueness
+    # The id partition, enforced from the LEAF side too. It only means anything if it holds both
+    # ways: a leaf routine sitting at >= 200 would shadow a composite in every by-id lookup exactly
+    # as a composite below 200 would shadow a routine. Appended (not returned) so one id mistake
+    # never hides the rest of the report — an LLM one-shots a fix when told everything at once.
+    rid = routine.get("id")
+    if _is_int(rid) and rid >= FIRST_COMPOSITE_ID:
+        errors.append(f"<root>.id: {rid} is in the COMPOSITE id space (>= {FIRST_COMPOSITE_ID}) but "
+                      f"the body shape is {SHAPE!r} (leaf routines live in "
+                      f"{FIRST_ROUTINE_ID}-{FIRST_COMPOSITE_ID - 1})")
     errors += check_labels(steps, guards, label_to_idx)  # (2) resolution + budget
     errors += check_leaves(steps, guards, milestones, permitted, perception)  # (3)
     errors += check_params(routine, steps, guards, milestones)                # (4)
@@ -616,9 +995,14 @@ def walk_body_structure(routine: dict, body: dict, permitted: set, perception: s
 
 
 # ── Orchestration ─────────────────────────────────────────────────────────────────────────────
-def validate_routine_file(path: Path, schema: dict, permitted: set, perception: set) -> tuple:
+def validate_routine_file(path: Path, schema: dict, permitted: set, perception: set,
+                          routines_index: dict = None) -> tuple:
     """Validate one <name>.routine.json. Returns (errors, info): errors=[] on PASS; info carries the
-    informational capability/risk notes (never a failure)."""
+    informational capability/risk notes (never a failure).
+
+    `routines_index` is the id -> routine table a COMPOSITE body resolves its state refs against
+    (see load_routine_index). Optional and lazily built, so the existing 4-arg callers
+    (routine_codegen.py, routine_compile.py) keep working unchanged."""
     errors: list = []
     info: list = []
     try:
@@ -636,7 +1020,7 @@ def validate_routine_file(path: Path, schema: dict, permitted: set, perception: 
         ref_actions, ref_fields = extract_body_references(body)
         errors += check_actions(ref_actions, permitted)
         errors += check_fields(ref_fields, perception)
-        errors += walk_body_structure(routine, body, permitted, perception)
+        errors += walk_body_structure(routine, body, permitted, perception, routines_index)
         info += capability_risk_info(routine)  # (9) informational only
     elif "body" in routine:
         errors.append("<root>.body: expected an object")
@@ -661,6 +1045,10 @@ def main(argv) -> int:
     schema = _load_json(schema_path)
     permitted = load_permitted_actions()
     perception = load_perception_fields()
+    # Built ONCE from the routines home, then shared: a composite resolves its state refs (and their
+    # tick bounds) against it. Note it always indexes the HOME dir, even when explicit file paths are
+    # given — a composite's refs live in the installed catalog, not next to the file being checked.
+    routines_index = load_routine_index(rdir)
 
     # Explicit file args, else every *.routine.json in the routines home.
     args = [a for a in argv[1:] if not a.startswith("--")]
@@ -678,7 +1066,7 @@ def main(argv) -> int:
 
     n_fail = 0
     for path in targets:
-        errors, info = validate_routine_file(path, schema, permitted, perception)
+        errors, info = validate_routine_file(path, schema, permitted, perception, routines_index)
         if errors:
             n_fail += 1
             print(f"FAIL  {path.name}")
@@ -700,7 +1088,9 @@ def _valid_selftest_routine() -> dict:
     guard, a backward budgeted edge, a repeat. Its recomputed tick_bound is 2100. Each negative
     case below mutates a COPY of this so exactly one violation is injected at a time."""
     return {
-        "id": 999, "name": "selftest", "type": "coroutine", "tier": 1,
+        # id 199: the TOP of the leaf-routine space (100-199). It was 999 until the composite tier
+        # landed and made >= 200 mean "composite" — a leaf fixture may not squat there.
+        "id": 199, "name": "selftest", "type": "coroutine", "tier": 1,
         "tags": ["world"],
         "params": [
             {"name": "max_logs", "kind": "int", "doc": "count"},
@@ -736,6 +1126,111 @@ def _valid_selftest_routine() -> dict:
             ],
         },
     }
+
+
+def _valid_selftest_composite() -> dict:
+    """A minimal VALID composite (the wood_bootstrap shape): 2 states, 4 transitions, budgets on the
+    three cycle-closing arcs. Its recomputed tick_bound is 13008 against the SHIPPED leaf routines
+    (chop_tree 101 tick_bound 2100 x 6 activations + craft_planks 104 tick_bound 102 x 4)."""
+    return {
+        "id": 299, "name": "selftest_composite", "type": "composite", "tier": 2,
+        "tags": ["meta"], "params": [],
+        "doc": "self-test fixture", "risk": "reversible",
+        "capability": "game_action", "version": "1.0",
+        "body": {
+            "shape": COMPOSITE_SHAPE,
+            "tick_bound": 13008,
+            "states": [
+                {"name": "find_wood", "routine": 101, "params": [4]},
+                {"name": "make_planks", "routine": 104, "params": [8, 9, 8]},
+            ],
+            "initial": "find_wood",
+            "transitions": [
+                {"from": "find_wood", "on": "success", "to": "make_planks", "budget": 3},
+                {"from": "find_wood", "on": "fail", "to": "find_wood", "budget": 3},
+                {"from": "make_planks", "on": "fail:inv_has", "to": "find_wood", "budget": 2},
+                {"from": "make_planks", "on": "success", "to": "done"},
+            ],
+        },
+    }
+
+
+def _composite_selftest(routines_index) -> bool:
+    """The composite half of the negative self-test. Same discipline as the RoutineScript half:
+    inject ONE violation at a time into a copy of a known-good composite and assert the walk
+    rejects it with the expected message."""
+
+    def m_cycle_no_budget(r):     # (C7) the retry arc loses its budget
+        del r["body"]["transitions"][1]["budget"]
+
+    def m_unknown_routine(r):     # (C2) a state names an id nothing declares
+        r["body"]["states"][0]["routine"] = 987
+
+    def m_missing_fail_arm(r):    # (C8) make_planks stops answering the failure class
+        r["body"]["transitions"].pop(2)
+        r["body"]["tick_bound"] = 6 * 2100 + 4 * 102 - 2 * 2100   # keep ONLY (C8) violated
+
+    def m_nested_composite(r):    # (C3) a composite referencing a composite
+        r["body"]["states"][1]["routine"] = 200
+
+    def m_low_id(r):              # (C0) a composite squatting in the leaf id space
+        r["id"] = 150
+
+    def m_bad_symbol(r):          # (C6) a symbol that is not in the alphabet
+        r["body"]["transitions"][2]["on"] = "fail:teleported"
+
+    def m_bad_initial(r):         # initial names nothing
+        r["body"]["initial"] = "nowhere"
+
+    def m_dangling_to(r):         # (C5) a target that is neither a state nor a final
+        r["body"]["transitions"][0]["to"] = "make_plank"
+
+    def m_wrong_bound(r):         # (C9) declared != recomputed
+        r["body"]["tick_bound"] = 500
+
+    def m_too_many_params(r):     # (C4) more params than the executor binds
+        r["body"]["states"][1]["params"] = [8, 9, 8, 7]
+
+    cases = [
+        ("(C7) cycle-closing arc without a budget", m_cycle_no_budget, "MUST carry an integer budget >= 1"),
+        ("(C2) unknown routine ref", m_unknown_routine, "unknown routine id 987"),
+        ("(C8) state with no failure arm", m_missing_fail_arm, "no failure transition"),
+        ("(C3) composite referencing a composite (nesting)", m_nested_composite, "no nesting in v1"),
+        ("(C0) composite id below 200", m_low_id, "must be >= 200"),
+        ("(C6) symbol outside the alphabet", m_bad_symbol, "is not a transition symbol"),
+        ("(C5) initial names no state", m_bad_initial, "does not resolve to a state name"),
+        ("(C5) transition target resolves to nothing", m_dangling_to, "neither a state name nor a built-in final"),
+        ("(C9) wrong declared tick_bound", m_wrong_bound, "declared 500"),
+        ("(C4) more than 3 params", m_too_many_params, "exceeds the 3 the executor binds"),
+    ]
+
+    print("\ncomposite self-test -- routineautomaton.v1 (ROUTINE_LIBRARY §4.5):\n")
+    ok = True
+    base = _valid_selftest_composite()
+    base_errors = walk_composite_structure(base, base["body"], routines_index)
+    if base_errors:
+        ok = False
+        print("  BASELINE valid composite was UNEXPECTEDLY rejected:")
+        for e in base_errors:
+            print(f"      - {e}")
+    else:
+        print(f"  baseline valid composite: PASS (0 errors); recomputed tick_bound = "
+              f"{recompute_composite_tick_bound(base['body'], routines_index)}\n")
+
+    for desc, mutate, expect in cases:
+        r = json.loads(json.dumps(base))
+        mutate(r)
+        errs = walk_composite_structure(r, r["body"], routines_index)
+        caught = bool(errs) and any(expect in e for e in errs)
+        ok = ok and caught
+        print(f"  [{'REJECTED' if caught else 'NOT-CAUGHT'}] {desc}")
+        if errs:
+            for e in errs:
+                print(f"      - {e}{'   <-- expected' if expect in e else ''}")
+        else:
+            print("      - (no errors produced!)")
+        print()
+    return ok
 
 
 def _selftest() -> int:
@@ -812,6 +1307,13 @@ def _selftest() -> int:
         else:
             print("      - (no errors produced!)")
         print()
+
+    # The composite half. The index is the REAL one (so the leaf tick bounds are the shipped
+    # numbers), with one guaranteed composite entry so the no-nesting case does not depend on
+    # whether any composite happens to be installed.
+    comp_index = dict(load_routine_index())
+    comp_index.setdefault(200, {"name": "wood_bootstrap", "tick_bound": 0, "is_composite": True})
+    ok = _composite_selftest(comp_index) and ok
 
     print("SELF-TEST", "PASS" if ok else "FAIL")
     return 0 if ok else 1

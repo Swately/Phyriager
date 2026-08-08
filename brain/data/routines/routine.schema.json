@@ -177,6 +177,49 @@
         "map_range": { "type": "integer", "minimum": 0, "maximum": 24 }
       }
     },
+    "comp_state_name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,22}$",
+      "description": "COMPOSITE state name (routineautomaton.v1). Unique within the composite; all transition endpoints are names, NEVER indices. <=23 chars so it fits the POD char[24] (+NUL)."
+    },
+    "comp_state": {
+      "type": "object",
+      "required": ["name", "routine"],
+      "additionalProperties": false,
+      "description": "One COMPOSITE state = one fully-bound leaf-routine invocation. `routine` must resolve to an installed *.routine.json id or a hand-written P0 script (1-4), and may NOT be another composite (no nesting in v1 — validator-enforced, loud).",
+      "properties": {
+        "name": { "$ref": "#/$defs/comp_state_name" },
+        "routine": { "type": "integer", "minimum": 1, "description": "The leaf routine id this state runs." },
+        "params": {
+          "type": "array",
+          "maxItems": 3,
+          "items": { "type": "number" },
+          "description": "p0/p1/p2 for the sub-routine run. At most 3: the executor binds exactly three param slots (ROUTINE_LIBRARY §6's declared ceiling)."
+        },
+        "doc": { "type": "string" }
+      }
+    },
+    "comp_transition": {
+      "type": "object",
+      "required": ["from", "on", "to"],
+      "additionalProperties": false,
+      "description": "The operator's triple [current],[symbol],[next]. `budget` is REQUIRED on any arc that can close a cycle (self-loop, or a target that can reach the source again) — the executor's deadlock-abort lifted one level.",
+      "properties": {
+        "from": { "$ref": "#/$defs/comp_state_name" },
+        "on": {
+          "type": "string",
+          "pattern": "^(success|fail|fail:[a-z][a-z0-9_]*)$",
+          "description": "The alphabet: 'success' | 'fail' (any failure) | 'fail:<gate_kind>' where gate_kind is a GateKind from the perception vocabulary (e.g. fail:inv_has). Matching is by SPECIFICITY: a fail:<gate> arm is tried before a plain fail arm."
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,22}$",
+          "description": "A state name, or one of the built-in finals 'done' / 'abort'."
+        },
+        "budget": { "type": "integer", "minimum": 1, "maximum": 255, "description": "Per-activation fire count. Filled once at start and never reset mid-run; exhaustion ends the automaton Abort why=\"budget\"." },
+        "doc": { "type": "string" }
+      }
+    },
     "step": {
       "type": "object",
       "required": ["label", "timeout_ticks", "success"],
@@ -245,7 +288,7 @@
     "type": {
       "type": "string",
       "enum": ["primitive", "coroutine", "composite", "operator"],
-      "description": "Executor family: primitive=ToolRegistry tool; coroutine=MotionCatalog script; composite=WorldGraph goal/obtain plan; operator=OperatorInbox meta op (COCKPIT §3.2)."
+      "description": "Executor family: primitive=ToolRegistry tool; coroutine=MotionCatalog script; composite=the routineautomaton.v1 automaton-of-routines (ROUTINE_LIBRARY §4.5 — requires body.shape 'routineautomaton.v1' and an id >= 200); operator=OperatorInbox meta op (COCKPIT §3.2)."
     },
     "tier": {
       "type": "integer",
@@ -304,16 +347,36 @@
     },
     "body": {
       "type": "object",
-      "required": ["shape", "steps", "tick_bound"],
-      "additionalProperties": false,
-      "description": "The RoutineScript v1 automaton: a flat labelled step-list (ROUTINE_AUTOMATA §5 decision).",
-      "properties": {
-        "shape":      { "const": "routinescript.v1" },
-        "tick_bound": { "type": "integer", "minimum": 1, "maximum": 6000, "description": "Author-declared worst-case brain-tick bound; the validator RECOMPUTES (segment-charging) and rejects on mismatch. 6000 = 5 min @20Hz." },
-        "milestones": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/milestone" } },
-        "guards":     { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/guard" } },
-        "steps":      { "type": "array", "minItems": 1, "maxItems": 24, "items": { "$ref": "#/$defs/step" } }
-      }
+      "required": ["shape"],
+      "description": "The automaton. A discriminated union over `shape`: 'routinescript.v1' = the flat labelled step-list that generalises MotionScript (ROUTINE_AUTOMATA §5 decision); 'routineautomaton.v1' = the COMPOSITE (ROUTINE_LIBRARY §4.5), the same DFA notation one level up with routines as states and typed completion records as the alphabet.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["shape", "steps", "tick_bound"],
+          "additionalProperties": false,
+          "description": "RoutineScript v1 — a flat labelled step-list.",
+          "properties": {
+            "shape":      { "const": "routinescript.v1" },
+            "tick_bound": { "type": "integer", "minimum": 1, "maximum": 6000, "description": "Author-declared worst-case brain-tick bound; the validator RECOMPUTES (segment-charging) and rejects on mismatch. 6000 = 5 min @20Hz." },
+            "milestones": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/milestone" } },
+            "guards":     { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/guard" } },
+            "steps":      { "type": "array", "minItems": 1, "maxItems": 24, "items": { "$ref": "#/$defs/step" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["shape", "states", "initial", "transitions", "tick_bound"],
+          "additionalProperties": false,
+          "description": "routineautomaton.v1 — the COMPOSITE. States are ROUTINES; the alphabet is the R2 typed completion record; behaviour is triples [from],[on],[to]. `done`/`abort` are the built-in finals. Every arc that can close a cycle carries a budget (validator-enforced) — that is what bounds the automaton and what makes tick_bound sound. v1 is FLAT: a state may not name another composite.",
+          "properties": {
+            "shape":      { "const": "routineautomaton.v1" },
+            "tick_bound": { "type": "integer", "minimum": 1, "maximum": 60000, "description": "Author-declared worst-case brain-tick bound. The validator RECOMPUTES it as the sum over states of (1 + the budgets of the transitions INTO the state) x the referenced routine's own tick_bound, and rejects on mismatch." },
+            "initial":    { "$ref": "#/$defs/comp_state_name" },
+            "states":     { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/comp_state" } },
+            "transitions": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/comp_transition" } }
+          }
+        }
+      ]
     },
     "_note": {
       "type": "string",
