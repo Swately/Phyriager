@@ -54,6 +54,7 @@
 #                    [--inbox FILE] [--control-token FILE]
 #
 import argparse
+import collections
 import sys as _sys, os as _os
 # <root>/tools — the parent of this file's dir. It is both the import root for phyriager_paths
 # and the home of the Python toolchain the /routines endpoint shells out to (validate_routine.py,
@@ -702,6 +703,99 @@ def compose_agent_briefing(perc, tail, events, since_tick):
     }
 
 
+# ── /trace.json — the movement trace (operator 2026-08-09: falls/speed/stalls) ────────────────
+# The player LLM saw "moved A→B" but could not deduce the bot FELL INTO A HOLE mid-travel
+# (peaceful hp regen hid the damage dip). The bridge samples position every 0.5 s into a ring
+# (~20 min, temporal by design) and serves the ANALYSIS, not just the points: falls (fast large
+# -dy), per-segment speed, motionless windows. Zero brain change; the ring restarts with the
+# bridge (declared).
+class TraceRing:
+    kPeriod = 0.5           # seconds between samples
+    kMax = 2400             # ~20 minutes of history
+
+    def __init__(self, sources):
+        self.sources = sources
+        self.buf = collections.deque(maxlen=self.kMax)
+        self.lock = threading.Lock()
+        t = threading.Thread(target=self._loop, daemon=True)
+        t.start()
+
+    def _loop(self):
+        while True:
+            try:
+                p = self.sources.perception()
+                if p:
+                    with self.lock:
+                        self.buf.append((p['t'], p['pos']['x'], p['pos']['y'], p['pos']['z'],
+                                         time.time()))
+            except Exception:
+                pass
+            time.sleep(self.kPeriod)
+
+    def analyze(self, since_tick):
+        with self.lock:
+            pts = [s for s in self.buf if s[0] > since_tick]
+        events = []
+        fall_dy = 0.0
+        fall_start = None
+        stall_start = None
+        total_horiz = 0.0
+        for i in range(1, len(pts)):
+            t0, x0, y0, z0, _ = pts[i - 1]
+            t1, x1, y1, z1, _ = pts[i]
+            dy = y1 - y0
+            horiz = math.sqrt((x1 - x0) ** 2 + (z1 - z0) ** 2)
+            total_horiz += horiz
+            # FALL: fast sustained descent (>= 1.5 blocks per 0.5 s sample) accumulated until it stops.
+            if dy <= -1.5:
+                if fall_start is None:
+                    fall_start = pts[i - 1]
+                fall_dy += dy
+            elif fall_start is not None:
+                if fall_dy <= -3.0:
+                    events.append({'event': 'fall', 'dy': round(fall_dy, 1), 't': fall_start[0],
+                                   'at': {'x': round(fall_start[1], 1), 'y': round(fall_start[2], 1),
+                                          'z': round(fall_start[3], 1)},
+                                   'landed_y': round(y0, 1)})
+                fall_start = None
+                fall_dy = 0.0
+            # STALL: motionless (< 0.05 blocks horiz per sample) for >= 5 s.
+            if horiz < 0.05 and abs(dy) < 0.05:
+                if stall_start is None:
+                    stall_start = pts[i - 1]
+            elif stall_start is not None:
+                dur_ticks = t0 - stall_start[0]
+                if dur_ticks >= 100:   # >= 5 s of game ticks
+                    events.append({'event': 'stall', 'from_t': stall_start[0], 'to_t': t0,
+                                   'seconds': round(dur_ticks / 20.0, 1),
+                                   'at': {'x': round(stall_start[1], 1), 'y': round(stall_start[2], 1),
+                                          'z': round(stall_start[3], 1)}})
+                stall_start = None
+        if stall_start is not None and pts:
+            dur_ticks = pts[-1][0] - stall_start[0]
+            if dur_ticks >= 100:
+                events.append({'event': 'stall', 'from_t': stall_start[0], 'to_t': pts[-1][0],
+                               'seconds': round(dur_ticks / 20.0, 1), 'ongoing': True,
+                               'at': {'x': round(stall_start[1], 1), 'y': round(stall_start[2], 1),
+                                      'z': round(stall_start[3], 1)}})
+        n = len(pts)
+        span_s = (pts[-1][0] - pts[0][0]) / 20.0 if n >= 2 else 0.0
+        return {
+            'ok': True,
+            'samples': n,
+            'span_seconds': round(span_s, 1),
+            'net_displacement': round(math.sqrt((pts[-1][1] - pts[0][1]) ** 2
+                                                + (pts[-1][3] - pts[0][3]) ** 2), 1) if n >= 2 else 0.0,
+            'path_length': round(total_horiz, 1),
+            'avg_speed_bps': round(total_horiz / span_s, 2) if span_s > 0 else 0.0,
+            'y_now': round(pts[-1][2], 1) if n else None,
+            'y_min': round(min(p[2] for p in pts), 1) if n else None,
+            'events': events,
+            'points': [{'t': p[0], 'x': round(p[1], 1), 'y': round(p[2], 1), 'z': round(p[3], 1)}
+                       for p in pts[::4]][-80:],   # decimated tail for the LLM's own eyeballing
+        }
+
+
 # ── frame.v1 reader + minimal stdlib PNG encoder ───────────────────────────────
 class FrameReader:
     def __init__(self):
@@ -1199,6 +1293,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     sources = None          # set on the server instance
     state_dir = None
+    trace = None            # the movement TraceRing (set in main; /trace.json analysis)
     routines_dir = None     # COCKPIT P1: brain/data/routines (the *.routine.json catalog)
     inbox_path = None       # COCKPIT P3: state/operator_inbox.jsonl (the ONE file this bridge writes)
     outbox_path = None      # COCKPIT P3: state/operator_outbox.jsonl (ack tail, read-only)
@@ -1320,6 +1415,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_agent()
         if path == '/lessons.json':
             return self._serve_lessons()
+        if path == '/trace.json':
+            qs = self.path.split('?', 1)[1] if '?' in self.path else ''
+            tsince = 0
+            for part in qs.split('&'):
+                if part.startswith('since='):
+                    try: tsince = int(part[6:])
+                    except ValueError: pass
+            try:
+                return self._json_reply(200, Handler.trace.analyze(tsince) if Handler.trace
+                                        else {'ok': False, 'reason': 'trace ring not started'})
+            except Exception as e:
+                return self._json_reply(200, {'ok': False, 'reason': 'trace error: %s' % e})
         if path == '/items.json':
             # Player-audit #1: THE authoring blocker — craft gates key on numeric ids with no
             # name→id map anywhere. Serve the canonical tables both ways.
@@ -2061,6 +2168,7 @@ def main(argv=None):
         sys.stderr.write("[bridge] WARNING: SHM attach is Windows-only; telemetry/mind/digest still served.\n")
 
     Handler.sources = Sources(args)
+    Handler.trace = TraceRing(Handler.sources)   # movement trace sampler (0.5 s ring, /trace.json)
     Handler.state_dir = args.state_dir
     Handler.routines_dir = args.routines_dir
     Handler.inbox_path = args.inbox
