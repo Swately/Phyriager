@@ -408,19 +408,20 @@ static void test_dig_through_stone_wall() {
 // DIG half: UNKNOWN is never a dig node. Re-pinned with a 3-cell gap (beyond every jump shape,
 // landing 4 away) — no walk, no jump, no dig → no path.
 static void test_no_dig_unknown_wall() {
-    std::puts("--- T14: UNKNOWN 3-block gap → no dig path (honesty; 2-gap is now jumpable) ---");
+    std::puts("--- T14: UNKNOWN 4-block gap → no dig path (honesty; ≤3-gap is now jumpable) ---");
     local_nav_set_pick_tier(1);
     {
         shm::LocalMapPayload m = make_empty_map(0, 0, 0);
         set_walkable(m, kA, kA, kA);
-        // (kA+1..kA+3, kA, kA) intentionally NOT set → UNKNOWN (raw=0): a 3-cell section is
-        // beyond jump-gap (1) and jump-gap-2 (2), and provides no dig edge (byte 0 → skipped).
-        set_walkable(m, kA + 4, kA, kA);
+        // (kA+1..kA+4, kA, kA) intentionally NOT set → UNKNOWN (raw=0): a 4-cell section is the
+        // PERMANENT boundary — beyond the vanilla max sprint jump (jump-gap-3, landing 4 out),
+        // so no jump shape can ever cross it, and byte 0 provides no dig edge (D-13).
+        set_walkable(m, kA + 5, kA, kA);
         const float ax = kA + 0.5f, ay = kA, az = kA + 0.5f;
-        const float gx = kA + 4 + 0.5f, gy = kA, gz = kA + 0.5f;
+        const float gx = kA + 5 + 0.5f, gy = kA, gz = kA + 0.5f;
         const NavResult r = local_nav(m, ax, ay, az, gx, gy, gz, s_arena);
         std::printf("  T14 has_path=%d obstruction=%d\n", r.has_path, static_cast<int>(r.obstruction));
-        check(!r.has_path, "T14: 3-block UNKNOWN gap → no walk/jump/dig edge → no path (D-13 honesty)");
+        check(!r.has_path, "T14: 4-block UNKNOWN gap → no walk/jump/dig edge → no path (D-13 honesty)");
 
         // The AMENDMENT itself, pinned: the SAME shape one cell narrower (2-gap, landing 3 away)
         // now routes via the sprint jump — the exact capability obstacle course 4 demanded.
@@ -1222,9 +1223,33 @@ static void test_obstacle_course_jump_pads() {
     local_nav_set_pick_tier(1);
 }
 
+// ── OBSTACLE COURSE 5 repro (2026-08-08 live): PRECISION jump course — max sprint jumps ──
+// Probed live: platform z4-5 (x -4..1) + finger (-2,6)(-2,7); THREE-gap max jump to the 1×1
+// pad (-2,11); then 1×1 pads (2,13) and (0,17); landing z19-20. The live goto reported
+// no-path from (-1,4) — this pins whichever piece is missing.
+static void test_obstacle_course_precision() {
+    std::puts("--- OC5: precision course (3-gap max jump + 1x1 pads) ---");
+    shm::LocalMapPayload m = make_empty_map(-1 - kA, -56 - kA, 4 - kA);
+    auto W = [&](int x, int z) { set_walkable(m, kA + (x + 1), kA, kA + (z - 4)); };
+    for (int x = -4; x <= 1; ++x) { W(x, 4); W(x, 5); }
+    W(-2, 6); W(-2, 7);
+    W(-2, 11); W(2, 13); W(0, 17);
+    for (int x = -5; x <= 2; ++x) { W(x, 19); W(x, 20); }
+    local_nav_set_pick_tier(0);
+    const NavResult r = local_nav(m, -0.687f, -56.0f, 4.3f, 0.0f, -56.0f, 19.0f, s_arena);
+    std::printf("  OC5 has_path=%d obs=%d step=(%.1f,%.1f,%.1f) block=(%d,%d,%d)\n",
+                r.has_path, static_cast<int>(r.obstruction),
+                static_cast<double>(r.step_x), static_cast<double>(r.step_y),
+                static_cast<double>(r.step_z),
+                static_cast<int>(r.block_x), static_cast<int>(r.block_y), static_cast<int>(r.block_z));
+    check(r.has_path, "OC5a: the precision course routes (jump-gap-3 reaches pad 1)");
+    local_nav_set_pick_tier(1);
+}
+
 int main() {
     std::puts("=== voyager_localnav_test (Foundation B1a — LocalNav path analysis) ===");
 
+    test_obstacle_course_precision();
     test_obstacle_course_jump_pads();
     test_obstacle_course_live_replay();
     test_obstacle_course_zigzag();

@@ -54,6 +54,9 @@ constexpr float kCostJumpUp  = 4.5f;
 // every dig, so free walk detours always win when they exist.
 constexpr float kCostJump2   = 5.5f;          // cardinal, TWO open gap cells, landing 3 away (sprint)
 constexpr float kCostJumpDg  = 5.0f;          // diagonal (±2,±2) over the mid diagonal cell (sprint)
+constexpr float kCostJump3   = 7.0f;          // cardinal, THREE open gap cells, landing 4 away — the
+                                              // vanilla MAX sprint jump (obstacle course 5); costliest
+                                              // jump, still under every dig
 constexpr float kHazardMalus = 4.0f;          // safety margin: entering a cell adjacent to LAVA costs more
 
 // ── Dig-cost model (relative; the mod owns exact timing via getDestroyProgress) ─────────────
@@ -385,6 +388,17 @@ void build_graph(const LocalMapPayload& map) noexcept {
                         const bool mid2_clear = !is_solid_blocking(cell_cat(map, mx2, c.y + 1, mz2));
                         if (mid2_gap && mid2_clear && walkable(map, lx3, c.y, lz3))
                             link(ni, map, lx3, c.y, lz3, kCostJump2);
+                        // Jump-gap-3 (obstacle course 5) — THREE open gap cells, landing 4 away:
+                        // the vanilla MAXIMUM sprint jump. All three mid columns flight-clear;
+                        // only tried when neither shorter landing existed.
+                        else if (mid2_gap && mid2_clear) {
+                            const int mx3 = c.x + 3 * kDX[d], mz3 = c.z + 3 * kDZ[d];
+                            const int lx4 = c.x + 4 * kDX[d], lz4 = c.z + 4 * kDZ[d];
+                            const bool mid3_gap   = !walkable(map, mx3, c.y, mz3) && passable(map, mx3, c.y, mz3);
+                            const bool mid3_clear = !is_solid_blocking(cell_cat(map, mx3, c.y + 1, mz3));
+                            if (mid3_gap && mid3_clear && walkable(map, lx4, c.y, lz4))
+                                link(ni, map, lx4, c.y, lz4, kCostJump3);
+                        }
                     }
                 }
 
@@ -722,6 +736,50 @@ NavResult local_nav(const sh::LocalMapPayload& map, float ax, float ay, float az
                                    arena, s_path, &path_len) && path_len >= 1u) {
             fill_step_from_path(map, path_len, r);   // a path toward the goal exists → take it
             return r;
+        }
+    }
+
+    // ── PF1 PARTIAL COMMITMENT (obstacle course 5, 2026-08-08) ────────────────────────────────
+    // The exact-frontier A* failed: the node nearest the goal lives in an UNREACHABLE component
+    // (severed terrain — e.g. course legs beyond every jump shape). The old behavior froze at
+    // the start ("no path" with the goal 15 blocks of walkable progress away). Advance anyway:
+    // flood the REACHABLE component from the agent, path to ITS node nearest the goal, and let
+    // the agent walk every leg physics allows. When it arrives there, the next replan finds
+    // best == its own cell and falls through to the honest boundary diagnosis. This is the
+    // primitive form of PF1's commitment ladder (PATHFINDING_MASTER_PLAN §3).
+    {
+        std::uint32_t nvis = 0u;
+        phyriad::search::bfs(s_graph, start_node, phyriad::search::kInvalidNode, arena, s_path, &nvis);
+        if (nvis > 1u) {
+            const int cglx2 = glx < 0 ? 0 : glx >= lm::kSide ? lm::kSide - 1 : glx;
+            const int cglz2 = glz < 0 ? 0 : glz >= lm::kSide ? lm::kSide - 1 : glz;
+            float best_d2 = 1e30f;
+            phyriad::search::NodeId best = phyriad::search::kInvalidNode;
+            for (std::uint32_t i = 0; i < nvis; ++i) {
+                const phyriad::search::NodeId v = s_path[i];
+                if (v == start_node) continue;
+                const LC vc = coord_of(static_cast<int>(s_graph.node(v).cell));
+                const float dx2 = static_cast<float>(cglx2 - vc.x);
+                const float dz2 = static_cast<float>(cglz2 - vc.z);
+                const float d2v = dx2 * dx2 + dz2 * dz2;
+                if (d2v < best_d2) { best_d2 = d2v; best = v; }
+            }
+            // Commit only on REAL progress (≥2.5 blocks closer to the goal). Marginal flank
+            // cells must NOT rob the boundary diagnosis (T4/T5: Recovery needs Wall/Gap verdicts
+            // AT the obstacle); multi-leg advances (whole course sections) clear this easily.
+            const float sdx = static_cast<float>(cglx2 - alx), sdz = static_cast<float>(cglz2 - alz);
+            const float sd  = std::sqrt(sdx * sdx + sdz * sdz);
+            if (best != phyriad::search::kInvalidNode
+                && std::sqrt(best_d2) <= sd - 2.5f) {
+                const LC bc = coord_of(static_cast<int>(s_graph.node(best).cell));
+                ACtx pctx{ &s_graph, bc.x, bc.y, bc.z };
+                std::uint32_t plen = 0u;
+                if (phyriad::search::astar(s_graph, start_node, best, wfn, hfn, &pctx,
+                                           arena, s_path, &plen) && plen >= 1u) {
+                    fill_step_from_path(map, plen, r);
+                    return r;
+                }
+            }
         }
     }
 

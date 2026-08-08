@@ -46,6 +46,7 @@ public class PhyriagerClient implements ClientModInitializer {
 
     private static boolean wasDriving    = false;
     private static float   scanPhase     = 0.0f;   // drives the look-around sweep while stepping far
+    private static boolean wasAirborneCmd = false; // landing-brake edge detector (commanded flight)
 
     // BUILD-C: de-dupe for PLACE — track the last cmdSeq for which we fired keyUse so that a
     // single brain command (one seq) places exactly one block even though the client runs at 20 Hz
@@ -264,6 +265,19 @@ public class PhyriagerClient implements ClientModInitializer {
                 // vanilla parkour move is run-to-the-lip-then-jump: press jump ONLY once the
                 // support under the point ~0.45 ahead (toward the target) is gone. Collision-hop
                 // (step-up at a wall) and swimming keep the old immediate jump.
+                // LANDING BRAKE (obstacle course 5): touching down from a commanded flight with
+                // forward+sprint still held slides the body across a 1x1 pad and off its far
+                // edge (sprint momentum ~0.3 blocks/tick). On the touchdown tick, release
+                // forward+sprint for one tick — the next command re-aligns and continues.
+                final boolean touchdown = Voyager.cmdJump && p.onGround() && wasAirborneCmd;
+                wasAirborneCmd = Voyager.cmdJump && !p.onGround();
+                if (touchdown) {
+                    keyForward.setDown(false);
+                    keySprint.setDown(false);
+                    keyJump.setDown(false);
+                    keyAttack.setDown(false);
+                    return;
+                }
                 boolean lipJump = false;
                 if (Voyager.cmdJump && aligned && p.onGround() && dist > 1e-3) {
                     final double inx = dx / dist, inz = dz / dist;
