@@ -1,6 +1,43 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
-## LATEST (2026-08-08/09 — THE REAL TEST IS RUNNING: a player LLM pursues the IRON PICKAXE)
+## LATEST (2026-08-08 night close — ROUND CYCLE STOPPED → SUPERFLAT OBSTACLE-COURSE PHASE)
+
+**Where we are:** the operator ended the round cycle after round 3 ("nos detenemos... hare
+pruebas unitarias de lo basico"). The server world was switched to a FRESH SUPERFLAT
+(`flat_course`, level-type flat, peaceful; old `world/` preserved untouched + properties backup
+`.bak-preflat` on the LXC). Verified live: server Done 0.543s; Phyriager logged in at
+(10.5, **-60.0**, 6.5) plains, fresh playerdata (EMPTY inventory), tick ~2470; **manual mode
+crossed the world switch with zero re-sends** (standing_toggles.json persistence works). The
+operator will build simple in-game obstacles = unit tests of the basics; the next session
+plays/verifies them channel-by-channel.
+
+**The night's verified knowledge (rounds 2-3, all first-hand or player-quoted evidence):**
+1. **F_USE split verdict:** equip half FIXED (0x10 default in compile/codegen/MLG builtins,
+   commit ee6eedb; proven live — gear[0]=dirt in mainhand). Place half **STILL DEAD**: 1/3/11
+   dirt, two locations, item in hand, ZERO decrements, trace net 0.0. Fault is downstream of
+   equip: the client PLACE branch or the use-pulse delivery. #1 build item; the flat world is
+   the ideal debug bench (place against a wall face while standing — no jump timing needed).
+2. **F_ATTACK+F_MOVE cannot share a step** (round 3's biggest find): F_MOVE re-aims every tick
+   and re-aiming RESTARTS block-break progress. Proven by controlled pair dig_level (move-aimed,
+   3→3 dirt) vs dig_yaw (literal yaw, 3→4). chop_at(122)/chop_tree(101)/mine_at(125)/
+   stair_up(127) are ALL mis-built this way = why 3 rounds never obtained a log. Re-author
+   aim-then-move; needs act.yaw/pitch PARAMETERIZABLE (today literal-only).
+3. Ledge guard shipped (viability veto at command emission, plan §4.6) — but commanded jumps
+   are EXEMPT and a hop chain still took a -25.2 fall near the ravine. Tighten: hop landing
+   column check. Range raised (cruise 16 / explore 24 = kRMax; nodes 16384). Toggle
+   persistence shipped. Enum APPEND rule enforced (y_above/y_below at END, bytes 22/23).
+4. Completion records need **counters** (blocks broken, placements) — one integer would have
+   collapsed a 3-round misdiagnosis. Also the v1 mislabel (abort echoes wrong gate) keeps
+   biting (InvLacks with have=11).
+5. Routines 129-133 (cut_stair/place_probe/dig_level/dig_yaw/escape_east) installed; 26
+   lessons total; obtain_test (h) fails PRE-EXISTING (clean-HEAD verified, auto-layer only).
+
+**Build queue for the course phase:** F_USE place path (+counters) → yaw/pitch params +
+re-author the 4 mining routines → hop-exemption tightening + hp-priced drops → obtain (h).
+Commits this stretch: ee6eedb (fix package), 8c56c7e (plan §4.6 + audit), night_audit_state
+entries 3-6. Night-audit wakeup loop: STOP it at next fire (cycle ended).
+
+## (superseded) 2026-08-08/09 — THE REAL TEST WAS RUNNING: a player LLM pursued the IRON PICKAXE
 
 **Pre-flight fixes shipped 621c7da + deployed (brain PID 12340):** dig AIM now targets block
 CENTER at the three aim sites (step_y stays base-y — it anchors jump compares; a blanket +0.5
