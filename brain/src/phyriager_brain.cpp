@@ -1366,6 +1366,10 @@ int main() {
                 return true;
             }
             follow_step(nr, ctx.command);                        // dig_step → attack/has_move=0/hold=0x40; else walk
+            // PF0.3 (PATHFINDING_MASTER_PLAN): follow_step's jump compares ABSOLUTE step_y > 0.4 —
+            // always true in the overworld (the long-standing bug). World-y override, same as the
+            // B1 main site; this was one of the two call sites still holding jump permanently.
+            if (!nr.dig_step) ctx.command.jump = (nr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;
             if (loop_n % 40 == 0) {   // DIGNAV-DIAG: why isn't the descend digging down? measure, don't guess.
                 const int S = sh::localmap::kSide;
                 const int dlx = static_cast<int>(std::floor(ctx.perception.px)) - lm_snapshot.origin_x;
@@ -2151,6 +2155,9 @@ int main() {
                         }
                         if (nr.has_path) {
                             follow_step(nr, ctx.command);             // dig_step → attack/hold=0x40; else walk
+                            // PF0.3: world-y jump override (see the B1 main site) — the second
+                            // uncorrected call site of follow_step's absolute-step_y jump bug.
+                            if (!nr.dig_step) ctx.command.jump = (nr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;
                             if (ctx.command.attack && ctx.command.has_move == 0u) {
                                 const double ex = ctx.perception.px, ey = ctx.perception.py + 1.6, ez = ctx.perception.pz;
                                 const double ddx = nr.step_x - ex, ddy = nr.step_y - ey, ddz = nr.step_z - ez;
@@ -2419,10 +2426,18 @@ int main() {
         }
 
         if (ctx.command_dirty) {
-            ctx.command.map_range = 12u;   // FR-WORLDMODEL B0 (TEMP drive = localmap::kRDefault): fixed radius
-                                           // so the mod LoS-fills the honest 3-D localmap for live validation.
-                                           // Pure perception, no behaviour change. B1/nav makes this dynamic
-                                           // (combat≈6 / explore≈20-24) and replaces this line.
+            // PF0.1 (PATHFINDING_MASTER_PLAN): dynamic spatial attention — the knob the ABI always
+            // advertised, finally driven. The mod refreshes R<=8 at full 20 Hz and R>8 at 2.5 Hz
+            // (LOCALMAP_SLOW_EVERY), so: threat/survival -> R=8 buys an 8x fresher map exactly when
+            // reaction time matters; exploring -> R=20 buys horizon (2.5 Hz is fine while roaming);
+            // cruise -> the old 12. Node-cap guard: R=20 is 41^3 = 68,921 cells; kNavMaxNodes 8192
+            // caps the GRAPH, not the map — nav_walk is printed by the B1 path for the measurement
+            // the plan requires before ever going to R=24.
+            const bool threat_now = reflex_overriding || survival_overriding
+                                 || (bb.threat_urgency > 0.0f);
+            ctx.command.map_range = threat_now       ? 8u
+                                  : ctx.has_explore  ? 20u
+                                  :                    12u;
             // FR-WORLDMODEL B2: pickaxe-in-hand for mining. When attacking (mining) and NOT under a
             // survival hold (which already chose a sword/food/block slot), request the BEST pickaxe in
             // hand via the 0x40 signal — the mod equips it from ANYWHERE (full inventory, not just the

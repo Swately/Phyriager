@@ -692,9 +692,16 @@ public final class Voyager {
             ic++;
         }
 
-        String biome = lvl.getBiome(feet).getRegisteredName();   // "minecraft:desert"
-        final int colon = biome.indexOf(':');
-        if (colon >= 0) biome = biome.substring(colon + 1);      // → "desert"
+        // Honesty fix (2026-08-07, leak #1): biome is GATED like time-of-day two lines away — a
+        // vanilla player without F3 reads the biome from what they SEE (sky, surface). Under sky →
+        // known; sealed underground → empty (unknown). The old ungated publish was a live leak
+        // against the doctrine (found by the nav-stack survey).
+        String biome = "";
+        if (lvl.canSeeSky(feet)) {
+            biome = lvl.getBiome(feet).getRegisteredName();      // "minecraft:desert"
+            final int colon = biome.indexOf(':');
+            if (colon >= 0) biome = biome.substring(colon + 1);  // → "desert"
+        }
 
         castVision(p, lvl);          // the FOV sight fan: depth + surface per direction
         packVitals(p, lvl, feet);    // honest HUD / proprioception
@@ -1248,13 +1255,15 @@ public final class Voyager {
                     }
 
                     final byte cell = (byte) (cat | (walkable ? (LM_WALKABLE & 0xFF) : 0));
-                    if (cell == 0) continue;  // plain air, not walkable → leave UNKNOWN (skip the LoS test)
+                    if (cell == 0) continue;  // plain air, not walkable → leave UNKNOWN
 
-                    // Honesty gate: only publish a cell the player can actually SEE (LoS raycast — the
-                    // honesty boundary, no X-ray). FR-HONESTVISION: NO light gate — a player at max gamma
-                    // navigates dim caves, so LoS-regardless-of-light is parity, not cheating.
-                    // mp is at (wx,wy,wz) here (restored after the walkable probe).
-                    if (!seen(lvl, p, eye, cellPassable, mp)) continue;
+                    // TERRAIN DOCTRINE AMENDED (operator decision 2026-08-07, PATHFINDING_MASTER_PLAN
+                    // §4 option c): the localmap is FULL LOADED-CHUNK TERRAIN — Baritone parity, no LoS
+                    // cull. The research verified full-column reading is load-bearing in the field's
+                    // best pathfinder ("pathThroughCachedOnly ... Never turn this on"). The LoS gate
+                    // (`seen()`) remains the rule for the PERCEPTION streams (vision fan, entities,
+                    // interactables, CAP_TABLE) — terrain is navigation substrate; percepts stay honest.
+                    // FR-HONESTVISION's no-light-gate rule is unchanged (true light still disclosed).
 
                     final int idx = (ly * LM_SIDE + lz) * LM_SIDE + lx;
                     lmBuf.put(idx, cell);
@@ -1363,10 +1372,13 @@ public final class Voyager {
         // The organic-craft facility (tryCraft case 3) PLACES the item as a block, consuming
         // it from inventory — so the item-loop above no longer sets CAP_TABLE.  A placed table
         // within reach is genuinely accessible (honest: same block the agent is standing at).
-        // Reuses findTableNear (already used in tryCraft for 3x3 recipes), radius 4 = same.
+        // Honesty fix (2026-08-07, leak #2): the box scan gained the SAME seen() LoS gate the
+        // interactables use — a table sealed inside a wall no longer sets the bit (found by the
+        // nav-stack survey; the scan was the one percept reading through walls).
         if ((c & CAP_TABLE) == 0) {
             final Level lvl = (Level) p.level();
-            if (findTableNear(lvl, p.blockPosition(), 4) != null) c |= CAP_TABLE;
+            final BlockPos tbl = findTableNear(lvl, p.blockPosition(), 4);
+            if (tbl != null && seen(lvl, p, p.getEyePosition(), false, tbl)) c |= CAP_TABLE;
         }
         return c;
     }
