@@ -52,10 +52,25 @@ level renders in the cockpit; hand-rolled SVG state diagrams queued (no external
 **MANUAL DISCIPLINE:** every brain redeploy now re-arms manual seconds after restart (the
 operator reads the log clean; cps 0.0 / yvar 0.0 is the stillness proof, say = frozen label).
 
-**NEXT:** the composite automaton (validator/codegen for routineautomaton.v1 → brain executor
-over the ScriptRequest slot consuming completion records → cockpit state-diagram rendering for
-BOTH levels) → PF1 NavProgram → PF3 nav channel. llm_router fixed (f55ff39); operator_loop
-merged (9d70032) — real-model run still needs ANTHROPIC_API_KEY on the OMEN.
+**LLM AUTHORING LOOP designed (§4.7, commit 2b3b6b3) + TWO WORKTREE AGENTS IN FLIGHT:**
+- Agent LOADER (brain+tools lane): tools/routine_compile.py (JSON→.routine.bin = header 'BNTR'
+  v1 + MotionScriptDef POD bytes; offsets from a gen_routine_offsets.cpp offsetof dump — the
+  gen_offsets.cpp pattern), motionscript::load_routine_bin + scan_routine_bins (refuse-loud
+  header, id>=100 only, replace-by-id, idle-only rescan ~30 s), voyager_routinebin_test with the
+  BYTE-PARITY gate (C++ dump is the reference; Python must memcmp-match).
+- Agent BRIDGE (bridge.py lane): GET /schema.json (the whole authoring contract: schema +
+  registries + 2 examples + params_model notes) + POST /routines (token-gated, validator
+  subprocess, surgical error report IN the response, dry_run/replace flows, id<100 rejected).
+- MERGE PLAN on their return: verify first-hand (parity quote, endpoint exchanges), merge both,
+  deploy brain+bridge+tools (validate_routine.py/phyriager_paths.py/routine_compile.py must land
+  in OMEN tools/ — the endpoint 503s without them), then the LIVE authoring demo: POST a new
+  routine over HTTP → hot-load → run → completion record, no recompile, no human.
+
+**NEXT after the merge:** the composite automaton executor (routineautomaton.v1 — blocked on the
+loader landing, composites hot-load the same way) → cockpit state-diagram SVG (both levels;
+needs the body served — the bridge agent's endpoints open that door) → PF1 NavProgram → PF3.
+llm_router fixed (f55ff39); operator_loop merged (9d70032) — real-model run still needs
+ANTHROPIC_API_KEY on the OMEN.
 
 **Stamped:** 2026-08-06 night (Mexico City). This file is the live thread carrier
 (MENTAL_SNAPSHOT_PROTOCOL); supersedes nothing, expires when the next snapshot does.
