@@ -1,6 +1,27 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
-## LATEST (2026-08-08 night — DRIVE MASK LIVE + solvers agent in flight; supersedes below)
+## LATEST (2026-08-08 late night — SOLVERS WIRED END-TO-END; live success PENDING world state)
+
+**PF1 v2 complete in code (merged 928bb66 module + 6f55617 hook, deployed):** escape_to_surface
+(113) / dig_to (114) — the step declares `solver`, the brain hook runs the 20 Hz dig-aware
+machinery each Running tick and TRANSLATES SolveStatus into the outcome (Arrived → success via
+the new motionscript::end_active explicit-ok ender; NoPath/Stalled → honest fail). Solver byte
+sits in a MotionStep padding hole (zero layout drift; old .bins read NONE). Module bench 40/40,
+parity MATCH, suite 88/89 on main (G-11). Agent found TWO engine defects RECORDED not fixed:
+local_nav_escape digs regardless of pick tier (module works around: tier>=1 only); dig aim
+lands ~0.5 blocks low at all four step_y sites — SHARED with the live dig paths, fix must move
+both together (operator decision pending). can_see_sky is a weak surface proxy (destapado-shaft
+counter-case documented in the header).
+
+**LIVE STATUS, honest:** both demo runs guard-aborted CORRECTLY — the bot is pinned at hp 0.3
+(no food, nothing finishing it; 4 min in auto did not resolve). The bail_low_health guard
+(hp<3) pre-empts the solver on tick 1: right behavior, wrong moment for a demo. The R2 detail
+showed the known v1 limit (reports the success gate TimeoutOnly, not the aborting guard).
+**The ONE unverified claim: a live solver SUCCESS run** — retry when the bot is healthy:
+manual → run dig_to params [px+4, pz, py-3] → expect solver:arrived + dirt/stone in inventory.
+Bot left in AUTO to self-recover. Suite/validator/parity all green; deployed brain PID 9136.
+
+## (superseded) 2026-08-08 night — DRIVE MASK LIVE + solvers agent in flight
 
 **Granular drive control shipped (d584aac, deployed, LIVE-VERIFIED):** the operator's routine-
 types insight (one-shot vs TOGGLEABLE) applied where it bit — the autonomous drives are the
