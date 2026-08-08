@@ -324,6 +324,45 @@ void build_p0_catalog(MotionCatalog& cat) noexcept;
 // build_p0_catalog. Stops appending (no overflow) if the fixed table fills.
 void build_routine_catalog(MotionCatalog& cat) noexcept;
 
+// ── RUNTIME ROUTINE LOADER (ROUTINE_LIBRARY_MASTER_PLAN §4.7 point 4) ─────────────────────────
+// The brain stays JSON-free. tools/routine_compile.py is the ONLY compiler: it validates a routine
+// JSON (validate_routine.py — the admission gate) and emits `<name>.routine.bin` = this header +
+// the raw MotionScriptDef POD bytes. The loader freads them into the catalog. That is why the POD
+// is static_asserted standard-layout + trivially-copyable: the file IS the struct, so no parser
+// lands in the executor and a runtime-authored routine costs the brain nothing at tick time.
+//
+// The .bin is a BUILD ARTIFACT of a specific brain build, NOT a portable format: def_size pins it
+// to one MotionScript.hpp layout. A mismatch is REFUSED loudly and never partial-loaded — reading
+// a 4464-byte def with moved fields would produce a plausible-looking routine that acts wrong,
+// which is the failure mode this whole design exists to make impossible (the SeenMap persistence
+// pattern: magic + version + size, refuse rather than reinterpret).
+inline constexpr std::uint32_t kRoutineBinMagic   = 0x52544E42u;  // 'BNTR' when the LE u32 hits disk
+inline constexpr std::uint32_t kRoutineBinVersion = 1u;
+// Hand-written P0 scripts (ids 1-4) are UNTOUCHABLE from disk: they are survival machinery
+// (mlg_bucket / melee_chain / swim_out / respawn) and a runtime file must never redefine them.
+inline constexpr std::uint16_t kFirstRuntimeRoutineId = 100u;
+
+struct RoutineBinHeader {
+    std::uint32_t magic;      // kRoutineBinMagic
+    std::uint32_t version;    // kRoutineBinVersion
+    std::uint32_t def_size;   // MUST equal sizeof(MotionScriptDef) — the layout-drift tripwire
+    std::uint32_t reserved;   // 0
+};
+
+// Load ONE `<name>.routine.bin` into the catalog. Refuses (returns false, logs why, changes NOTHING)
+// on: unreadable file, short read, bad magic/version, def_size != sizeof(MotionScriptDef), id < 100,
+// n_steps 0 or > kMaxScriptSteps, or counts past kMaxGuards/kMaxMilestones. On success: REPLACES the
+// existing catalog entry with the same id (that is the hot-reload), else APPENDS (kMaxScripts guard).
+// Cold path only — never call from the tick. Caller must ensure no script is ACTIVE (a replace under
+// a running def would swap the steps out from under the executor's step index).
+bool load_routine_bin(const char* path, MotionCatalog& cat) noexcept;
+
+// Load every `*.routine.bin` in `dir` (non-recursive) via load_routine_bin. Returns how many loaded;
+// a refused file is skipped, never fatal. std::filesystem is fine here — this is COLD (startup +
+// a ~30 s cadence rescan), not the noexcept tick path. Missing dir => 0, silently (the normal state
+// of a brain with no runtime-installed routines).
+int scan_routine_bins(const char* dir, MotionCatalog& cat) noexcept;
+
 // Activate a script by id with the requester's lease + params; resets `st`.
 // Returns false (and leaves st idle) if the id is unknown or the def is malformed.
 bool activate(const MotionCatalog& cat, std::uint16_t id, float urgency_lease,
