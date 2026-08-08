@@ -67,6 +67,11 @@ struct OperatorTask {
     bool  float_on   = true;    // in water + idle tick → hold jump (stay afloat). Default ON.
     bool  sneak_on   = false;   // BRIDGE (obstacle course 6): hold sneak on every emitted step —
                                 // the operator's teachable "toggle de agacharse". {"op":"sneak","on":b}.
+    // FACE-POINT (obstacle course 6): {"op":"face","x":X,"y":Y,"z":Z} — for ~1.5 s the brain
+    // computes yaw/pitch from the LIVE body position toward the point and emits the look. Robust
+    // to any parking spot (a fixed-bearing routine misses when the goto parks one cell off).
+    std::uint16_t face_ticks = 0u;
+    float face_x = 0.0f, face_y = 0.0f, face_z = 0.0f;
     bool  goto_active = false;  // standing nav goal: pursue (goto_x,goto_z) every idle tick via
     float goto_x = 0.0f;        // the pathfinder until arrival (auto-clears + outbox record) or
     float goto_z = 0.0f;        // {"op":"goto"} with no coords clears it.
@@ -104,6 +109,12 @@ public:
 
     // Standing-goto arrival: the brain clears the goal when the bot gets there.
     void clear_goto() noexcept { task_.goto_active = false; save_toggles(); }
+
+    // FACE-POINT: consume one facing tick; fills the target while active. Transient (no persist).
+    bool face_tick(float& fx, float& fy, float& fz) noexcept {
+        if (task_.face_ticks == 0u) return false;
+        --task_.face_ticks; fx = task_.face_x; fy = task_.face_y; fz = task_.face_z; return true;
+    }
 
     // R2 (ROUTINE_LIBRARY): append a routine COMPLETION record to the outbox — the typed result
     // the LLM replans on: {"run":N,"routine":...,"id":...,"ok":...,"why":...,"step":...,

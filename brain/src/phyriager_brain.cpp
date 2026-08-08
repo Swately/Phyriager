@@ -2550,6 +2550,25 @@ int main() {
         // routine timeout; the LLM polls progress and the arrival record lands in the outbox.
         if (ctx.have_perception && !ctx.command_dirty && !script_driving) {
             const auto& otask = op_inbox.task();
+            // FACE-POINT (obstacle course 6): live-computed look toward an operator-named point —
+            // robust to any parking spot. Runs BEFORE the goto pursuit so a cleared-goto facing
+            // window is never stolen; while active it owns the camera for ~1.5 s.
+            {
+                float ffx, ffy, ffz;
+                if (op_inbox.face_tick(ffx, ffy, ffz)) {
+                    const float dxf = ffx - ctx.perception.px;
+                    const float dzf = ffz - ctx.perception.pz;
+                    const float dyf = ffy - (ctx.perception.py + 1.62f);
+                    const float dhf = std::sqrt(dxf * dxf + dzf * dzf);
+                    ctx.command.yaw = static_cast<float>(
+                        std::atan2(-static_cast<double>(dxf), static_cast<double>(dzf)) * 180.0 / 3.14159265358979);
+                    ctx.command.pitch = static_cast<float>(
+                        std::atan2(-static_cast<double>(dyf), static_cast<double>(dhf > 1e-4f ? dhf : 1e-4f))
+                        * 180.0 / 3.14159265358979);
+                    ctx.command.has_move = 0u; ctx.command.walk = 0u;
+                    ++ctx.command.seq; ctx.command_dirty = true;
+                }
+            }
             if (otask.goto_active) {
                 const float dgx = otask.goto_x - ctx.perception.px;
                 const float dgz = otask.goto_z - ctx.perception.pz;
@@ -2647,7 +2666,30 @@ int main() {
                         // (00) on every other step.
                         ctx.command.sprint = (gap_jump && sj2 > 5.76f) ? 1u : 0u;
                         // BRIDGE fields are sticky — a plain step must exit bridge mode.
-                        ctx.command.sneak = otask.sneak_on ? 1u : 0u;
+                        // LIP-APPROACH CAUTION (obstacle course 6, the 1024-block death): the walk
+                        // TOWARD a lip arrives at full speed and momentum carries the body over
+                        // before the bridge step (with its sneak) ever gets emitted. If the cell
+                        // ONE BEYOND this step's target along the heading has no standable floor
+                        // within 3 below, approach SNEAKING — the vanilla clamp absorbs the
+                        // momentum at the edge. Costs nothing on safe ground.
+                        bool lip_ahead = false;
+                        if (!step_up && !gap_jump) {
+                            const int S3 = sh::localmap::kSide;
+                            const int tcx2 = static_cast<int>(std::floor(gnr.step_x));
+                            const int tcz2 = static_cast<int>(std::floor(gnr.step_z));
+                            const int hx = (sjx > 0.3f) - (sjx < -0.3f);
+                            const int hz = (sjz > 0.3f) - (sjz < -0.3f);
+                            const int bx2 = tcx2 + hx - lm_snapshot.origin_x;
+                            const int byy = static_cast<int>(std::floor(ctx.perception.py)) - lm_snapshot.origin_y;
+                            const int bz2 = tcz2 + hz - lm_snapshot.origin_z;
+                            if ((hx || hz) && bx2 >= 0 && byy >= 2 && bz2 >= 0 && bx2 < S3 && bz2 < S3) {
+                                lip_ahead = true;
+                                for (int dv = 0; dv <= 3; ++dv)
+                                    if (lm_snapshot.cell[(static_cast<std::size_t>(byy - dv) * S3 + bz2) * S3 + bx2]
+                                        & sh::localmap::kWalkable) { lip_ahead = false; break; }
+                            }
+                        }
+                        ctx.command.sneak = (otask.sneak_on || lip_ahead) ? 1u : 0u;
                         ctx.command.use = 0u;
                         ++ctx.command.seq; ctx.command_dirty = true;
                     } else {

@@ -215,6 +215,19 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
                                            static_cast<unsigned>(task_.drives_off));
                 ack(line_no_, op, true, ex);
             }
+        } else if (std::strcmp(op, "face") == 0) {
+            const char* px2 = std::strstr(line, "\"x\":");
+            const char* py2 = std::strstr(line, "\"y\":");
+            const char* pz2 = std::strstr(line, "\"z\":");
+            if (px2 && py2 && pz2) {
+                task_.face_x = static_cast<float>(std::strtod(px2 + 4, nullptr));
+                task_.face_y = static_cast<float>(std::strtod(py2 + 4, nullptr));
+                task_.face_z = static_cast<float>(std::strtod(pz2 + 4, nullptr));
+                task_.face_ticks = 30u;
+                ack(line_no_, op, true, "\"detail\":\"facing the point for ~1.5s (live-computed look)\"");
+            } else {
+                ack(line_no_, op, false, "\"err\":\"face needs x,y,z\"");
+            }
         } else if (std::strcmp(op, "sneak") == 0) {
             task_.sneak_on = !(std::strstr(line, "\"on\":false") || std::strstr(line, "\"on\":0"));
             save_toggles();

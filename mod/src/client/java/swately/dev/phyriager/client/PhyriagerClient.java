@@ -49,6 +49,11 @@ public class PhyriagerClient implements ClientModInitializer {
     private static int airborneCmdTicks = 0; // landing-brake flight counter: a REAL gap flight is
                                              // 8-14 airborne ticks; a run-up bump is 1-2. Braking on
                                              // every bump killed sprint momentum mid-approach.
+    private static float bridgePitch = 76.0f; // BRIDGE aim sweep: 76 deg missed the support face by
+                                              // half a block live (ray crossed the face plane at
+                                              // -55.5 vs the -56 face top). The exact angle depends
+                                              // on the creep standoff, so sweep steeper (+2/tick to
+                                              // 88) until the crosshair lands on the face.
 
     // BUILD-C: de-dupe for PLACE — track the last cmdSeq for which we fired keyUse so that a
     // single brain command (one seq) places exactly one block even though the client runs at 20 Hz
@@ -256,17 +261,45 @@ public class PhyriagerClient implements ClientModInitializer {
                     p.setXRot(approachAngle(p.getXRot(), 35.0f, MAX_TURN));
                     keyForward.setDown(true);
                     keyUse.setDown(false);
+                    bridgePitch = 76.0f;
                 } else {
-                    // At the lip: hold position (sneak clamps), aim at the support's far face.
-                    keyForward.setDown(false);
-                    p.setXRot(approachAngle(p.getXRot(), 76.0f, MAX_TURN));
+                    // At the lip: OVERHANG-AND-AIM — from an eye above the block, its top face
+                    // occludes every ray to the far vertical face (proven live: aim 84.3 settled,
+                    // hit=BLOCK top, onFace=false). The vanilla technique: keep pressing forward
+                    // WHILE SNEAKING — the sneak edge-clamp itself stops the body at max overhang
+                    // (~0.6 past the lip), putting the EYE beyond the face plane; the exact-point
+                    // aim below then looks down-BACK at the face (the vector math self-adjusts as
+                    // ddz flips sign) and the crosshair lands on it unoccluded.
+                    keyForward.setDown(true);
+                    final BlockPos sup = BlockPos.containing(p.getX(), p.getY() - 0.5, p.getZ());
+                    final double faceX = (Math.abs(inx) > Math.abs(inz))
+                            ? sup.getX() + (inx > 0 ? 1.0 : 0.0) : p.getX();
+                    final double faceZ = (Math.abs(inz) >= Math.abs(inx))
+                            ? sup.getZ() + (inz > 0 ? 1.0 : 0.0) : p.getZ();
+                    final double faceY = sup.getY() + 0.35;
+                    final double ddx = faceX - p.getX(), ddy = faceY - p.getEyeY(), ddz = faceZ - p.getZ();
+                    final double dh  = Math.sqrt(ddx * ddx + ddz * ddz);
+                    final float aimYaw   = (float) Math.toDegrees(Math.atan2(-ddx, ddz));
+                    final float aimPitch = (float) Math.toDegrees(Math.atan2(-ddy, Math.max(dh, 1e-4)));
+                    p.setYRot(approachAngle(p.getYRot(), aimYaw,   MAX_TURN));
+                    p.setXRot(approachAngle(p.getXRot(), aimPitch, MAX_TURN));
+                    final boolean settled = Math.abs(Mth.wrapDegrees(p.getYRot() - aimYaw)) < 3.0f
+                                         && Math.abs(p.getXRot() - aimPitch) < 3.0f;
                     final HitResult bh = mc.hitResult;
-                    final boolean face = bh != null && bh.getType() == HitResult.Type.BLOCK;
-                    if (face && Math.abs(p.getXRot() - 76.0f) < 8.0f && Voyager.cmdSeq != lastPlaceSeq) {
+                    boolean onFace = false;
+                    if (bh instanceof BlockHitResult hb)
+                        onFace = hb.getBlockPos().equals(sup) && hb.getDirection().getAxis().isHorizontal();
+                    if (onFace && settled && Voyager.cmdSeq != lastPlaceSeq) {
                         lastPlaceSeq = Voyager.cmdSeq;
                         keyUse.setDown(true);   // ONE placement per brain command
+                        Phyriager.LOGGER.info("[Phyriager] [bridge] PLACE fired (pitch={}, seq={})",
+                                String.format("%.1f", p.getXRot()), Voyager.cmdSeq);
                     } else {
                         keyUse.setDown(false);
+                        if ((p.tickCount % 20) == 0)
+                            Phyriager.LOGGER.info("[Phyriager] [bridge] at lip: aim=({},{}) settled={} onFace={} hit={}",
+                                    String.format("%.1f", aimYaw), String.format("%.1f", aimPitch), settled, onFace,
+                                    (bh == null ? "null" : bh.getType().toString()));
                     }
                 }
                 keyJump.setDown(false);

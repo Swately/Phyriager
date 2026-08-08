@@ -80,7 +80,10 @@ static std::uint8_t s_pick_tier = 0u;
 // BRIDGE (obstacle course 6): placeable-block count — 0 (default) = no place edges, so every
 // pre-existing call-site/test is unaffected until a caller declares blocks in hand.
 static std::uint32_t s_place_blocks = 0u;
-static constexpr std::uint32_t kPlaceNodeCap = 600u;   // flood budget: bounded bridge planning
+static constexpr std::uint32_t kPlaceNodeCap = 2400u;  // flood budget: 600 truncated the chain live
+                                                       // (obstacle 6: BFS spends rings laterally from
+                                                       // EVERY lip seed; an 18-cell bridge needs ~18
+                                                       // rings). 2400 covers the full 33x33 void plane.
 
 inline float dig_cost_base(std::uint8_t cat) noexcept {
     switch (cat) {
@@ -820,11 +823,32 @@ NavResult local_nav(const sh::LocalMapPayload& map, float ax, float ay, float az
 
     build_graph(map);
 
-    if (!in_bounds(alx, aly, alz) || !walkable(map, alx, aly, alz)) {
+    if (!in_bounds(alx, aly, alz)) {
         r.obstruction = Obstruction::Unreachable;
         return r;
     }
-    const phyriad::search::NodeId start_node = s_cell_node[cell_of(alx, aly, alz)];
+    // START SNAP (obstacle course 6, live): the agent PHYSICALLY stands at the start cell — that
+    // is ground truth — yet the map can refuse the walkable bit there (a pressure plate / carpet /
+    // string from the operator's redstone has a collision shape, so cellPassable fails). The old
+    // hard fail froze the agent forever on its own cell. Baritone-style: snap the start to the
+    // nearest walkable node within the 3×3×(±1) box around the body; only if NOTHING standable
+    // surrounds the agent is Unreachable honest.
+    phyriad::search::NodeId start_node = phyriad::search::kInvalidNode;
+    if (walkable(map, alx, aly, alz))
+        start_node = s_cell_node[cell_of(alx, aly, alz)];
+    if (start_node == phyriad::search::kInvalidNode) {
+        for (int dy = 0; dy <= 1 && start_node == phyriad::search::kInvalidNode; ++dy)
+            for (int sy = 0; sy <= (dy == 0 ? 0 : 1) && start_node == phyriad::search::kInvalidNode; ++sy) {
+                const int yy = aly + (sy == 0 ? dy : -dy);
+                for (int dz2 = -1; dz2 <= 1 && start_node == phyriad::search::kInvalidNode; ++dz2)
+                    for (int dx2 = -1; dx2 <= 1 && start_node == phyriad::search::kInvalidNode; ++dx2) {
+                        if (dx2 == 0 && dz2 == 0 && yy == aly) continue;
+                        if (!in_bounds(alx + dx2, yy, alz + dz2)) continue;
+                        if (!walkable(map, alx + dx2, yy, alz + dz2)) continue;
+                        start_node = s_cell_node[cell_of(alx + dx2, yy, alz + dz2)];
+                    }
+            }
+    }
     if (start_node == phyriad::search::kInvalidNode) {
         r.obstruction = Obstruction::Unreachable;
         return r;
