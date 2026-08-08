@@ -1,0 +1,40 @@
+{
+  "id": 114,
+  "name": "dig_to",
+  "type": "coroutine",
+  "tier": 1,
+  "tags": ["movement", "nav", "world"],
+  "params": [
+    { "name": "x", "kind": "float", "default": 0, "doc": "Absolute world X of the target." },
+    { "name": "z", "kind": "float", "default": 0, "doc": "Absolute world Z of the target." },
+    { "name": "y", "kind": "float", "default": 64, "doc": "Absolute world Y of the target. BY CONVENTION this is the routine's THIRD param (p2) — that is where navsolve::solve_dig_to reads its target y from, because a step's move channel carries only x/z." }
+  ],
+  "doc": "Reach an explicit world point, MINING THROUGH whatever is in the way (PF1 v2 / PATHFINDING PF3). Where goto_xz (112) walks and gives up at a wall, this hands every tick to the dig_to NAV SOLVER: local_nav_micro straight at the target with dig edges enabled at the agent's real pickaxe tier — reach-bounded (dig only an adjacent in-reach cell, then step into it) so a dig-and-advance staircase emerges with no hardcoded pitch. Objective, measured on perception: within 1.5 blocks horizontally AND |dy| <= 1. The step's move {dx,dz,absolute:true} is DATA, not intent — it is where the solver reads the x/z target; the solver overrides the command after the step writes it.",
+  "risk": "reversible",
+  "capability": "game_action",
+  "version": "1.0",
+  "body": {
+    "shape": "routinescript.v1",
+    "tick_bound": 4800,
+    "guards": [
+      { "name": "bail_low_health", "when": { "kind": "health_below", "a": 3 }, "do": "abort" },
+      { "name": "bail_drowning",   "when": { "kind": "air_below",    "a": 60 }, "do": "abort" }
+    ],
+    "steps": [
+      {
+        "label": "dig_there",
+        "doc": "Hand every tick to navsolve::solve_dig_to($x, p2=$y, $z) until it reports a terminal status. The move carries the x/z target (absolute, captured at arm); y rides p2. Outcome comes from the SOLVER — see the routine _note.",
+        "timeout_ticks": 4800,
+        "act": {
+          "emit": "hold",
+          "solver": "dig_to",
+          "move": { "dx": "$x", "dz": "$z", "absolute": true }
+        },
+        "success": { "kind": "timeout_only" },
+        "on_success": "done",
+        "on_fail": "abort"
+      }
+    ]
+  },
+  "_note": "THE OUTCOME CONTRACT — identical to escape_to_surface (113), and for the same reason: MotionScript has no dig-arrival gate, so `timeout_only` is a HARD CAP and never the verdict. The brain hook translates the solver's SolveStatus every tick: Arrived => force-SUCCESS, NoPath (the map offers nothing after the reveal budget) | Stalled (~3 s commanding a real route with zero displacement) => force-FAIL, Driving => keep running. THE TARGET-Y CONVENTION is load-bearing and deliberate: a MotionStep's move channel carries x/z only, so y travels as the routine's third param (p2) and the caller MUST pass all three (run dig_to with x, z, y in that order). The validator refuses a dig_to step that lacks move{...absolute:true} rather than letting it silently dig toward (0,0). Made with my soul - Swately <3"
+}

@@ -49,7 +49,11 @@ assert HEADER_SIZE == 16
 # Source: tools/gen_routine_offsets.cpp, compiled against brain/include/voyager/MotionScript.hpp.
 # Padding discovered at this layout (all of it MUST read as zero for parity to hold — it does, see
 # the parity gate): GateSpec bytes 1-3 (after the u8 kind, before the float a); MotionStep bytes
-# 14-15, 39, 46-47; MotionScriptDef byte 27, 4157-4159, 4321-4323.
+# 15, 39, 46-47; MotionScriptDef byte 27, 4157-4159, 4321-4323.
+# PF1 v2 note: MotionStep byte 14 USED to be padding and is now the `solver` byte. sizeof(MotionStep)
+# (172) and sizeof(MotionScriptDef) (4464) are UNCHANGED by that — the field was placed into the
+# existing hole deliberately — so no offset below moved and older .bin files still load, reading
+# solver == solver::NONE from what was guaranteed-zero padding.
 ROUTINE_OFFSETS = {
     'sizeof': {'def': 4464, 'step': 172, 'gate': 16, 'guard': 20, 'milestone': 16, 'name': 24, 'label': 24},
     'caps': {'steps': 24, 'guards': 8, 'milestones': 8, 'scripts': 32},
@@ -62,7 +66,7 @@ ROUTINE_OFFSETS = {
         'max_ticks': 0, 'field_mask': 2,
         'attack': 4, 'use': 5, 'has_move': 6, 'jump': 7,
         'sneak': 8, 'sprint': 9, 'inspect': 10, 'capture_move': 11,
-        'move_x_param': 12, 'move_z_param': 13,
+        'move_x_param': 12, 'move_z_param': 13, 'solver': 14,
         'yaw': 16, 'pitch': 20, 'move_x': 24, 'move_z': 28,
         'hold_item': 32, 'hold_slot_bits': 34,
         'menu_op': 35, 'menu_slot': 36, 'menu_button': 37, 'menu_click': 38,
@@ -107,6 +111,7 @@ ROUTINE_OFFSETS = {
     },
     'field_bit': {'attack': 1, 'use': 2, 'move': 4, 'jump': 8, 'yaw': 16, 'pitch': 32, 'hold': 64, 'sneak': 128, 'sprint': 256, 'menu': 512, 'byresult': 1024, 'inspect': 2048},
     'routing': {'next': 0, 'done': 1, 'fail': 2, 'goto': 3},
+    'solver': {'escape_up': 1, 'dig_to': 2},
     'screen': {'none': 0, 'crafting': 1, 'furnace': 2, 'inventory': 3, 'chest': 4, 'other': 5, 'death': 6},
     'menu_op': {'respawn': 1, 'click': 2, 'close': 3, 'move_item': 4},
     'menu_click': {'pickup': 0, 'quick_move': 1, 'swap': 2, 'clone': 3, 'throw': 4, 'quick_craft': 5, 'pickup_all': 6},
@@ -369,13 +374,21 @@ def pack_act(buf: DefBuffer, sbase: int, act, params_by_name) -> int:
     if "inspect" in act:
         mask |= FB['inspect']
         buf.u8(sbase + OFF_STEP['inspect'], int(act['inspect']))
+    if "solver" in act:
+        # PF1 v2 — the solver byte, and DELIBERATELY no field_mask bit (mirrors _emit_act): the
+        # solver overrides the command after step() writes it, so the step owns no field. dig_to's
+        # target rides the `move` branch above as DATA; the validator enforces that pairing.
+        sv = act["solver"]
+        if sv not in ROUTINE_OFFSETS['solver']:
+            raise CompileError(f"act.solver {sv!r} is not a known nav solver")
+        buf.u8(sbase + OFF_STEP['solver'], ROUTINE_OFFSETS['solver'][sv])
     for k in ("say", "map_range"):
         if k in act:
             raise CompileError(f"act.{k} is admitted by the validator but has NO executor channel yet "
                                f"(no MotionStep field) — spec it before using it in a routine")
     _handled = {"emit", "attack", "use", "jump", "sneak", "sprint", "yaw", "pitch", "move",
                 "hold_item", "hold_slot_bits", "menu", "craft_item", "smelt_item", "curate_item",
-                "drop_item", "inspect", "say", "map_range"}
+                "drop_item", "inspect", "say", "map_range", "solver"}
     for k in act:
         if k not in _handled:
             raise CompileError(f"act key {k!r} is not handled by the compiler (silent drop forbidden)")
