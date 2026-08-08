@@ -1,6 +1,22 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
-## LATEST (2026-08-08 — THE COMPOSITE AUTOMATON IS LIVE; supersedes everything below)
+## LATEST (2026-08-08 — THE TEACHING LOOP CLOSED; supersedes below)
+
+**The operator's test passed by its own consumer (ae292f7):** chop_tree failed on
+HoldingItem(axe); the session LLM applied WORLD KNOWLEDGE — wood chops by hand; chop_tree also
+hardcoded oak 894 in an ACACIA biome, pulsed a sustained action, used axe timeouts — authored
+chop_tree_hand (111) through the live loop (validator refused tick_bound 740→fixed 640 in one
+turn — the surgical-error cycle working on its own author), hot-loaded, ran: the failure
+MIGRATED from knowledge (HoldingItem) to navigation (ArrivedWithin 4.8>1.5 — PF1's layer).
+**/lessons shipped**: POST (diagnosis required) → state/llm_lessons.jsonl → GET /lessons.json →
+the last 10 INLINED IN /schema.json — future authors inherit corrections. THREE lessons live:
+the chop correction · **on_fail:"next" ENCODES ABORT** (no fail-side advance verb; validator
+accepts silently — fix: warn in validator, or add a real fail-next verb; authoring rule
+meanwhile: fail-forward = goto+budget) · the install→hot-load race (run-by-name inside the
+≤30 s rescan window rejects honestly; don't gate on /playbook.json). Bot died to a night zombie
+during (manual, no defenses) — auto-respawn recovered it again.
+
+## (superseded) 2026-08-08 — THE COMPOSITE AUTOMATON IS LIVE
 
 **§4.5 COMPLETE end-to-end (merged 81d8591 module + c6c3197 wiring, deployed, LIVE-PROVEN):**
 the operator's coursework triples [from],[on],[to] execute in vivo. The demo cascade, quoted:
