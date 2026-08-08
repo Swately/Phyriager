@@ -505,6 +505,10 @@ def decode_perception(buf, O):
         'is_day': _i32(buf, vb + V['is_day']),
         'weather': _i32(buf, vb + V['weather']),
         'biome': _cstr(buf, P['biome'], P['biome_len']),
+        # Player-audit additions (2026-08-09 #6): gate-readable state the briefing was missing.
+        'on_ground': _u8(buf, P['on_ground']),
+        'in_water': _u8(buf, P['in_water']),
+        'open_screen': _u8(buf, P['in_water'] + 1),   # @35 (carried since v4; never decoded here)
         'dim': None,  # HONEST: RawPerception carries no dimension field (see telemetry 'pos'.dim)
         'held': {'cat': _i32(buf, vb + V['held_cat']), 'dur': _i32(buf, vb + V['held_durability'])},
         'caps': _i32(buf, vb + V['caps']),
@@ -665,6 +669,10 @@ def compose_agent_briefing(perc, tail, events, since_tick):
             'light': perc['light'], 'time_of_day': perc['time_of_day'],
             'is_day': perc['is_day'], 'weather': perc['weather'],
             'biome': perc['biome'] or 'unknown (no sky view)',
+            'in_water': bool(perc.get('in_water')),
+            'on_ground': bool(perc.get('on_ground')),
+            'screen': ['none', 'crafting', 'furnace', 'inventory', 'chest', 'other', 'death'][
+                perc.get('open_screen', 0)] if perc.get('open_screen', 0) <= 6 else 'other',
         },
         'inventory': inventory,
         'gear': gear,
@@ -1262,7 +1270,8 @@ class Handler(BaseHTTPRequestHandler):
     }
 
     # The op vocabulary the brain's OperatorInbox understands (OperatorInbox.hpp contract).
-    CONTROL_OPS = ('run', 'stop', 'goal', 'clear', 'pause', 'resume', 'say', 'manual', 'auto', 'drive')
+    CONTROL_OPS = ('run', 'stop', 'goal', 'clear', 'pause', 'resume', 'say', 'manual', 'auto',
+                   'drive', 'float', 'goto')
     # The brain reads inbox lines into a 512-byte buffer; an over-long line would be TORN into
     # two garbled lines. Reject before the file, loudly.
     CONTROL_LINE_CAP = 500
@@ -1311,6 +1320,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_agent()
         if path == '/lessons.json':
             return self._serve_lessons()
+        if path == '/items.json':
+            # Player-audit #1: THE authoring blocker — craft gates key on numeric ids with no
+            # name→id map anywhere. Serve the canonical tables both ways.
+            t = _load_name_tables()
+            return self._json_reply(200, {
+                'ok': True,
+                'items_by_name': {n: i for i, n in enumerate(t['items']) if n},
+                'blocks_by_name': {n: i for i, n in enumerate(t['blocks']) if n},
+                'note': 'id = index in the canonical item/block tables the mod+brain share; '
+                        'use these ids in routine gates/params (inv_has.item, $log_item, ...)',
+            })
         if path == '/' or path == '/index.html':
             return self._serve_index()
         return self._serve_static(path)

@@ -62,6 +62,12 @@ struct OperatorTask {
     // autonomous drives are the built-in TOGGLEABLES. A set bit DISABLES that drive in auto mode;
     // manual remains the master (everything off). Ops: {"op":"drive","drive":"light","on":false}.
     std::uint16_t drives_off = 0u;
+    // STANDING TOGGLES (operator 2026-08-09: "toggles que mantengan algo activo") — persistent
+    // intents that fill otherwise-idle ticks in BOTH modes; never fight an active routine/drive.
+    bool  float_on   = true;    // in water + idle tick → hold jump (stay afloat). Default ON.
+    bool  goto_active = false;  // standing nav goal: pursue (goto_x,goto_z) every idle tick via
+    float goto_x = 0.0f;        // the pathfinder until arrival (auto-clears + outbox record) or
+    float goto_z = 0.0f;        // {"op":"goto"} with no coords clears it.
     // inc 8 (COCKPIT control bus) — routine-level run/stop, resolved against the MotionCatalog:
     bool          run_pending = false;  // a run request is standing (queue of one; latest wins)
     std::uint16_t run_script  = 0u;     // resolved script id
@@ -93,6 +99,9 @@ public:
 
     // True exactly once per stop op. Firing with no active script is fine — abort is idempotent.
     bool consume_stop() noexcept;
+
+    // Standing-goto arrival: the brain clears the goal when the bot gets there.
+    void clear_goto() noexcept { task_.goto_active = false; }
 
     // R2 (ROUTINE_LIBRARY): append a routine COMPLETION record to the outbox — the typed result
     // the LLM replans on: {"run":N,"routine":...,"id":...,"ok":...,"why":...,"step":...,

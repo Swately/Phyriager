@@ -2543,6 +2543,45 @@ int main() {
             }
         }
 
+        // ── STANDING TOGGLES (operator 2026-08-09) — persistent intents filling otherwise-idle
+        // ticks in BOTH modes; they never fight an active routine or drive (command_dirty yields).
+        // float: idle-in-water holds jump (the water-sink death class the player audit ranked #2).
+        // goto: a standing nav goal pursued via the union A* every idle tick until arrival — no
+        // routine timeout; the LLM polls progress and the arrival record lands in the outbox.
+        if (ctx.have_perception && !ctx.command_dirty && !script_driving) {
+            const auto& otask = op_inbox.task();
+            if (otask.goto_active) {
+                const float dgx = otask.goto_x - ctx.perception.px;
+                const float dgz = otask.goto_z - ctx.perception.pz;
+                const float gdist = std::sqrt(dgx * dgx + dgz * dgz);
+                if (gdist <= 2.0f) {
+                    op_inbox.clear_goto();
+                    op_inbox.complete(0u, "standing_goto", 0u, true, "arrived", 0u, "", 2.0f, gdist, 0u);
+                    std::snprintf(ctx.command.say, sizeof(ctx.command.say), "goto: arrived");
+                    ++ctx.command.seq; ctx.command_dirty = true;
+                } else if (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) {
+                    local_nav_set_pick_tier(0);
+                    const std::size_t sg = seen_map.synthesize(lm_snapshot, seen_synth);
+                    const sh::LocalMapPayload& gmap = (sg > 0u) ? seen_synth : lm_snapshot;
+                    const NavResult gnr = local_nav(gmap,
+                                                    ctx.perception.px, ctx.perception.py, ctx.perception.pz,
+                                                    otask.goto_x, ctx.perception.py, otask.goto_z, nav_arena);
+                    ctx.command.has_move = 1u; ctx.command.walk = 1u;
+                    if (gnr.has_path && !gnr.dig_step) {
+                        ctx.command.move_x = gnr.step_x; ctx.command.move_z = gnr.step_z;
+                        ctx.command.jump = (gnr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;
+                    } else {
+                        ctx.command.move_x = otask.goto_x; ctx.command.move_z = otask.goto_z;
+                    }
+                    ++ctx.command.seq; ctx.command_dirty = true;
+                }
+            }
+            if (otask.float_on && ctx.perception.in_water != 0u && !ctx.command_dirty) {
+                ctx.command.jump = 1u;   // tread water — never sink while idle
+                ++ctx.command.seq; ctx.command_dirty = true;
+            }
+        }
+
         // Survival/reflex owns the wheel this tick → drop any craft/smelt the obtain or planner queued.
         // Else a stale craft_item/smelt_item leaks into a shelter/flee command (the agent "digs in for
         // the night" AND tries to craft a table — the craft never lands and the command is incoherent).

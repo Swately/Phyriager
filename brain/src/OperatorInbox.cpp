@@ -177,6 +177,26 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
                                            static_cast<unsigned>(task_.drives_off));
                 ack(line_no_, op, true, ex);
             }
+        } else if (std::strcmp(op, "float") == 0) {
+            task_.float_on = !(std::strstr(line, "\"on\":false") || std::strstr(line, "\"on\":0"));
+            ack(line_no_, op, true, task_.float_on ? "\"detail\":\"float ON (idle-in-water holds jump)\""
+                                                   : "\"detail\":\"float OFF\"");
+        } else if (std::strcmp(op, "goto") == 0) {
+            // Standing nav goal: {"op":"goto","x":X,"z":Z} sets it; {"op":"goto"} clears it.
+            const char* px = std::strstr(line, "\"x\":");
+            const char* pz = std::strstr(line, "\"z\":");
+            if (px && pz) {
+                task_.goto_x = static_cast<float>(std::strtod(px + 4, nullptr));
+                task_.goto_z = static_cast<float>(std::strtod(pz + 4, nullptr));
+                task_.goto_active = true;
+                char ex[96]; std::snprintf(ex, sizeof(ex), "\"detail\":\"standing goto (%.1f, %.1f)\"",
+                                           static_cast<double>(task_.goto_x),
+                                           static_cast<double>(task_.goto_z));
+                ack(line_no_, op, true, ex);
+            } else {
+                task_.goto_active = false;
+                ack(line_no_, op, true, "\"detail\":\"standing goto cleared\"");
+            }
         } else if (std::strcmp(op, "say") == 0) {
             if (json_str(line, "text", task_.say, sizeof(task_.say))) {
                 task_.say_pending = true;
