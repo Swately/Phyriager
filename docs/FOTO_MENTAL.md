@@ -1,6 +1,24 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
-## LATEST (2026-08-08 later — PF1 v1 LIVE: routine moves are PATHFOUND; supersedes below)
+## LATEST (2026-08-08 night — DRIVE MASK LIVE + solvers agent in flight; supersedes below)
+
+**Granular drive control shipped (d584aac, deployed, LIVE-VERIFIED):** the operator's routine-
+types insight (one-shot vs TOGGLEABLE) applied where it bit — the autonomous drives are the
+built-in toggleables, were all-or-nothing. New op {"op":"drive","drive":X,"on":bool}; 8 bits:
+survival shelter homeostat light explore odc curation mlg; manual = master-off. Live proof:
+light off + auto → 20 s of night shows survival retreating (alive) and ZERO "Seeking light".
+JSON routine "activation":"toggle" (self-re-arming) = designed, lands with the toggle UI.
+**Process lesson recorded in the commit:** bulk PS regex on UTF-8 sources DOUBLE-ENCODES
+(Get-Content ANSI + utf8 write) — caught, reverted, redone with exact-string edits; bulk
+in-place regex via PS 5.1 is now forbidden alongside the ssh-quoting rule.
+
+**IN FLIGHT: the solvers agent** (NavSolvers.hpp/.cpp + escape_to_surface 113 / dig_to 114 +
+`solver` act key through schema/validator/codegen/compile + MotionStep.solver byte + fixture
+tests). Its hook contract: the brain translates SolveStatus (Arrived/NoPath/Stalled) into the
+step outcome (force-success/-fail) — MY wiring after merge, in phyriager_brain.cpp (the
+supervisor owns that file; agent forbidden from it).
+
+## (superseded) 2026-08-08 later — PF1 v1 LIVE: routine moves are PATHFOUND
 
 **The generalization lever shipped (92308a2, deployed):** root cause read from the loop order —
 the B1 A* seam runs BEFORE the MotionScript block, so routine F_MOVE bypassed it (straight-line
