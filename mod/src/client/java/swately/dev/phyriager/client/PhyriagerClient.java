@@ -46,7 +46,9 @@ public class PhyriagerClient implements ClientModInitializer {
 
     private static boolean wasDriving    = false;
     private static float   scanPhase     = 0.0f;   // drives the look-around sweep while stepping far
-    private static boolean wasAirborneCmd = false; // landing-brake edge detector (commanded flight)
+    private static int airborneCmdTicks = 0; // landing-brake flight counter: a REAL gap flight is
+                                             // 8-14 airborne ticks; a run-up bump is 1-2. Braking on
+                                             // every bump killed sprint momentum mid-approach.
 
     // BUILD-C: de-dupe for PLACE — track the last cmdSeq for which we fired keyUse so that a
     // single brain command (one seq) places exactly one block even though the client runs at 20 Hz
@@ -316,8 +318,8 @@ public class PhyriagerClient implements ClientModInitializer {
                 // forward+sprint still held slides the body across a 1x1 pad and off its far
                 // edge (sprint momentum ~0.3 blocks/tick). On the touchdown tick, release
                 // forward+sprint for one tick — the next command re-aligns and continues.
-                final boolean touchdown = Voyager.cmdJump && p.onGround() && wasAirborneCmd;
-                wasAirborneCmd = Voyager.cmdJump && !p.onGround();
+                final boolean touchdown = Voyager.cmdJump && p.onGround() && airborneCmdTicks >= 4;
+                airborneCmdTicks = (Voyager.cmdJump && !p.onGround()) ? airborneCmdTicks + 1 : 0;
                 if (touchdown) {
                     keyForward.setDown(false);
                     keySprint.setDown(false);
