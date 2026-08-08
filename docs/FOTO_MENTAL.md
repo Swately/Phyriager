@@ -1,6 +1,21 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
-## LATEST (2026-08-08 late night — SOLVERS WIRED END-TO-END; live success PENDING world state)
+## LATEST (2026-08-08/09 — THE REAL TEST IS RUNNING: a player LLM pursues the IRON PICKAXE)
+
+**Pre-flight fixes shipped 621c7da + deployed (brain PID 12340):** dig AIM now targets block
+CENTER at the three aim sites (step_y stays base-y — it anchors jump compares; a blanket +0.5
+would hop on level steps); local_nav_escape's boxed fallback honors pick tier (tier 0 →
+Unreachable, no more bare-hand-mine-stone commands); the census test pin flipped to trap-FIXED.
+Suite 88/89 (G-11).
+
+**THE PLAYER AGENT (Opus, background) is operating Phyriager over HTTP toward an iron pickaxe**
+— mandate: apply MC knowledge (hand-chop → planks → sticks → table → wooden pick → stone →
+iron → furnace → smelt → iron pick), author missing routines (3x3 table crafts, place-block),
+record lessons, and AUDIT every gap (its friction list = the next build queue; the operator's
+question "do the agents have everything to work comfortably?" answered by lived experience).
+It narrates via say ops — the operator watches the cockpit. Bot was pinned hp 0.3 (the agent
+may engineer a respawn). Its report lands as a task notification: verify quotes first-hand,
+then build its audit list.
 
 **PF1 v2 complete in code (merged 928bb66 module + 6f55617 hook, deployed):** escape_to_surface
 (113) / dig_to (114) — the step declares `solver`, the brain hook runs the 20 Hz dig-aware
