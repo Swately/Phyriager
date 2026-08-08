@@ -2578,9 +2578,47 @@ int main() {
                         // hops a normal step.
                         const float sjx = gnr.step_x - ctx.perception.px;
                         const float sjz = gnr.step_z - ctx.perception.pz;
+                        const float sj2 = sjx * sjx + sjz * sjz;
                         const bool step_up  = gnr.step_y > ctx.perception.py + 0.4f;
-                        const bool gap_jump = !step_up && (sjx * sjx + sjz * sjz) > 4.0f;
+                        bool gap_jump = !step_up && sj2 > 4.0f;
+                        // LIVE-LANDING VERIFICATION (obstacle course 4): jump steps are EXEMPT
+                        // from the ledge guard, so a jump onto a union GHOST landing (remembered
+                        // walkable, live void — the operator rebuilt the course; the SeenMap
+                        // still offers the OLD rail) is an unguarded death flight — the bot died
+                        // on the same ghost jump at (1.7,-56,7.8) three times running. A jump is
+                        // committed only if the LIVE payload marks the landing walkable; a ghost
+                        // landing is marked learned-blocked (TTL) so the A* replans without it.
+                        if (gap_jump) {
+                            const int S2 = sh::localmap::kSide;
+                            const int llx = static_cast<int>(std::floor(gnr.step_x)) - lm_snapshot.origin_x;
+                            const int lly = static_cast<int>(std::floor(ctx.perception.py)) - lm_snapshot.origin_y;
+                            const int llz = static_cast<int>(std::floor(gnr.step_z)) - lm_snapshot.origin_z;
+                            bool live_ok = false;
+                            if (llx >= 0 && lly >= 0 && llz >= 0 && llx < S2 && lly < S2 && llz < S2)
+                                live_ok = (lm_snapshot.cell[(static_cast<std::size_t>(lly) * S2 + llz) * S2 + llx]
+                                           & sh::localmap::kWalkable) != 0u;
+                            if (!live_ok) {
+                                local_nav_mark_blocked(static_cast<std::int32_t>(std::floor(gnr.step_x)),
+                                                       static_cast<std::int32_t>(std::floor(ctx.perception.py)),
+                                                       static_cast<std::int32_t>(std::floor(gnr.step_z)),
+                                                       static_cast<std::int32_t>(std::floor(ctx.perception.px)),
+                                                       static_cast<std::int32_t>(std::floor(ctx.perception.py)),
+                                                       static_cast<std::int32_t>(std::floor(ctx.perception.pz)),
+                                                       ctx.perception.game_tick);
+                                std::fprintf(stderr, "[brain] JUMP VETO: landing (%.1f,%.1f) not LIVE-walkable "
+                                             "(union ghost?) — marked, replanning\n",
+                                             static_cast<double>(gnr.step_x), static_cast<double>(gnr.step_z));
+                                gap_jump = false;
+                                ctx.command.has_move = 0u; ctx.command.walk = 0u;
+                            }
+                        }
                         ctx.command.jump = (step_up || gap_jump) ? 1u : 0u;
+                        // Long jumps (obstacle course 4): the 2-gap cardinal (3.0) and the 2,2
+                        // diagonal (2.83) need SPRINT flight — force it via the ABI's 2-bit sprint
+                        // (01 = force ON); the 1-gap hop (2.0) keeps walk-jump so a 1x1 landing
+                        // pad is not overshot. The field is sticky — explicitly reset to heuristic
+                        // (00) on every other step.
+                        ctx.command.sprint = (gap_jump && sj2 > 5.76f) ? 1u : 0u;
                         ++ctx.command.seq; ctx.command_dirty = true;
                     } else {
                         // OBSTACLE-COURSE-2 fix: the old else walked BLIND toward the raw goal —

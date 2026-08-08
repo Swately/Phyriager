@@ -258,7 +258,23 @@ public class PhyriagerClient implements ClientModInitializer {
                 final float yawErr = Math.abs(Mth.wrapDegrees(targetYaw - p.getYRot()));
                 final boolean aligned = (dist > SCAN_FAR) || yawErr <= 35.0f;
                 keyForward.setDown(aligned);
-                keyJump.setDown(aligned && (p.horizontalCollision || p.isInWater() || Voyager.cmdJump));   // hop / swim / commanded
+                // LIP-JUMP (obstacle course 4): a commanded gap-jump pressed at first alignment
+                // launches from the pad CENTER and wastes ~1.5 blocks of arc before the edge —
+                // three undershoot deaths traced live at (-1.5,14.2)/(-1.5,12.9)/(-0.7,7.6). The
+                // vanilla parkour move is run-to-the-lip-then-jump: press jump ONLY once the
+                // support under the point ~0.45 ahead (toward the target) is gone. Collision-hop
+                // (step-up at a wall) and swimming keep the old immediate jump.
+                boolean lipJump = false;
+                if (Voyager.cmdJump && aligned && p.onGround() && dist > 1e-3) {
+                    final double inx = dx / dist, inz = dz / dist;
+                    final double ahx = p.getX() + inx * 0.45;
+                    final double ahz = p.getZ() + inz * 0.45;
+                    final BlockPos lp = BlockPos.containing(ahx, p.getY() - 0.6, ahz);
+                    lipJump = mc.level != null
+                           && mc.level.getBlockState(lp).getCollisionShape(mc.level, lp).isEmpty();
+                }
+                keyJump.setDown(aligned && (p.horizontalCollision || p.isInWater()
+                                  || (Voyager.cmdJump && (lipJump || !p.onGround()))));   // hop / swim / lip-launch (hold once airborne)
                 // Sprint on the open straightaway: not colliding, far enough, fed enough.
                 // ABI v4: the brain may force ON / veto OFF via the 2-bit sprint field (default = this heuristic).
                 keySprint.setDown(resolveSprint(aligned && dist > 3.0 && !p.horizontalCollision

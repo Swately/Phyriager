@@ -48,6 +48,12 @@ constexpr float kCostDrop2   = 3.0f;
 constexpr float kCostDrop3   = 4.5f;
 constexpr float kCostJump    = 4.0f;
 constexpr float kCostJumpUp  = 4.5f;
+// Obstacle course 4 (2026-08-08): two more vanilla-feasible jump shapes the course demanded.
+// A sprint-jump covers ~4 blocks: the 2-gap cardinal (landing 3 out) and the 2,2 diagonal
+// (2.83 flight) are both routine for a human player. Costs sit above the 1-gap jump and below
+// every dig, so free walk detours always win when they exist.
+constexpr float kCostJump2   = 5.5f;          // cardinal, TWO open gap cells, landing 3 away (sprint)
+constexpr float kCostJumpDg  = 5.0f;          // diagonal (±2,±2) over the mid diagonal cell (sprint)
 constexpr float kHazardMalus = 4.0f;          // safety margin: entering a cell adjacent to LAVA costs more
 
 // ── Dig-cost model (relative; the mod owns exact timing via getDestroyProgress) ─────────────
@@ -368,6 +374,18 @@ void build_graph(const LocalMapPayload& map) noexcept {
                     else if (walkable(map, bx, c.y + 1, bz)
                              && !is_solid_blocking(cell_cat(map, bx, c.y + 1, bz)))
                         link(ni, map, bx, c.y + 1, bz, kCostJumpUp);
+                    // Jump-gap-2 (obstacle course 4) — TWO open gap cells, landing 3 away, same
+                    // level only (a sprint-jump's ~4-block reach; the emit seam forces sprint).
+                    // Both mid columns must be flight-clear; only tried when the 2-away landing
+                    // did NOT exist (else the shorter jump already links).
+                    else {
+                        const int mx2 = c.x + 2 * kDX[d], mz2 = c.z + 2 * kDZ[d];
+                        const int lx3 = c.x + 3 * kDX[d], lz3 = c.z + 3 * kDZ[d];
+                        const bool mid2_gap   = !walkable(map, mx2, c.y, mz2) && passable(map, mx2, c.y, mz2);
+                        const bool mid2_clear = !is_solid_blocking(cell_cat(map, mx2, c.y + 1, mz2));
+                        if (mid2_gap && mid2_clear && walkable(map, lx3, c.y, lz3))
+                            link(ni, map, lx3, c.y, lz3, kCostJump2);
+                    }
                 }
 
                 // ── FR-MININGNAV A: Cardinal dig edge ────────────────────────────────
@@ -437,6 +455,23 @@ void build_graph(const LocalMapPayload& map) noexcept {
                 if (!walkable(map, Dx, c.y, Dz)) continue;
                 if (!passable(map, c.x + kGX[g], c.y, c.z) || !passable(map, c.x, c.y, c.z + kGZ[g])) continue;
                 link(ni, map, Dx, c.y, Dz, kCostDiag);
+            }
+
+            // Diagonal JUMP (obstacle course 4): (±2,±2) same-level over the mid diagonal cell —
+            // a 2.83-block sprint flight between corner-adjacent pads (routine vanilla parkour).
+            // Requires: the mid diagonal cell is a true void-gap (passable, not standable) with a
+            // clear head column, self head room, and a walkable landing. Only tried when the plain
+            // diagonal WALK to (±1,±1) did not link (the pads case: mid is void).
+            if (self_head_clear) {
+                for (int g = 0; g < 4; ++g) {
+                    const int mDx = c.x + kGX[g],     mDz = c.z + kGZ[g];       // mid diagonal
+                    const int lDx = c.x + 2 * kGX[g], lDz = c.z + 2 * kGZ[g];   // landing
+                    if (walkable(map, mDx, c.y, mDz)) continue;                 // walkable mid → diag walk covers it
+                    if (!passable(map, mDx, c.y, mDz)) continue;                // solid mid → no flight path
+                    if (is_solid_blocking(cell_cat(map, mDx, c.y + 1, mDz))) continue;
+                    if (!walkable(map, lDx, c.y, lDz)) continue;
+                    link(ni, map, lDx, c.y, lDz, kCostJumpDg);
+                }
             }
 
         } else {
