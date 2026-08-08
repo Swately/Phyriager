@@ -609,6 +609,7 @@ void build_p0_catalog(MotionCatalog& cat) noexcept {
         s0.field_mask = F_HOLD | F_PITCH;
         s0.pitch      = 90.0f;                 // straight down (the down-ray = ground distance)
         s0.hold_item  = item_id::kWaterBucket;
+        s0.hold_slot_bits = 0x10u;             // equip-by-id — without it the mod never swaps the bucket in
         s0.enter      = { GateKind::None, 0, 0, 0 };
         s0.success    = { GateKind::GroundBelowWithin, kMlgRange, 0, 0 };
         s0.abort      = { GateKind::InvLacks, 1.0f, 0, item_id::kWaterBucket };  // no bucket → honest abort
@@ -625,6 +626,7 @@ void build_p0_catalog(MotionCatalog& cat) noexcept {
         s1.pulse      = 1u;                    // ONE de-duped use pulse (not a hold) → exactly one place
         s1.pitch      = 90.0f;
         s1.hold_item  = item_id::kWaterBucket;
+        s1.hold_slot_bits = 0x10u;
         s1.enter      = { GateKind::None, 0, 0, 0 };
         s1.success    = { GateKind::TimeoutOnly, 0, 0, 0 };
         s1.abort      = { GateKind::None, 0, 0, 0 };
@@ -639,6 +641,7 @@ void build_p0_catalog(MotionCatalog& cat) noexcept {
         s2.pulse      = 1u;                    // ONE de-duped use pulse to recollect
         s2.pitch      = 90.0f;
         s2.hold_item  = item_id::kEmptyBucket;
+        s2.hold_slot_bits = 0x10u;
         s2.enter      = { GateKind::OnGroundInferred, 0, 0, 0 };
         s2.success    = { GateKind::TimeoutOnly, 0, 0, 0 };
         s2.abort      = { GateKind::None, 0, 0, 0 };

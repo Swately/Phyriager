@@ -145,7 +145,9 @@ def _emit_act(lines, sref, act, params_by_name):
         hi_lit, hi_p = _uint_or_param(act.get("hold_item"), params_by_name)
         set("hold_item", hi_lit)
         if hi_p >= 0: set("hold_item_param", str(hi_p))
-        if "hold_slot_bits" in act: set("hold_slot_bits", f"{int(act['hold_slot_bits'])}u")
+        # Same default as routine_compile.py (byte-parity): hold_item => bits 0x10 (equip by id).
+        _hb = act.get('hold_slot_bits', 0x10 if "hold_item" in act else 0)
+        if _hb: set("hold_slot_bits", f"{int(_hb)}u")
     menu = act.get("menu")
     if isinstance(menu, dict):
         bits.append("ms::F_MENU")

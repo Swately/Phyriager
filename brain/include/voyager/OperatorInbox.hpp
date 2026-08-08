@@ -101,7 +101,7 @@ public:
     bool consume_stop() noexcept;
 
     // Standing-goto arrival: the brain clears the goal when the bot gets there.
-    void clear_goto() noexcept { task_.goto_active = false; }
+    void clear_goto() noexcept { task_.goto_active = false; save_toggles(); }
 
     // R2 (ROUTINE_LIBRARY): append a routine COMPLETION record to the outbox — the typed result
     // the LLM replans on: {"run":N,"routine":...,"id":...,"ok":...,"why":...,"step":...,
@@ -116,10 +116,17 @@ public:
 
 private:
     void ack(long line, const char* op, bool ok, const char* extra) noexcept;
+    // STANDING-TOGGLE PERSISTENCE (2026-08-08, the "boxed-in spin after redeploy" regression):
+    // manual/drives_off/float/goto are ABSOLUTE STATE, not edges — they survive a brain restart
+    // via state/standing_toggles.json (rewritten on every change, reloaded by init()). Without
+    // this, every redeploy woke the drives and the boxed-in reflex spun the agent in place.
+    void save_toggles() noexcept;
+    void load_toggles() noexcept;
 
     OperatorTask task_{};
     char inbox_path_[512]  = {};
     char outbox_path_[512] = {};
+    char toggles_path_[512] = {};
     long offset_ = 0;     // byte offset consumed so far (process lifetime only; on restart the
                           // file is re-read from 0 and lines <= skip_until_ are skipped)
     long line_no_ = 0;

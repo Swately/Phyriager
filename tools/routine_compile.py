@@ -341,8 +341,13 @@ def pack_act(buf: DefBuffer, sbase: int, act, params_by_name) -> int:
         hi, hi_p = _uint_or_param(act.get("hold_item"), params_by_name)
         buf.u16(sbase + OFF_STEP['hold_item'], hi)
         if hi_p >= 0: buf.i8(sbase + OFF_STEP['hold_item_param'], hi_p)
-        if "hold_slot_bits" in act:
-            buf.u8(sbase + OFF_STEP['hold_slot_bits'], int(act['hold_slot_bits']))
+        # hold_item present => default bits 0x10 (equip THIS item by id, from anywhere in the
+        # inventory — Voyager.java's ensureHeldSlot branch). Without it the mod sees holdRaw=0,
+        # holdSlotReq stays -1 and the client PLACE branch NEVER fires: the round-2 player proved
+        # it live (pillar_up: 16 use pulses, zero placements, inventory never decremented).
+        # An explicit author hold_slot_bits still overrides.
+        default_bits = 0x10 if "hold_item" in act else 0
+        buf.u8(sbase + OFF_STEP['hold_slot_bits'], int(act.get('hold_slot_bits', default_bits)))
     menu = act.get("menu")
     if isinstance(menu, dict):
         mask |= FB['menu']

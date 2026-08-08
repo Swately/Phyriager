@@ -70,6 +70,8 @@ int json_floats(const char* line, const char* key, float* out, int cap) noexcept
 void OperatorInbox::init(const char* state_dir) noexcept {
     std::snprintf(inbox_path_,  sizeof(inbox_path_),  "%s/operator_inbox.jsonl",  state_dir ? state_dir : ".");
     std::snprintf(outbox_path_, sizeof(outbox_path_), "%s/operator_outbox.jsonl", state_dir ? state_dir : ".");
+    std::snprintf(toggles_path_, sizeof(toggles_path_), "%s/standing_toggles.json", state_dir ? state_dir : ".");
+    load_toggles();
 
     // Restart-replay guard (inc 8 follow-up): the run op is an EDGE, not absolute state — a
     // restart that replays the whole inbox would re-EXECUTE every historical run (observed live
@@ -87,6 +89,37 @@ void OperatorInbox::init(const char* state_dir) noexcept {
         if (n > skip_until_) skip_until_ = n;
     }
     std::fclose(f);
+}
+
+void OperatorInbox::save_toggles() noexcept {
+    std::FILE* f = std::fopen(toggles_path_, "wb");
+    if (!f) return;   // an unwritable state dir must not take the agent down with it
+    std::fprintf(f, "{\"manual\":%s,\"drives_off\":%u,\"float_on\":%s,"
+                    "\"goto_active\":%s,\"goto_x\":%.3f,\"goto_z\":%.3f}\n",
+                 task_.manual ? "true" : "false",
+                 static_cast<unsigned>(task_.drives_off),
+                 task_.float_on ? "true" : "false",
+                 task_.goto_active ? "true" : "false",
+                 static_cast<double>(task_.goto_x), static_cast<double>(task_.goto_z));
+    std::fclose(f);
+}
+
+void OperatorInbox::load_toggles() noexcept {
+    std::FILE* f = std::fopen(toggles_path_, "rb");
+    if (!f) return;                        // first boot — compiled defaults stand
+    char line[256] = {};
+    const bool got = std::fgets(line, sizeof(line), f) != nullptr;
+    std::fclose(f);
+    if (!got) return;
+    task_.manual      = std::strstr(line, "\"manual\":true")      != nullptr;
+    task_.drives_off  = static_cast<std::uint16_t>(json_int(line, "drives_off", 0));
+    task_.float_on    = std::strstr(line, "\"float_on\":false")   == nullptr;   // default ON
+    task_.goto_active = std::strstr(line, "\"goto_active\":true") != nullptr;
+    const char* px = std::strstr(line, "\"goto_x\":");
+    const char* pz = std::strstr(line, "\"goto_z\":");
+    if (px) task_.goto_x = static_cast<float>(std::strtod(px + 9, nullptr));
+    if (pz) task_.goto_z = static_cast<float>(std::strtod(pz + 9, nullptr));
+    if (!(px && pz)) task_.goto_active = false;    // torn file — never pursue a half-read goal
 }
 
 void OperatorInbox::ack(long line, const char* op, bool ok, const char* extra) noexcept {
@@ -151,9 +184,11 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
             ack(line_no_, op, true, nullptr);
         } else if (std::strcmp(op, "manual") == 0) {
             task_.manual = true;
-            ack(line_no_, op, true, "\"detail\":\"autonomous layers OFF — routines only (per-process; re-send after brain restart)\"");
+            save_toggles();
+            ack(line_no_, op, true, "\"detail\":\"autonomous layers OFF — routines only (persisted across restarts)\"");
         } else if (std::strcmp(op, "auto") == 0) {
             task_.manual = false;
+            save_toggles();
             ack(line_no_, op, true, "\"detail\":\"full autonomy resumes\"");
         } else if (std::strcmp(op, "drive") == 0) {
             // Granular toggle for ONE autonomous drive (auto-mode composition; manual = all off).
@@ -172,6 +207,7 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
                 const bool on = !(std::strstr(line, "\"on\":false") || std::strstr(line, "\"on\":0"));
                 if (on) task_.drives_off &= static_cast<std::uint16_t>(~(1u << bit));
                 else    task_.drives_off |= static_cast<std::uint16_t>(1u << bit);
+                save_toggles();
                 char ex[96]; std::snprintf(ex, sizeof(ex), "\"drive\":\"%s\",\"on\":%s,\"mask\":%u",
                                            dname, on ? "true" : "false",
                                            static_cast<unsigned>(task_.drives_off));
@@ -179,6 +215,7 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
             }
         } else if (std::strcmp(op, "float") == 0) {
             task_.float_on = !(std::strstr(line, "\"on\":false") || std::strstr(line, "\"on\":0"));
+            save_toggles();
             ack(line_no_, op, true, task_.float_on ? "\"detail\":\"float ON (idle-in-water holds jump)\""
                                                    : "\"detail\":\"float OFF\"");
         } else if (std::strcmp(op, "goto") == 0) {
@@ -189,12 +226,14 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
                 task_.goto_x = static_cast<float>(std::strtod(px + 4, nullptr));
                 task_.goto_z = static_cast<float>(std::strtod(pz + 4, nullptr));
                 task_.goto_active = true;
+                save_toggles();
                 char ex[96]; std::snprintf(ex, sizeof(ex), "\"detail\":\"standing goto (%.1f, %.1f)\"",
                                            static_cast<double>(task_.goto_x),
                                            static_cast<double>(task_.goto_z));
                 ack(line_no_, op, true, ex);
             } else {
                 task_.goto_active = false;
+                save_toggles();
                 ack(line_no_, op, true, "\"detail\":\"standing goto cleared\"");
             }
         } else if (std::strcmp(op, "say") == 0) {

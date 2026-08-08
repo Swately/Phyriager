@@ -52,10 +52,13 @@ static_assert(std::is_standard_layout_v<NavResult>,
 // Fixed nav-graph capacity (BSS static in the brain; NOT stack-allocate NavArena).
 // FR-NAVTOPOLOGY: the box-aware evaluator emits up to ~16 edges/node (4 cardinal + 4 diagonal +
 // 4 step-up + safe-drop + jump-gap), so the edge cap is 16× the node cap (excess fails cleanly).
-static constexpr std::uint32_t kNavMaxNodes = 8192u;
+// 16384 (2026-08-08, operator's range directive): R=24 explore is 49^3 = 117,649 cells; the old
+// 8192 could silently truncate the graph on dense terrain at wide R (the PF0.1 guard). BSS-only
+// cost (~2x arena + edge pool); the A* still early-exits at the goal frontier.
+static constexpr std::uint32_t kNavMaxNodes = 16384u;
 static constexpr std::uint32_t kNavMaxEdges = kNavMaxNodes * 16u;
 
-// The concrete arena type the caller owns once and passes per call (164 KB; pre-allocate at startup).
+// The concrete arena type the caller owns once and passes per call (~328 KB; pre-allocate at startup).
 using NavArena = phyriad::search::SearchArena<kNavMaxNodes>;
 
 namespace sh = phyriad::voyager::shm;

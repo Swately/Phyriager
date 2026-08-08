@@ -2714,9 +2714,13 @@ int main() {
             // the plan requires before ever going to R=24.
             const bool threat_now = reflex_overriding || survival_overriding
                                  || (bb.threat_urgency > 0.0f);
+            // 2026-08-08 operator range directive ("aumentemos el rango"): explore 20 -> 24 (the
+            // localmap::kRMax ceiling — no ABI change) and cruise 12 -> 16 (long standing-goto legs
+            // plan through a 33^3 window instead of 25^3). Paired with kNavMaxNodes 8192 -> 16384 so
+            // the wider graph cannot silently truncate (the PF0.1 guard the old comment demanded).
             ctx.command.map_range = threat_now       ? 8u
-                                  : ctx.has_explore  ? 20u
-                                  :                    12u;
+                                  : ctx.has_explore  ? 24u
+                                  :                    16u;
             // FR-WORLDMODEL B2: pickaxe-in-hand for mining. When attacking (mining) and NOT under a
             // survival hold (which already chose a sword/food/block slot), request the BEST pickaxe in
             // hand via the 0x40 signal — the mod equips it from ANYWHERE (full inventory, not just the
@@ -2734,6 +2738,60 @@ int main() {
                         if (ctx.perception.inv[i].item_id == pickaxe_ids[k]) { have_pick = true; break; }
                 }
                 if (have_pick) ctx.command.hold_slot = obtain::kHoldBestPickaxe;
+            }
+            // ── VIABILITY VETO / ledge guard (operator 2026-08-08: "transitable != viable") ────
+            // The A* refuses >3-block drops BY CONSTRUCTION (safe-drop edges 1-3, hazard column
+            // check), so every A*-routed producer is already viable. This choke point covers the
+            // RAW walk producers (drives, force-move-style routines, blind pursuit): a commanded
+            // plain walk (walk=1, no jump, no attack) whose immediate destination column shows no
+            // standable floor within 3 below, is not a wall, and has no water in the fall column
+            // is vetoed loud. NOTE the localmap cannot distinguish seen-void from unseen (AIR=0 ==
+            // UNKNOWN byte) — the guard therefore also vetoes raw walks into UNKNOWN columns,
+            // deliberately: that blind step is exactly how the agent fell into the ravine.
+            // Commanded jumps are exempt (A* jump-gap parkour and hop routines are deliberate).
+            if (ctx.have_perception && ctx.perception.on_ground != 0u
+                && ctx.command.has_move != 0u && ctx.command.walk != 0u
+                && ctx.command.attack == 0u && ctx.command.jump == 0u
+                && localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) {
+                const std::int32_t gax = static_cast<std::int32_t>(std::floor(ctx.perception.px));
+                const std::int32_t gay = static_cast<std::int32_t>(std::floor(ctx.perception.py));
+                const std::int32_t gaz = static_cast<std::int32_t>(std::floor(ctx.perception.pz));
+                const std::int32_t gtx = static_cast<std::int32_t>(std::floor(ctx.command.move_x));
+                const std::int32_t gtz = static_cast<std::int32_t>(std::floor(ctx.command.move_z));
+                const std::int32_t gdx = (gtx > gax) - (gtx < gax);
+                const std::int32_t gdz = (gtz > gaz) - (gtz < gaz);
+                if (gdx != 0 || gdz != 0) {
+                    const int S = sh::localmap::kSide;
+                    auto lmc = [&](std::int32_t wx, std::int32_t wy, std::int32_t wz) -> std::uint8_t {
+                        const int lx = static_cast<int>(wx - lm_snapshot.origin_x);
+                        const int ly = static_cast<int>(wy - lm_snapshot.origin_y);
+                        const int lz = static_cast<int>(wz - lm_snapshot.origin_z);
+                        if (lx < 0 || ly < 0 || lz < 0 || lx >= S || ly >= S || lz >= S) return 0u;
+                        return lm_snapshot.cell[(static_cast<std::size_t>(ly) * S + lz) * S + lx];
+                    };
+                    const std::int32_t dwx = gax + gdx, dwz = gaz + gdz;
+                    const std::uint8_t foot = lmc(dwx, gay, dwz);
+                    const std::uint8_t fcat = foot & sh::localmap::kCatMask;
+                    // A wall bumps (no fall) and water at foot level is a swim — both viable.
+                    const bool wall  = (foot != 0u) && !(foot & sh::localmap::kWalkable)
+                                     && fcat != sh::block::WATER;
+                    bool floor_near = false, water_below = false;
+                    for (int dyv = 0; dyv <= 3 && !floor_near && !water_below; ++dyv) {
+                        const std::uint8_t cb = lmc(dwx, gay - dyv, dwz);
+                        if (cb & sh::localmap::kWalkable) floor_near = true;
+                        if ((cb & sh::localmap::kCatMask) == sh::block::WATER) water_below = true;
+                    }
+                    if (!wall && !floor_near && !water_below && fcat != sh::block::WATER) {
+                        ctx.command.has_move = 0u;
+                        ctx.command.walk = 0u;
+                        std::fprintf(stderr, "[brain] LEDGE GUARD: vetoed raw walk (%+d,%+d) at "
+                                     "(%d,%d,%d) — no standable floor within 3 below, no water, "
+                                     "not a wall (column may be void OR unseen)\n",
+                                     static_cast<int>(gdx), static_cast<int>(gdz),
+                                     static_cast<int>(dwx), static_cast<int>(gay),
+                                     static_cast<int>(dwz));
+                    }
+                }
             }
             {
                 auto g = cmd.begin_write();
