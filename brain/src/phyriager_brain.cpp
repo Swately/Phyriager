@@ -736,6 +736,7 @@ int main() {
         // VLM down). Every driver below (planner/obtain/explore/survival/ODC) re-sets what it needs.
         ctx.command.has_move = 0u; ctx.command.walk = 0u;
         ctx.command.attack   = 0u; ctx.command.use  = 0u; ctx.command.jump = 0u;
+        ctx.nav_verified     = false;   // per-tick: only an A*-routed emitter re-asserts it
         ctx.command.craft_item = 0u; ctx.command.smelt_item = 0u; ctx.command.hold_slot = 0u;
         ctx.command.curate_item = 0u; ctx.command.drop_item = 0u;   // INV-B lateral fields — only the driver that decides sets them
         ctx.command.hold_item = 0u;                                 // BUILD-B hold-by-id lateral field
@@ -1762,6 +1763,7 @@ int main() {
             if (nr.has_path) {
                 follow_step(nr, ctx.command);
                 ctx.command.jump = (nr.step_y > ctx.perception.py + 0.4f) ? 1u : 0u;  // B1a flag: world-y compare
+                ctx.nav_verified = true;
             } else {
                 const Maneuver rm_diag = recovery_tick(nr, ctx.perception, lm_snapshot, rstate, ctx.command);
                 // ── OLA-2 telemetry: "recov" — a recovery maneuver ran. Emit on a maneuver OR escalation
@@ -2579,6 +2581,44 @@ int main() {
                     std::snprintf(ctx.command.say, sizeof(ctx.command.say), "goto: arrived");
                     ++ctx.command.seq; ctx.command_dirty = true;
                 } else if (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) {
+                    // ── STICKY BRIDGE MODE (obstacle course 6, the flapping killer) ────────
+                    // Once the pursuit chooses a place step, the maneuver is COMMITTED: emit the
+                    // bridge command (sneak+use+goal-ward move) EVERY tick without re-planning —
+                    // per-tick replans alternated walk/place, the client latch expired mid-void,
+                    // and the STEPPING branch walked the body forward off the lip (death at
+                    // z=22.4 with sneak off). Exit only on: arrival (handled above), placeables
+                    // exhausted, or ~5 s without goal-ward progress (then a fresh replan).
+                    static bool s_bridge_mode = false;
+                    static float s_bridge_best_d = 1e30f;
+                    static std::uint64_t s_bridge_last_prog = 0u;
+                    if (s_bridge_mode) {
+                        std::uint32_t nb2 = 0u; std::uint16_t bi2 = 0u;
+                        const int icn3 = ctx.perception.inv_count < sh::RawPerception::kMaxInv
+                                       ? static_cast<int>(ctx.perception.inv_count) : sh::RawPerception::kMaxInv;
+                        for (int ii = 0; ii < icn3; ++ii)
+                            if (ctx.perception.inv[ii].placeable != 0u && ctx.perception.inv[ii].count > 0u) {
+                                nb2 += ctx.perception.inv[ii].count;
+                                if (bi2 == 0u) bi2 = ctx.perception.inv[ii].item_id;
+                            }
+                        const float bdx = otask.goto_x - ctx.perception.px;
+                        const float bdz = otask.goto_z - ctx.perception.pz;
+                        const float bd  = std::sqrt(bdx * bdx + bdz * bdz);
+                        if (bd < s_bridge_best_d - 0.4f) {
+                            s_bridge_best_d = bd; s_bridge_last_prog = ctx.perception.game_tick;
+                        }
+                        if (nb2 == 0u || ctx.perception.game_tick - s_bridge_last_prog > 100u) {
+                            s_bridge_mode = false;   // out of blocks or stalled → honest replan
+                        } else {
+                            ctx.command.has_move = 1u; ctx.command.walk = 1u;
+                            ctx.command.move_x = otask.goto_x; ctx.command.move_z = otask.goto_z;
+                            ctx.command.jump = 0u; ctx.command.sprint = 0u;
+                            ctx.command.sneak = 1u; ctx.command.use = 1u;
+                            ctx.command.hold_item = bi2; ctx.command.hold_slot = 0x10u;
+                            ctx.nav_verified = true;
+                            ++ctx.command.seq; ctx.command_dirty = true;
+                        }
+                    }
+                    if (!s_bridge_mode) {
                     local_nav_set_pick_tier(0);
                     // BRIDGE (obstacle course 6): declare the placeable-block budget (the mod's
                     // BlockItem truth bit) so the A* may plan place edges; remember the first
@@ -2611,6 +2651,13 @@ int main() {
                         ctx.command.use = 1u;
                         ctx.command.hold_item = place_item;
                         ctx.command.hold_slot = 0x10u;   // equip-by-id (the F_USE fix's mechanism)
+                        ctx.nav_verified = true;
+                        // COMMIT: the maneuver is now sticky (see STICKY BRIDGE MODE above) —
+                        // no per-tick replan can flap the stance until arrival/exhaustion/stall.
+                        s_bridge_mode = true; s_bridge_best_d = 1e30f;
+                        s_bridge_last_prog = ctx.perception.game_tick;
+                        std::fprintf(stderr, "[brain] BRIDGE MODE ENGAGED toward (%.1f,%.1f)\n",
+                                     static_cast<double>(otask.goto_x), static_cast<double>(otask.goto_z));
                         ++ctx.command.seq; ctx.command_dirty = true;
                     } else if (gnr.has_path && !gnr.dig_step) {
                         ctx.command.has_move = 1u; ctx.command.walk = 1u;
@@ -2694,6 +2741,7 @@ int main() {
                         }
                         ctx.command.sneak = (otask.sneak_on || lip_ahead) ? 1u : 0u;
                         ctx.command.use = 0u;
+                        ctx.nav_verified = true;
                         {
                             static std::uint32_t s_em_n = 0u;   // OC6 TEMP: goto walk-emit inputs
                             if ((s_em_n++ % 40u) == 0u)
@@ -2719,20 +2767,26 @@ int main() {
                         if (ctx.perception.game_tick - s_last_gnp_log >= 60u) {
                             s_last_gnp_log = ctx.perception.game_tick;
                             std::fprintf(stderr, "[brain] GOTO: no A* path to (%.1f,%.1f) — holding "
-                                         "(obstruction=%d dig=%u block=(%d,%d,%d) cat=%u)\n",
+                                         "(obstruction=%d dig=%u block=(%d,%d,%d) cat=%u n_place=%u)\n",
                                          static_cast<double>(otask.goto_x), static_cast<double>(otask.goto_z),
                                          static_cast<int>(gnr.obstruction), static_cast<unsigned>(gnr.dig_step),
                                          static_cast<int>(gnr.block_x), static_cast<int>(gnr.block_y),
-                                         static_cast<int>(gnr.block_z), static_cast<unsigned>(gnr.block_cat));
+                                         static_cast<int>(gnr.block_z), static_cast<unsigned>(gnr.block_cat),
+                                         static_cast<unsigned>(n_place));
+                            std::fprintf(stderr, "[brain] GOTO tn_live=%u blocked(-2,-56,22)=%u "
+                                         "blocked(-1,-56,21)=%u\n",
+                                         local_nav_blocked_count(),
+                                         local_nav_is_blocked(-2, -56, 22) ? 1u : 0u,
+                                         local_nav_is_blocked(-1, -56, 21) ? 1u : 0u);
                             std::snprintf(ctx.command.say, sizeof(ctx.command.say), "goto: sin camino (obs %d)",
                                           static_cast<int>(gnr.obstruction));
                             // DEBUG CAPTURE (obstacle course 2): dump the EXACT payload the A*
                             // consumed, once per boot — replayed offline through local_nav on the
                             // build rig for full introspection. Args recorded in the sidecar line.
                             {
-                                static bool s_dumped = false;
-                                if (!s_dumped) {
-                                    s_dumped = true;
+                                static std::uint64_t s_last_dump = 0u;
+                                if (ctx.perception.game_tick - s_last_dump >= 1200u) {
+                                    s_last_dump = ctx.perception.game_tick;
                                     std::FILE* df = std::fopen("C:/PhyriagerShare/goto_nopath_map.bin", "wb");
                                     if (df) {
                                         std::fwrite(&gmap, sizeof(gmap), 1, df);
@@ -2781,6 +2835,7 @@ int main() {
                         }
                     }
                 }
+                }  // if (!s_bridge_mode)
             }
             if (otask.float_on && ctx.perception.in_water != 0u && !ctx.command_dirty) {
                 ctx.command.jump = 1u;   // tread water — never sink while idle
@@ -2924,9 +2979,25 @@ int main() {
             // localmap::kRMax ceiling — no ABI change) and cruise 12 -> 16 (long standing-goto legs
             // plan through a 33^3 window instead of 25^3). Paired with kNavMaxNodes 8192 -> 16384 so
             // the wider graph cannot silently truncate (the PF0.1 guard the old comment demanded).
+            // MISSION-SIZED WINDOW (operator 2026-08-08, "la meta está fuera de la ventana"):
+            // an active standing goto whose goal lies beyond the cruise radius widens R toward
+            // the kRMax=24 ceiling so the A* can SEE its goal — the bridge target at dz=17 was
+            // invisible at R=16 and the place chain had nothing to route to. Cost: the mod's
+            // fill scales R³ at 2.5 Hz (explore already pays it).
+            std::uint8_t cruise_r = 16u;
+            {
+                const auto& gt = op_inbox.task();
+                if (gt.goto_active) {
+                    const float gdx2 = gt.goto_x - ctx.perception.px;
+                    const float gdz2 = gt.goto_z - ctx.perception.pz;
+                    const float gd = std::sqrt(gdx2 * gdx2 + gdz2 * gdz2);
+                    if (gd + 4.0f > 16.0f)
+                        cruise_r = static_cast<std::uint8_t>(gd + 4.0f > 24.0f ? 24.0f : gd + 4.0f);
+                }
+            }
             ctx.command.map_range = threat_now       ? 8u
                                   : ctx.has_explore  ? 24u
-                                  :                    16u;
+                                  :                    cruise_r;
             // FR-WORLDMODEL B2: pickaxe-in-hand for mining. When attacking (mining) and NOT under a
             // survival hold (which already chose a sword/food/block slot), request the BEST pickaxe in
             // hand via the 0x40 signal — the mod equips it from ANYWHERE (full inventory, not just the
@@ -2958,6 +3029,7 @@ int main() {
             // BRIDGE exemption: a SNEAKING step is self-guarded — vanilla's sneak edge-clamp
             // physically cannot walk off a lip, and the bridge branch NEEDS to press into void.
             if (ctx.have_perception && ctx.perception.on_ground != 0u
+                && !ctx.nav_verified
                 && ctx.command.has_move != 0u && ctx.command.walk != 0u
                 && ctx.command.attack == 0u && ctx.command.jump == 0u
                 && ctx.command.sneak == 0u

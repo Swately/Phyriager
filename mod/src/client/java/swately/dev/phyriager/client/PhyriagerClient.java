@@ -57,7 +57,15 @@ public class PhyriagerClient implements ClientModInitializer {
     // bridge command arms N ticks of locked stance; the aim point is computed ONCE per support
     // block and only re-derived when the body advances onto the next block.
     private static int      bridgeLatch = 0;
-    private static BlockPos bridgeSup   = null;
+    private static BlockPos bridgeSup   = null;      // non-null = stance armed (yaw locked)
+    private static float    bridgeStanceYaw = 0.0f;  // locked once per maneuver (re-locks on >30° corner)
+    private static int      bridgePhase = 0;         // operator's exact sequence: 0=TURN (no move keys,
+                                                     // rotate to face AWAY) → 1=STANCE (sneak+back held,
+                                                     // pitch easing) → 2=PLACE (sneak+back+use held, the
+                                                     // three never released). Holding use/back during
+                                                     // the turn was the lateral-drift death: backing
+                                                     // while facing sideways walked the body off-line.
+    private static double   bridgeLastX = 0, bridgeLastZ = 0;  // TP detector (release on teleport)
     private static double   bAimX, bAimY, bAimZ;
 
     // BUILD-C: de-dupe for PLACE — track the last cmdSeq for which we fired keyUse so that a
@@ -265,29 +273,69 @@ public class PhyriagerClient implements ClientModInitializer {
             // onto the fresh block. ONE fixed stance — no per-block aiming, no overhang math.
             // (The forward-overhang FSM this replaces needed four instrumented iterations and
             // still fought its own motion; the backward stance is self-stabilizing.)
+            // Operator's hand-practice refinement: hold shift + BACK + use SIMULTANEOUSLY from
+            // the first tick — the sneak overhang is so generous that "el angulo sale solo": the
+            // crosshair lands on the face naturally WHILE walking backward, and held use places
+            // continuously. No settle gate (it flickered with the body's own micro-motion — the
+            // exact self-disturbance the operator kept observing). The stance yaw locks ONCE per
+            // maneuver; a >30° target shift (a genuine corner) re-locks it.
             final boolean bridgeCmd = Voyager.cmdSneak && Voyager.cmdUse && !Voyager.cmdAttack;
-            if (bridgeCmd) bridgeLatch = 15;                      // arm/refresh the stance latch
+            if (bridgeCmd) {
+                if (bridgeSup == null
+                        || Math.abs(Mth.wrapDegrees((bridgeStanceYaw - 180.0f) - targetYaw)) > 30.0f) {
+                    bridgeStanceYaw = Mth.wrapDegrees(targetYaw + 180.0f);
+                    bridgeSup = BlockPos.containing(p.getX(), p.getY() - 0.5, p.getZ()); // marker: stance armed
+                    bridgePhase = 0;                              // restart the sequence
+                }
+                bridgeLatch = 15;
+            }
             if (bridgeLatch > 0 && !Voyager.cmdAttack) {
                 bridgeLatch--;
-                keyShift.setDown(true);                           // NEVER un-sneak mid-maneuver
-                final float stanceYaw = Mth.wrapDegrees(targetYaw + 180.0f);   // face the bridge origin
-                p.setYRot(approachAngle(p.getYRot(), stanceYaw, MAX_TURN));
-                p.setXRot(approachAngle(p.getXRot(), 77.0f, MAX_TURN));
-                final boolean stanced = Math.abs(Mth.wrapDegrees(p.getYRot() - stanceYaw)) < 10.0f
-                                     && Math.abs(p.getXRot() - 77.0f) < 10.0f;
-                keyBack.setDown(stanced);      // back toward the goal only once facing away
-                keyUse.setDown(stanced);       // HELD — MC's 4-tick use-repeat is the metronome
+                // TP DETECTOR: a >5-block jump in one tick = the operator's respawn contraption
+                // moved the body — release everything (the stance kept backing at the spawn
+                // point and walked off the START platform: two deaths from that).
+                final double tpd = Math.abs(p.getX() - bridgeLastX) + Math.abs(p.getZ() - bridgeLastZ);
+                bridgeLastX = p.getX(); bridgeLastZ = p.getZ();
+                if (tpd > 5.0 && bridgePhase > 0) {
+                    bridgeLatch = 0; bridgePhase = 0; bridgeSup = null;
+                    keyBack.setDown(false); keyUse.setDown(false);
+                    return;
+                }
                 keyForward.setDown(false);
                 keyJump.setDown(false);
                 keySprint.setDown(false);
                 keyAttack.setDown(false);
-                if (stanced && (p.tickCount % 40) == 0)
-                    Phyriager.LOGGER.info("[Phyriager] [bridge] backward stance held (yaw={}, pitch={})",
-                            String.format("%.1f", p.getYRot()), String.format("%.1f", p.getXRot()));
+                p.setYRot(approachAngle(p.getYRot(), bridgeStanceYaw, MAX_TURN));
+                final float yawErr2 = Math.abs(Mth.wrapDegrees(p.getYRot() - bridgeStanceYaw));
+                switch (bridgePhase) {
+                    case 0 -> {   // TURN: rotate in place — NO movement keys, NO use.
+                        keyShift.setDown(true);   // sneaking through the turn is harmless + safe
+                        keyBack.setDown(false);
+                        keyUse.setDown(false);
+                        if (yawErr2 <= 8.0f) bridgePhase = 1;
+                    }
+                    case 1 -> {   // STANCE: sneak+back held; the pitch eases down.
+                        keyShift.setDown(true);
+                        keyBack.setDown(true);
+                        keyUse.setDown(false);
+                        p.setXRot(approachAngle(p.getXRot(), 77.0f, MAX_TURN));
+                        if (p.getXRot() >= 60.0f) bridgePhase = 2;
+                    }
+                    case 2 -> {   // PLACE: the three held, never released while the latch lives.
+                        keyShift.setDown(true);
+                        keyBack.setDown(true);
+                        keyUse.setDown(true);
+                        p.setXRot(approachAngle(p.getXRot(), 77.0f, MAX_TURN));
+                    }
+                }
+                if ((p.tickCount % 40) == 0)
+                    Phyriager.LOGGER.info("[Phyriager] [bridge] phase={} (yaw={}, pitch={})",
+                            bridgePhase, String.format("%.1f", p.getYRot()), String.format("%.1f", p.getXRot()));
                 return;
             }
             keyBack.setDown(false);
             bridgeSup = null;
+            bridgePhase = 0;
 
             if (!Voyager.cmdAttack) {
                 // ── STEPPING: move to target, no attack ─────────────────────────────

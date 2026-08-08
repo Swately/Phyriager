@@ -30,6 +30,12 @@ struct ShmBrainCtx {
 
     shm::RawCommand    command{};          // populated by emit_action; brain writes it out
     bool               command_dirty = false;
+    bool               nav_verified  = false; // THIS tick's move came from an A*-routed step (viable
+                                              // by construction) — the ledge guard skips its veto.
+                                              // Brain-internal only (never in the ABI); reset each
+                                              // tick with the other per-tick flags. Added after the
+                                              // guard's dominant-axis approximation false-positived
+                                              // on a merged multi-turn path and froze the pursuit.
     double             explore_heading = 0.0;   // rotating exploration direction (deg)
     float              explore_x = 0.0f;        // committed explore waypoint (world x)
     float              explore_z = 0.0f;        // committed explore waypoint (world z)
