@@ -1,0 +1,32 @@
+{
+  "id": 113,
+  "name": "escape_to_surface",
+  "type": "coroutine",
+  "tier": 1,
+  "tags": ["movement", "nav"],
+  "params": [],
+  "doc": "THE cave answer in ONE call (PF1 v2 / ROUTINE_LIBRARY §4.9 layer 2): 'you are stuck underground — get out'. One step hands the tick to the escape_up NAV SOLVER, which drives the same dig-aware A* the brain's autonomous dig-up drive uses (local_nav_micro toward a far forward-biased overhead target, so it carves a STAIRCASE not a shaft; local_nav_escape's committed mine-out when boxed) at 20 Hz over a fresh localmap. The LLM says WHAT to solve; the machine picks the blocks. Objective, measured on perception: can_see_sky != 0 OR 8 blocks of y gained since the step armed. Needs a pickaxe to dig its way out: at pick tier 0 the solver stays WALK-ONLY and reports no_path honestly rather than commanding a bare-handed agent to mine stone.",
+  "risk": "reversible",
+  "capability": "game_action",
+  "version": "1.0",
+  "body": {
+    "shape": "routinescript.v1",
+    "tick_bound": 3600,
+    "guards": [
+      { "name": "bail_low_health", "when": { "kind": "health_below", "a": 3 }, "do": "abort" },
+      { "name": "bail_drowning",   "when": { "kind": "air_below",    "a": 60 }, "do": "abort" }
+    ],
+    "steps": [
+      {
+        "label": "climb_out",
+        "doc": "Hand every tick to navsolve::solve_escape_up until it reports a terminal status. THE OUTCOME COMES FROM THE SOLVER, NOT FROM THIS GATE — see the routine _note.",
+        "timeout_ticks": 3600,
+        "act": { "emit": "hold", "solver": "escape_up" },
+        "success": { "kind": "timeout_only" },
+        "on_success": "done",
+        "on_fail": "abort"
+      }
+    ]
+  },
+  "_note": "THE OUTCOME CONTRACT (read before editing the success gate). MotionScript's gate vocabulary cannot express this objective: there is NO sky gate — can_see_sky is a perception field but no GateKind reads it (verified against MotionScript.hpp GateKind and perception_fields.json). So `timeout_only` here is a HARD CAP, never the verdict: on its own it would report SUCCESS after 3 minutes whether or not the agent ever reached the surface, which is precisely the dishonesty this pipeline exists to refuse. The REAL outcome is the solver's SolveStatus, which the brain hook translates every tick: Arrived => force-SUCCESS, NoPath | Stalled => force-FAIL, Driving => keep running. If the timeout ever fires first, the honest reading is 'still driving at the cap', and the hook is what must be fixed. Same contract in dig_to (114) and NavSolvers.hpp. Made with my soul - Swately <3"
+}

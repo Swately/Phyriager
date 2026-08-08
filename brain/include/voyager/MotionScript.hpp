@@ -144,6 +144,17 @@ struct MotionStep {
                                              // world target, captured at arm (goto — pairs with $param binding).
     std::int8_t   move_x_param = -1;         // move_x = params[move_x_param] when >= 0 (resolved at arm/tick)
     std::int8_t   move_z_param = -1;         // move_z = params[move_z_param] when >= 0
+    // ── PF1 v2 SOLVER (NavSolvers.hpp) — this step is driven by a NAV SOLVER, not by field_mask ──
+    // solver::* (NONE/ESCAPE_UP/DIG_TO). Non-zero => the brain, AFTER step() has written `out`,
+    // hands the tick to navsolve::solve_* which OVERRIDES the motion/aim channels and returns a
+    // SolveStatus the hook translates into the step's real outcome. It contributes NOTHING to
+    // field_mask: the solver drives the command itself, so there is no field for the step to "own".
+    // dig_to reads its target from this step's move_x/move_z (capture_move=2) + the routine's p2.
+    // Placed HERE on purpose: it fills the existing padding byte between move_z_param and the
+    // 4-aligned `yaw`, so sizeof(MotionStep) and every later offset are UNCHANGED (172 / 4464) —
+    // the .bin layout does not drift, and pre-existing .bin files (whose padding is guaranteed zero
+    // by the parity gate) load with solver == NONE, which is exactly right for them.
+    std::uint8_t  solver = 0u;
     float         yaw = 0.0f, pitch = 0.0f, move_x = 0.0f, move_z = 0.0f;
     std::uint16_t hold_item      = 0u;   // item-table id to hold (F_HOLD)
     std::uint8_t  hold_slot_bits = 0u;   // RawCommand.hold_slot bits (F_HOLD; 0 = none)
@@ -199,6 +210,16 @@ inline constexpr std::uint8_t DONE  = 1u;   // the whole script Succeeded
 inline constexpr std::uint8_t FAIL  = 2u;   // the whole script Aborted (on_success only: cleanup-then-fail idiom)
 inline constexpr std::uint8_t GOTO  = 3u;   // jump to on_*_to (backward spends a budget → deadlock-abort at 0)
 } // namespace routing
+
+// PF1 v2 nav-solver ids (MotionStep.solver). The routine's `act: { "solver": "escape_up" }` names
+// one; the brain dispatches to the matching navsolve::solve_* every tick the step is active, and
+// translates its SolveStatus into the step outcome (Arrived => success, NoPath/Stalled => fail).
+// The ids are the WIRE VALUE in .routine.bin — append only, never renumber.
+namespace solver {
+inline constexpr std::uint8_t NONE      = 0u;   // ordinary step: field_mask alone drives the command
+inline constexpr std::uint8_t ESCAPE_UP = 1u;   // navsolve::solve_escape_up — get to the surface
+inline constexpr std::uint8_t DIG_TO    = 2u;   // navsolve::solve_dig_to  — reach (x,y,z), mining through
+} // namespace solver
 
 inline constexpr std::size_t kMaxScriptSteps = 24;   // RoutineScript v1 cap (was 8 at MotionScript P0; existing scripts fit)
 inline constexpr std::size_t kMaxScripts     = 32;

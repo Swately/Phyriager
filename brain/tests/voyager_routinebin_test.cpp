@@ -114,7 +114,10 @@ void test_padding_and_defaults() {
     };
     for (std::size_t i = 0; i < ms::kMaxScriptSteps; ++i) {
         const std::size_t b = offsetof(ms::MotionScriptDef, steps) + i * sizeof(ms::MotionStep);
-        span(offsetof(ms::MotionStep, move_z_param) + 1, offsetof(ms::MotionStep, yaw), b);
+        // PF1 v2: the byte after move_z_param is no longer a hole — it is MotionStep::solver
+        // (deliberately placed into the existing padding so sizeof and every later offset stayed
+        // put). The remaining hole is what is left between `solver` and the 4-aligned `yaw`.
+        span(offsetof(ms::MotionStep, solver) + 1, offsetof(ms::MotionStep, yaw), b);
         span(offsetof(ms::MotionStep, menu_click) + 1,   offsetof(ms::MotionStep, menu_arg), b);
         span(offsetof(ms::MotionStep, slot_stride) + 1,  offsetof(ms::MotionStep, repeat_until), b);
         span(offsetof(ms::MotionStep, abort) + sizeof(ms::GateSpec), sizeof(ms::MotionStep), b);
@@ -418,7 +421,11 @@ int dump_mode(const char* out_dir) {
     int wrote = 0;
     for (const auto& [id, name] : std::initializer_list<std::pair<std::uint16_t, const char*>>{
              {101u, "chop_tree"}, {102u, "chest_deposit"}, {103u, "chest_withdraw"},
-             {104u, "craft_planks"}, {105u, "inspect_panorama"}, {100u, "respawn"}}) {
+             {104u, "craft_planks"}, {105u, "inspect_panorama"}, {100u, "respawn"},
+             // PF1 v2: the two solver routines carry the new MotionStep::solver byte — without them
+             // in the reference dump, NOTHING would byte-compare the Python packer against the C++
+             // codegen for that field, and a wrong solver id would ship silently.
+             {113u, "escape_to_surface"}, {114u, "dig_to"}}) {
         const ms::MotionScriptDef* d = cat.find(id);
         if (!d) { std::fprintf(stderr, "dump: id %u not in the catalog\n", (unsigned)id); continue; }
         const fs::path out = fs::path(out_dir) / (std::string(name) + ".routine.bin");

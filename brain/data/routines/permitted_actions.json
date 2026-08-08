@@ -23,6 +23,9 @@
     { "action": "inspect",      "source": "rawcommand-field", "doc": "Capture a hi-res INSPECT frame this tick (stop-and-look). RawCommand.inspect @98." },
     { "action": "map_range",    "source": "rawcommand-field", "doc": "Request the localmap.v1 ACTIVE radius this command (dynamic spatial attention). RawCommand.map_range @103." },
 
+    { "action": "solver:escape_up", "source": "navsolve", "doc": "Hand the step to navsolve::solve_escape_up (NavSolvers.hpp): the 20 Hz dig-aware A* drives to the surface — it picks the blocks, the routine owns the goal. MotionStep.solver = solver::ESCAPE_UP. Objective: can_see_sky != 0 OR y gained >= 8. The step's REAL outcome comes from the SolveStatus the brain hook translates, NOT from its timeout_only gate." },
+    { "action": "solver:dig_to",    "source": "navsolve", "doc": "Hand the step to navsolve::solve_dig_to (NavSolvers.hpp): reach an explicit world target, mining through what is in the way. MotionStep.solver = solver::DIG_TO; the target rides the step's move {dx,dz,absolute:true} plus the routine's p2 as y. Objective: within 1.5 horizontally AND |dy| <= 1. Same outcome contract as solver:escape_up." },
+
     { "action": "menu:respawn", "source": "menu-verb", "doc": "Dead → mc.player.respawn() (the DeathScreen button). menu_op::RESPAWN=1." },
     { "action": "menu:click",   "source": "menu-verb", "doc": "handleContainerInput(slot,button,click) against the OPEN menu; QUICK_MOVE = shift-click stack. menu_op::CLICK=2." },
     { "action": "menu:close",   "source": "menu-verb", "doc": "mc.player.closeContainer(). menu_op::CLOSE=3." },

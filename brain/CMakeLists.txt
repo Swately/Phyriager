@@ -144,6 +144,7 @@ add_library(phyriad_voyager_agent_lib STATIC
     src/LandmarkMemory.cpp
     # Local nav — nav-graph + A* path analysis + obstruction diagnosis (Foundation B1a)
     src/LocalNav.cpp
+    src/NavSolvers.cpp          # PF1 v2 — the invocable stall-breakers (a PROGRAM over LocalNav)
     # Recovery maneuver toolkit — diagnosis → maneuver → command (Foundation B1b)
     src/Recovery.cpp
     # Survival vitals — hunger/eat, low-health, fire-lava decision function (SURVIVAL · VITALS)
@@ -326,6 +327,7 @@ if(BUILD_TESTING OR PHYRIAD_BUILD_TESTS)
             voyager_placebook_c2_test
             voyager_recovery_test
             voyager_localnav_test
+            voyager_navsolvers_test
             voyager_vitals_test
             voyager_combat_test
             voyager_explore_test

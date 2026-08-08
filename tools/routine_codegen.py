@@ -36,6 +36,8 @@ GATE_KIND_CPP = {
 SCREEN_CPP = {"none": "NONE", "crafting": "CRAFTING", "furnace": "FURNACE", "inventory": "INVENTORY",
               "chest": "CHEST", "other": "OTHER", "death": "DEATH"}
 MENU_OP_CPP = {"respawn": "RESPAWN", "click": "CLICK", "close": "CLOSE", "move_item": "MOVE_ITEM"}
+# PF1 v2 — act.solver name -> the motionscript::solver::* constant (MotionScript.hpp).
+SOLVER_CPP = {"escape_up": "ESCAPE_UP", "dig_to": "DIG_TO"}
 MENU_CLICK_CPP = {"pickup": "PICKUP", "quick_move": "QUICK_MOVE", "swap": "SWAP", "clone": "CLONE",
                   "throw": "THROW", "quick_craft": "QUICK_CRAFT", "pickup_all": "PICKUP_ALL"}
 ROUTING_LITERAL = {"next": "routing::NEXT", "done": "routing::DONE", "fail": "routing::FAIL", "abort": "routing::NEXT"}
@@ -167,6 +169,15 @@ def _emit_act(lines, sref, act, params_by_name):
             if prm >= 0: set(f"{chan}_param", str(prm))
     if "inspect" in act:
         bits.append("ms::F_INSPECT"); set("inspect", f"{int(act['inspect'])}u")
+    # PF1 v2 nav solver — sets the solver byte and DELIBERATELY contributes NO field_mask bit: the
+    # solver overrides the command after step() has written it, so there is no field for the step
+    # to "own". dig_to's move {dx,dz,absolute} is emitted by the `move` branch above (it carries the
+    # target as DATA); the validator enforces that pairing.
+    if "solver" in act:
+        sv = act["solver"]
+        if sv not in SOLVER_CPP:
+            raise GenError(f"act.solver {sv!r} is not a known nav solver")
+        set("solver", f"ms::solver::{SOLVER_CPP[sv]}")
     # Admitted-but-unimplemented channels fail LOUD (the silent-drop seam class): the validator's
     # ACT_KEY_ACTION admits these, but MotionStep has no field for them yet.
     for k in ("say", "map_range"):
@@ -176,7 +187,7 @@ def _emit_act(lines, sref, act, params_by_name):
     # Catch-all: an act key this emitter does not handle must never vanish silently.
     _handled = {"emit", "attack", "use", "jump", "sneak", "sprint", "yaw", "pitch", "move",
                 "hold_item", "hold_slot_bits", "menu", "craft_item", "smelt_item", "curate_item",
-                "drop_item", "inspect", "say", "map_range"}
+                "drop_item", "inspect", "say", "map_range", "solver"}
     for k in act:
         if k not in _handled:
             raise GenError(f"act key {k!r} is not handled by the codegen (silent drop forbidden)")

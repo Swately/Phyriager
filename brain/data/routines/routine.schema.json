@@ -174,7 +174,12 @@
         "drop_item": { "$ref": "#/$defs/uint_or_param" },
         "say": { "type": "string", "maxLength": 63 },
         "inspect": { "type": "integer", "enum": [0, 1] },
-        "map_range": { "type": "integer", "minimum": 0, "maximum": 24 }
+        "map_range": { "type": "integer", "minimum": 0, "maximum": 24 },
+        "solver": {
+          "type": "string",
+          "enum": ["escape_up", "dig_to"],
+          "description": "PF1 v2 (PATHFINDING PF3 / ROUTINE_LIBRARY §4.9 layer 2): hand this step to a NAV SOLVER. The machine picks the blocks at 20 Hz over a fresh dig-aware localmap; the routine owns only the goal. Sets MotionStep.solver and contributes NOTHING to field_mask — the solver overrides the command after step() runs. 'dig_to' additionally requires move {dx,dz,absolute:true} on the same step (the x/z target) and takes y from the routine's third param (p2). THE OUTCOME CONTRACT: the step's success gate is timeout_only (a hard cap only); the REAL verdict is the solver's SolveStatus, which the brain hook translates — Arrived => force-success, NoPath/Stalled => force-fail."
+        }
       }
     },
     "comp_state_name": {

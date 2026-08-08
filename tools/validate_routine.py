@@ -249,6 +249,14 @@ ACT_KEY_ACTION = {
 MENU_OP_ACTION = {"respawn": "menu:respawn", "click": "menu:click", "close": "menu:close",
                   "move_item": "menu:move_item"}
 
+# PF1 v2: `solver` is a VALUE-DEPENDENT channel like `menu` — the act key alone is not the action,
+# the named solver is (so permitted_actions.json can admit/deny each solver independently).
+SOLVER_ACTION = {"escape_up": "solver:escape_up", "dig_to": "solver:dig_to"}
+# Solvers that read their target from the step's own move fields — the validator enforces the
+# pairing, because a dig_to without a move would silently dig toward (0,0) (the silent-wrong-byte
+# class this pipeline exists to refuse).
+SOLVER_NEEDS_MOVE = {"dig_to"}
+
 # act channels that MUST be single-edge (emit in {pulse, once}) — a menu click / craft / say is a
 # discrete event, never a held level (PULSE discipline).
 PULSE_REQUIRED_KEYS = {"menu", "craft_item", "smelt_item", "curate_item", "drop_item", "say"}
@@ -263,8 +271,12 @@ FLOAT_OK_KINDS = {"float", "int"}
 ACTUATION_ACT_KEYS = {
     "attack", "use", "move", "jump", "menu", "craft_item", "smelt_item", "curate_item",
     "drop_item", "hold_item", "say", "sneak", "sprint", "yaw", "pitch", "map_range", "inspect",
+    "solver",
 }
-WORLD_MUTATING_ACT_KEYS = {"attack", "use", "craft_item", "smelt_item", "curate_item", "drop_item"}
+# `solver` mines: both nav solvers emit dig commands whenever the pick tier allows one (that is the
+# point of a dig-aware route), so a solver step is world-mutating even though it names no `attack`.
+WORLD_MUTATING_ACT_KEYS = {"attack", "use", "craft_item", "smelt_item", "curate_item",
+                           "drop_item", "solver"}
 
 
 def _is_int(v) -> bool:
@@ -402,6 +414,20 @@ def check_leaves(steps, guards, milestones, permitted, perception) -> list:
         lbl = s.get("label", "?")
         for key in act:
             if key == "emit":
+                continue
+            if key == "solver":
+                sv = act[key]
+                sa = SOLVER_ACTION.get(sv)
+                if sa is None:
+                    errors.append(f"step[{i}]({lbl}).act.solver {sv!r} is not a known nav solver")
+                elif sa not in permitted:
+                    errors.append(f"step[{i}]({lbl}).act.solver -> {sa!r} not in permitted_actions.json")
+                elif sv in SOLVER_NEEDS_MOVE and not isinstance(act.get("move"), dict):
+                    errors.append(f"step[{i}]({lbl}).act.solver {sv!r} needs a move {{dx,dz,absolute:true}} "
+                                  f"on the SAME step (that is where it reads its x/z target)")
+                elif sv in SOLVER_NEEDS_MOVE and not act["move"].get("absolute"):
+                    errors.append(f"step[{i}]({lbl}).act.solver {sv!r} needs move.absolute = true "
+                                  f"(its target is a WORLD point, not an offset)")
                 continue
             action = ACT_KEY_ACTION.get(key)
             if action is None:

@@ -80,8 +80,8 @@ int main() {
         OFF(S, attack), OFF(S, use), OFF(S, has_move), OFF(S, jump));
     std::printf("        'sneak': %lu, 'sprint': %lu, 'inspect': %lu, 'capture_move': %lu,\n",
         OFF(S, sneak), OFF(S, sprint), OFF(S, inspect), OFF(S, capture_move));
-    std::printf("        'move_x_param': %lu, 'move_z_param': %lu,\n",
-        OFF(S, move_x_param), OFF(S, move_z_param));
+    std::printf("        'move_x_param': %lu, 'move_z_param': %lu, 'solver': %lu,\n",
+        OFF(S, move_x_param), OFF(S, move_z_param), OFF(S, solver));
     std::printf("        'yaw': %lu, 'pitch': %lu, 'move_x': %lu, 'move_z': %lu,\n",
         OFF(S, yaw), OFF(S, pitch), OFF(S, move_x), OFF(S, move_z));
     std::printf("        'hold_item': %lu, 'hold_slot_bits': %lu,\n",
@@ -153,6 +153,12 @@ int main() {
     std::printf("    'routing': {'next': %u, 'done': %u, 'fail': %u, 'goto': %u},\n",
         (unsigned)ms::routing::NEXT, (unsigned)ms::routing::DONE,
         (unsigned)ms::routing::FAIL, (unsigned)ms::routing::GOTO);
+
+    // ── PF1 v2 nav-solver ids, keyed by the routine.json act.solver token ──────
+    // Emitted as data for the same reason the gate ordinals are: the Python must never re-derive a
+    // WIRE VALUE by hand. Note `solver` carries NO field_mask bit — the solver overrides the command.
+    std::printf("    'solver': {'escape_up': %u, 'dig_to': %u},\n",
+        (unsigned)ms::solver::ESCAPE_UP, (unsigned)ms::solver::DIG_TO);
 
     // ── shm constants a gate/act embeds in the POD ─────────────────────────────
     std::printf("    'screen': {'none': %u, 'crafting': %u, 'furnace': %u, 'inventory': %u, "
