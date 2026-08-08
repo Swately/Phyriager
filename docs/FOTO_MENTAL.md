@@ -29,9 +29,33 @@ follow_step jump bug fixed at the two uncorrected call sites. PF0.2 (SeenMap uni
 DEFERRED one increment — synthesize() cost unmeasured, the 50 ms loop demands measure-first.
 Earlier same arc: move $param bindings + absolute capture mode (139129f) — the goto plumbing.
 
-**NEXT:** PF0.2 with timing measurement → R2 typed results → PF1 NavProgram. Session limit hit
-once mid-research (resumed clean); llm_router SyntaxError fixed (f55ff39); operator_loop merged
-(9d70032) — real-model run still needs ANTHROPIC_API_KEY on the OMEN.
+**PF0.2 SHIPPED (a84a790):** measure-first gate passed — voyager_seenmap_test T12: synthesize()
+160.3/160.4 µs/call, two runs, spread 0.06% → the SeenMap union is FIRST-CLASS at the B1 main
+nav seam (every tick, live-pisa-memoria; degenerate trigger retired; nav_walk census kept for
+the R=24 gate). Micro/escape entry points stay live-only (PF1 work, declared).
+
+**R2 SHIPPED (0b63a88) + LIVE-VERIFIED:** typed completion records — every script end emits
+routine_e telemetry + an outbox record {run, routine, id, ok, why, step, detail:{gate, need,
+have, item}}; detail = the ended step's success-gate spec + the measured value (mechanical,
+never invented). Live quote: run 104 without logs → {"run":1,...,"ok":false,"why":"aborted",
+"step":0,...}. Declared v1 limit: an enter-gate abort reports the success gate (StepResult
+cannot distinguish post-reset) — refine with the composite's fail:<gate> symbols.
+
+**THE COMPOSITE AUTOMATON designed (ROUTINE_LIBRARY §4.5, operator's coursework notation):**
+routines as NODES, completion records as the ALPHABET, triples [from],[on],[to] with budgets on
+backward arcs (deadlock-abort lifted one level); shape routineautomaton.v1, type:composite (the
+envelope always reserved it); supersedes the linear chain (= degenerate case). Prior art
+acknowledged [GK]: Harel statecharts/SCXML; ours stays flat DFA + budgets per the §5-tournament
+verdict one level up. UI DEBT registered: the playbook strips routine bodies — NEITHER automaton
+level renders in the cockpit; hand-rolled SVG state diagrams queued (no external libs).
+
+**MANUAL DISCIPLINE:** every brain redeploy now re-arms manual seconds after restart (the
+operator reads the log clean; cps 0.0 / yvar 0.0 is the stillness proof, say = frozen label).
+
+**NEXT:** the composite automaton (validator/codegen for routineautomaton.v1 → brain executor
+over the ScriptRequest slot consuming completion records → cockpit state-diagram rendering for
+BOTH levels) → PF1 NavProgram → PF3 nav channel. llm_router fixed (f55ff39); operator_loop
+merged (9d70032) — real-model run still needs ANTHROPIC_API_KEY on the OMEN.
 
 **Stamped:** 2026-08-06 night (Mexico City). This file is the live thread carrier
 (MENTAL_SNAPSHOT_PROTOCOL); supersedes nothing, expires when the next snapshot does.
