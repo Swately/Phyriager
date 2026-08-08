@@ -13,6 +13,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+// §4.7 runtime routine loader ONLY (cold path: startup + a ~30 s cadence rescan). Nothing in the
+// tick path touches these — the executor stays zero-alloc/noexcept (D-2 / D-7).
+#include <filesystem>
+#include <string>
+#include <system_error>
 
 namespace phyriad::voyager {
 namespace motionscript {
@@ -690,6 +695,126 @@ void build_p0_catalog(MotionCatalog& cat) noexcept {
         s0.abort      = { GateKind::None,       0.0f, 0.0f, 0u };                  // timeout is the only other end
         ++cat.n;
     }
+}
+
+// ── RUNTIME ROUTINE LOADER (ROUTINE_LIBRARY_MASTER_PLAN §4.7 point 4) ────────────────────────────
+// See MotionScript.hpp for the contract. Cold path: fread the POD behind a refuse-loud header.
+// Every rejection is LOGGED and total — the loader never partial-loads, never repairs, never
+// half-updates the catalog. A routine that is wrong on disk simply does not exist to the brain,
+// which is the only failure mode an operator can diagnose from a log line.
+bool load_routine_bin(const char* path, MotionCatalog& cat) noexcept {
+    if (!path || !*path) return false;
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f) return false;   // not an error worth shouting about: the file may have just been removed
+
+    RoutineBinHeader h{};
+    if (std::fread(&h, 1u, sizeof h, f) != sizeof h) {
+        std::fprintf(stderr, "[motionscript] REFUSED %s: shorter than the %u-byte header\n",
+                     path, static_cast<unsigned>(sizeof h));
+        std::fclose(f);
+        return false;
+    }
+    if (h.magic != kRoutineBinMagic) {
+        std::fprintf(stderr, "[motionscript] REFUSED %s: bad magic 0x%08X (expected 0x%08X 'BNTR')\n",
+                     path, static_cast<unsigned>(h.magic), static_cast<unsigned>(kRoutineBinMagic));
+        std::fclose(f);
+        return false;
+    }
+    if (h.version != kRoutineBinVersion) {
+        std::fprintf(stderr, "[motionscript] REFUSED %s: version %u, this brain speaks %u\n",
+                     path, static_cast<unsigned>(h.version), static_cast<unsigned>(kRoutineBinVersion));
+        std::fclose(f);
+        return false;
+    }
+    // THE drift check. The .bin is a build artifact of one MotionScript.hpp layout; a mismatch means
+    // the fields moved, so the bytes are NOT this def. Refuse — do not reinterpret, do not truncate.
+    if (h.def_size != static_cast<std::uint32_t>(sizeof(MotionScriptDef))) {
+        std::fprintf(stderr,
+                     "[motionscript] REFUSED %s: def_size %u != sizeof(MotionScriptDef) %u — the .bin "
+                     "was compiled against a DIFFERENT brain layout. Recompile it: "
+                     "python tools/routine_compile.py (regenerate tools/gen_routine_offsets.cpp first "
+                     "if MotionScript.hpp changed shape).\n",
+                     path, static_cast<unsigned>(h.def_size),
+                     static_cast<unsigned>(sizeof(MotionScriptDef)));
+        std::fclose(f);
+        return false;
+    }
+
+    MotionScriptDef def{};
+    const std::size_t rd = std::fread(&def, 1u, sizeof def, f);
+    std::fclose(f);
+    if (rd != sizeof def) {
+        std::fprintf(stderr, "[motionscript] REFUSED %s: truncated body (%u of %u bytes)\n",
+                     path, static_cast<unsigned>(rd), static_cast<unsigned>(sizeof def));
+        return false;
+    }
+
+    // The P0 ids are survival machinery compiled into this binary; disk never redefines them.
+    if (def.id < kFirstRuntimeRoutineId) {
+        std::fprintf(stderr, "[motionscript] REFUSED %s: id %u is below %u (ids 1-4 are the "
+                             "hand-written P0 scripts and are not replaceable from disk)\n",
+                     path, static_cast<unsigned>(def.id),
+                     static_cast<unsigned>(kFirstRuntimeRoutineId));
+        return false;
+    }
+    // Malformed shape — the same bounds activate() enforces, checked BEFORE the def enters the
+    // catalog so a bad file can never be dispatched at all.
+    if (def.n_steps == 0u || def.n_steps > kMaxScriptSteps) {
+        std::fprintf(stderr, "[motionscript] REFUSED %s: n_steps %u out of range 1..%u\n",
+                     path, static_cast<unsigned>(def.n_steps),
+                     static_cast<unsigned>(kMaxScriptSteps));
+        return false;
+    }
+    if (def.n_guards > kMaxGuards || def.n_milestones > kMaxMilestones) {
+        std::fprintf(stderr, "[motionscript] REFUSED %s: n_guards %u (max %u) / n_milestones %u (max %u)\n",
+                     path, static_cast<unsigned>(def.n_guards), static_cast<unsigned>(kMaxGuards),
+                     static_cast<unsigned>(def.n_milestones), static_cast<unsigned>(kMaxMilestones));
+        return false;
+    }
+
+    // REPLACE by id (the hot-reload), else APPEND. Same id = same routine, newer definition.
+    for (std::uint8_t i = 0u; i < cat.n; ++i) {
+        if (cat.defs[i].id == def.id) {
+            cat.defs[i] = def;
+            return true;
+        }
+    }
+    if (cat.n >= kMaxScripts) {
+        std::fprintf(stderr, "[motionscript] REFUSED %s: catalog full (%u/%u scripts)\n",
+                     path, static_cast<unsigned>(cat.n), static_cast<unsigned>(kMaxScripts));
+        return false;
+    }
+    cat.defs[cat.n] = def;
+    ++cat.n;
+    return true;
+}
+
+int scan_routine_bins(const char* dir, MotionCatalog& cat) noexcept {
+    if (!dir || !*dir) return 0;
+    int loaded = 0;
+    // std::filesystem allocates and can throw (bad_alloc, and the non-ec ctors); this is a COLD
+    // path but it is called from the brain loop, so the whole body is contained. Whatever loaded
+    // before a throw stays loaded — the catalog is only ever mutated by a fully-verified def.
+    try {
+        std::error_code ec;
+        std::filesystem::directory_iterator it(std::filesystem::path(dir), ec);
+        if (ec) return 0;   // no directory = no runtime routines; the normal state, not an error
+        const std::filesystem::directory_iterator end;
+        for (; it != end; it.increment(ec)) {
+            if (ec) break;
+            const std::filesystem::path& p = it->path();
+            const std::string fn = p.filename().string();
+            static constexpr char kSuffix[] = ".routine.bin";
+            static constexpr std::size_t kSufLen = sizeof(kSuffix) - 1u;
+            if (fn.size() <= kSufLen || fn.compare(fn.size() - kSufLen, kSufLen, kSuffix) != 0) continue;
+            std::error_code fec;
+            if (!std::filesystem::is_regular_file(p, fec) || fec) continue;
+            if (load_routine_bin(p.string().c_str(), cat)) ++loaded;
+        }
+    } catch (...) {
+        return loaded;
+    }
+    return loaded;   // directory iteration order is unspecified; `find` keys on id, so order is inert
 }
 
 } // namespace motionscript
