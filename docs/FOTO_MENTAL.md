@@ -63,14 +63,15 @@ catalog-resident defs. Suite on merged main: 86/87 (G-11 only; the agent's motio
 fail did not reproduce). Deploy set: deploy_authoring.bat (brain + bridge + validate_routine/
 phyriager_paths/routine_compile into OMEN tools/ + routines_compiled dir).
 
-**PENDING (designed, not built): /agent.json** — the LLM observation surface (the operator's
-telemetry ask, analyzed in-chat 2026-08-07): ONE GET = full game-state briefing ~1-2k tokens:
-vitals + NAMED inventory (id→name tables) + egocentric compass spatial digest FROM the rays/
-entities the bridge already decodes (the no-vision-model substitute) + active goal/routine with
-live waiting-on (NEEDS a brain export — gap declared) + significant-events-since ?since=cursor +
-pointers. decode_perception in bridge.py already yields absolute entities/rays/inv — the digest
-is a Python composition over it. Item tables load from data_dir. Enrichment gaps named: live
-gate-waiting export (brain), damage-cause events (mod), chat capture (social layer).
+**/agent.json SHIPPED + LIVE-VERIFIED (191c763):** the LLM observation surface — ONE GET = the
+play-turn briefing (~700 tokens measured live, 2866 B): named inventory (id→name from the
+canonical tables), compass facing, per-octant terrain digest + notable blocks from the FOV fan
+(live quote: copper_ore 3.2m N), entities/sounds with bearings, mode manual/autonomous from
+goal.why, events_since ?since=cursor (significant kinds only), act pointers, and the DECLARED
+limits in-band (FOV ±55° — "unlisted bearings were NOT looked at"; inspect_panorama = the
+sweep). Degrades ok:false-with-reason when the grifo is down (telemetry half still served).
+Remaining enrichment gaps (recorded in the payload's notes): live waiting-on export (brain),
+damage-CAUSE (the combat dmg event exists with amt — src attribution is the gap), chat capture.
 
 (superseded below) LLM AUTHORING LOOP designed (§4.7, commit 2b3b6b3) + TWO WORKTREE AGENTS IN FLIGHT:
 - Agent LOADER (brain+tools lane): tools/routine_compile.py (JSON→.routine.bin = header 'BNTR'
