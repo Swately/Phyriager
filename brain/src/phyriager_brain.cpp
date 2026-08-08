@@ -551,8 +551,8 @@ int main() {
     constexpr std::size_t kSeenSaveBudget       = 32;    // chunks per save pass (≈24 MiB worst case, §S2)
     constexpr std::size_t kSeenFrontierMinChunks = 4;    // coverage gate before frontier-directed explore (else compass fan)
     constexpr std::uint32_t kSeenScanWalk       = 10u;   // < this many walkable cells in the action radius = POOR knowledge → scan
-    constexpr int         kSeenDegenWalk        = 8;     // < this walkable in the active cube = degenerate → try the nav union
-    constexpr float       kSeenInPlaceEps       = 0.6f;  // a nav step within this (horiz) of the agent = walk-in-place
+    // (PF0.2 retired kSeenDegenWalk/kSeenInPlaceEps: the nav union is first-class now — synthesized
+    //  every tick, no degeneracy trigger. See the B1 nav seam.)
 
     // BUILD-B: explicit-target construction. PHYRIAGER_BUILD_STRUCTURE names a schema; the brain builds it
     // (gathering missing materials via the obtain system) at an anchor captured on the first build tick.
@@ -1665,54 +1665,41 @@ int main() {
         if (ctx.have_perception && !obtain_drove && !digging_up && ctx.command.has_move && localmap_open
                 && localmap_r.try_read_consistent(&lm_snapshot)) {
             const float gx = ctx.command.move_x, gz = ctx.command.move_z;   // the planner's nav target
-            NavResult nr = local_nav(lm_snapshot,
+            // ── PF0.2 (PATHFINDING_MASTER_PLAN): the SeenMap union is FIRST-CLASS. Synthesized EVERY
+            // tick — measured before promotion (voyager_seenmap_test T12: 160.3/160.4 µs/call across
+            // two independent runs, 21,608 cells filled — noise against the 50 ms tick). The union is
+            // live-pisa-memoria: non-stale remembered terrain fills ONLY live-UNKNOWN cells, so the
+            // primary A* plans over strictly MORE truth; filled==0 → live payload, byte-identical to
+            // the old path. The old degenerate-only trigger is retired — planning through memory every
+            // tick is the PF1 NavProgram's substrate arriving early. A memory lie (world changed inside
+            // the staleness horizon) is caught by TOUCH-NAV + re-observation, the primitive form of
+            // PF1's two-tier trust.
+            const std::size_t u_filled = seen_map.synthesize(lm_snapshot, seen_synth);
+            const bool nav_used_union = (u_filled > 0u);
+            const sh::LocalMapPayload& nav_map = nav_used_union ? seen_synth : lm_snapshot;
+            NavResult nr = local_nav(nav_map,
                                      ctx.perception.px, ctx.perception.py, ctx.perception.pz,
                                      gx, ctx.perception.py, gz, nav_arena);
-            // ── SEENMAP P1 (S5): NAV-FALLBACK BY SYNTHESIS. When the LIVE walkable set degenerates — a
-            // tiny walkable count in the active cube, or a has_path step that is walk-in-place — re-run the
-            // SAME frozen A* over a UNION payload (live-pisa-memoria; non-stale remembered terrain fills the
-            // live UNKNOWNs). Two lexicographic passes: live first, union ONLY if live degenerates (§6). The
-            // hot path (local_nav) is UNCHANGED — the union is just a synthesized LocalMapPayload argument.
-            bool nav_used_union = false;
             {
-                const float sdx = nr.step_x - ctx.perception.px, sdz = nr.step_z - ctx.perception.pz;
-                const bool inplace = nr.has_path && !nr.dig_step
-                                   && (sdx * sdx + sdz * sdz) < (kSeenInPlaceEps * kSeenInPlaceEps);
+                // nav_walk: the LIVE walkable census — kept, it is the node-cap measurement PF0.1
+                // requires before widening R to 24, now surfaced in the union log line.
                 std::uint32_t nav_walk = 0u;
-                {
-                    const int S = sh::localmap::kSide, RM = sh::localmap::kRMax;
-                    const int R = static_cast<int>(lm_snapshot.active_r);
-                    if (R > 0) {
-                        const int lo = (RM - R < 0) ? 0 : RM - R, hi = (RM + R >= S) ? S - 1 : RM + R;
-                        for (int ly = lo; ly <= hi; ++ly)
-                            for (int lz = lo; lz <= hi; ++lz)
-                                for (int lx = lo; lx <= hi; ++lx)
-                                    if (lm_snapshot.cell[(static_cast<std::size_t>(ly) * S + lz) * S + lx]
-                                            & sh::localmap::kWalkable) ++nav_walk;
-                    }
-                }
-                if (!nr.has_path || inplace || nav_walk < static_cast<std::uint32_t>(kSeenDegenWalk)) {
-                    const std::size_t filled = seen_map.synthesize(lm_snapshot, seen_synth);
-                    if (filled > 0) {
-                        // Walk-only re-run (main-nav pick tier = 0): the union restores a remembered WALK
-                        // route toward the goal when one exists (the terrain the agent walked in through).
-                        // A dig-out route is the dig-up drive's job (below) — kept off the frozen hot path.
-                        const NavResult unr = local_nav(seen_synth,
-                                                        ctx.perception.px, ctx.perception.py, ctx.perception.pz,
-                                                        gx, ctx.perception.py, gz, nav_arena);
-                        const float udx = unr.step_x - ctx.perception.px, udz = unr.step_z - ctx.perception.pz;
-                        const bool u_inplace = unr.has_path && !unr.dig_step
-                                             && (udx * udx + udz * udz) < (kSeenInPlaceEps * kSeenInPlaceEps);
-                        if (unr.has_path && !u_inplace) { nr = unr; nav_used_union = true; }
-                    }
+                const int S = sh::localmap::kSide, RM = sh::localmap::kRMax;
+                const int R = static_cast<int>(lm_snapshot.active_r);
+                if (R > 0) {
+                    const int lo = (RM - R < 0) ? 0 : RM - R, hi = (RM + R >= S) ? S - 1 : RM + R;
+                    for (int ly = lo; ly <= hi; ++ly)
+                        for (int lz = lo; lz <= hi; ++lz)
+                            for (int lx = lo; lx <= hi; ++lx)
+                                if (lm_snapshot.cell[(static_cast<std::size_t>(ly) * S + lz) * S + lx]
+                                        & sh::localmap::kWalkable) ++nav_walk;
                 }
                 if (nav_used_union) {
                     static std::uint64_t s_last_union_log = 0u;
-                    if (ctx.perception.game_tick - s_last_union_log >= 20u) {
-                        std::fprintf(stderr, "[brain] SEENMAP nav-union freed the step -> (%.1f,%.1f) "
-                                     "(live walkable degenerate; %zu seen cells)\n",
-                                     static_cast<double>(nr.step_x), static_cast<double>(nr.step_z),
-                                     seen_map.seen_cells_fast());
+                    if (ctx.perception.game_tick - s_last_union_log >= 100u) {   // ~5 s cadence (fires often now)
+                        std::fprintf(stderr, "[brain] SEENMAP union first-class: +%zu remembered cells "
+                                     "(live walkable %u, R=%d, %zu seen total)\n", u_filled,
+                                     static_cast<unsigned>(nav_walk), R, seen_map.seen_cells_fast());
                         s_last_union_log = ctx.perception.game_tick;
                     }
                 }

@@ -504,6 +504,44 @@ static void test_live_ingest_roundtrip() {
     check(c && walkable(c) && c->last_seen == 7777, "T11f: a walkable cell round-trips (walkable + last_seen)");
 }
 
+// ── T12: synthesize() timing (PF0.2 gate — MEASURE before making the union first-class) ───────
+// NOT an assertion on hardware speed (the voyager_motion_test flake lesson): prints µs/call for
+// the PF0.2 cadence decision. Two independent runs with different fills (DATA_INSPECTION DI-3
+// spirit — the run-to-run spread IS the reliability of the number).
+static void test_synthesize_timing() {
+    std::puts("--- T12: synthesize() timing — the PF0.2 measure-first gate ---");
+    for (int run = 0; run < 2; ++run) {
+        const std::string dir = temp_dir(run == 0 ? "timing_a" : "timing_b");
+        g_map->start(dir.c_str(), "timing", seenmap::SeenMap::kMaxChunks);
+        // Populate a realistic memory neighbourhood: 3x3 chunk area via dense full-R payloads
+        // (alternating solid floors + walkable air bands so cells are non-zero and ingest).
+        for (int cx = 0; cx < 3; ++cx) {
+            for (int cz = 0; cz < 3; ++cz) {
+                clear_payload(g_pl, cx * 16 - 24 + run, 60, cz * 16 - 24, lm::kRMax, 5000);
+                for (int ly = 20; ly < 29; ++ly)
+                    for (int lz = 0; lz < static_cast<int>(lm::kSide); ++lz)
+                        for (int lx = 0; lx < static_cast<int>(lm::kSide); ++lx)
+                            set_local(g_pl, lx, ly, lz,
+                                      (ly % 2 == 0) ? mk(blk::SOLID, false) : mk(blk::AIR, true),
+                                      (ly % 2 == 0) ? 0 : 12);
+                g_map->ingest_localmap(g_pl, /*now*/1000 + cx * 10 + cz);
+            }
+        }
+        // Live payload: mostly UNKNOWN (worst case: maximum fill work), agent centred in memory.
+        clear_payload(g_pl, -24 + run, 60, -24, lm::kRMax, 6000);
+        set_local(g_pl, lm::kRMax, 24, lm::kRMax, mk(blk::AIR, true), 15);
+        const int kIters = 100;
+        std::size_t sink = 0u;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < kIters; ++i) sink += g_map->synthesize(g_pl, g_union);
+        const auto t1 = std::chrono::steady_clock::now();
+        const double us = std::chrono::duration<double, std::micro>(t1 - t0).count() / kIters;
+        std::printf("T12 run %d: synthesize() mean %.1f us/call over %d iters (filled %zu cells/call)\n",
+                    run, us, kIters, sink / kIters);
+        check(sink > 0u, "T12: the timed union actually filled cells (the measurement is real work)");
+    }
+}
+
 int main() {
     std::puts("=== voyager_seenmap_test (SEENMAP P0/P1 — store · merge · persist · union · frontier · scan) ===");
     g_map = new seenmap::SeenMap();   // ONE 192 MiB store, allocated outside every counting window
@@ -518,6 +556,7 @@ int main() {
     test_nav_union();                 // P1/S5
     test_frontier();                  // P1/S6
     test_live_ingest_roundtrip();     // P1/S3 persistence of the live ingest
+    test_synthesize_timing();         // PF0.2 measure-first gate (prints µs/call, no hw assert)
     test_budget();                    // last (commits the full 192 MiB pool)
 
     delete g_map; g_map = nullptr;
