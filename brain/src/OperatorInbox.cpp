@@ -155,6 +155,28 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
         } else if (std::strcmp(op, "auto") == 0) {
             task_.manual = false;
             ack(line_no_, op, true, "\"detail\":\"full autonomy resumes\"");
+        } else if (std::strcmp(op, "drive") == 0) {
+            // Granular toggle for ONE autonomous drive (auto-mode composition; manual = all off).
+            static constexpr const char* kDriveNames[8] = {
+                "survival", "shelter", "homeostat", "light", "explore", "odc", "curation", "mlg"};
+            char dname[16] = {};
+            int bit = -1;
+            if (json_str(line, "drive", dname, sizeof(dname)))
+                for (int i = 0; i < 8; ++i)
+                    if (std::strcmp(dname, kDriveNames[i]) == 0) { bit = i; break; }
+            if (bit < 0) {
+                ack(line_no_, op, false, "\"err\":\"unknown drive (names: survival shelter homeostat "
+                                         "light explore odc curation mlg)\"");
+            } else {
+                // JSON booleans: strtol("true")==0 would invert intent — match the literal spellings.
+                const bool on = !(std::strstr(line, "\"on\":false") || std::strstr(line, "\"on\":0"));
+                if (on) task_.drives_off &= static_cast<std::uint16_t>(~(1u << bit));
+                else    task_.drives_off |= static_cast<std::uint16_t>(1u << bit);
+                char ex[96]; std::snprintf(ex, sizeof(ex), "\"drive\":\"%s\",\"on\":%s,\"mask\":%u",
+                                           dname, on ? "true" : "false",
+                                           static_cast<unsigned>(task_.drives_off));
+                ack(line_no_, op, true, ex);
+            }
         } else if (std::strcmp(op, "say") == 0) {
             if (json_str(line, "text", task_.say, sizeof(task_.say))) {
                 task_.say_pending = true;

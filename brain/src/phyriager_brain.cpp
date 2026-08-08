@@ -756,6 +756,12 @@ int main() {
         // auto-requester (a dead bot cannot run routines). Per-process state — re-send after a
         // brain restart (the inbox replay guard skips acked ops).
         const bool manual = op_inbox.task().manual;
+        // Granular drive mask (operator 2026-08-08): each autonomous drive is individually
+        // toggleable in AUTO via {"op":"drive",...}; manual stays the master (everything off).
+        // bits: 0 survival(reflex+vitals+combat) 1 shelter 2 homeostat 3 light 4 explore(+scan)
+        //       5 odc(+inspect-hold) 6 curation 7 mlg
+        const std::uint16_t drv_mask = op_inbox.task().drives_off;
+        auto drive_off = [&](int bit) noexcept { return manual || ((drv_mask >> bit) & 1u) != 0u; };
 
         PlanKind plan_kind = PlanKind::NoPlan;   // FR-PHYRIAGER-11: the planner's verdict this tick
         if (ctx.have_perception) {
@@ -1618,7 +1624,7 @@ int main() {
                 }
             }
             bool scanning = false;
-            if (!manual) {   // COCKPIT manual: the idle scan/explore locomotion stands down entirely
+            if (!drive_off(4)) {   // explore/scan drive (bit 4; manual = all off)
                 if (scan_should_arm(scan_state, ctx.perception, live_walk, kSeenScanWalk))
                     scan_arm(scan_state, ctx.perception);
                 if (scan_state.active) scanning = scan_step(scan_state, ctx.perception, ctx.command);
@@ -1629,7 +1635,7 @@ int main() {
                     ++ctx.command.seq; ctx.command_dirty = true;
                 }
             }
-            if (!scanning && !manual) {
+            if (!scanning && !drive_off(4)) {
             // Hazard-detour inputs (addendum: the "Routing around hazard" ↔ "Exploring for resources"
             // flap = NO commitment on the detour). The perception cortex already routes AROUND peril;
             // feed its bearing + a peril-ahead signal so this deterministic leg COMMITS to a detour and
@@ -1867,7 +1873,7 @@ int main() {
         // outweighs the VALUE of what the planner is doing (arb::*). So the agent endures a
         // safe nuisance to finish something worthwhile (chop a tree → it stops being killed
         // mid-chop), but always drops everything to flee real danger (drowning, lava, low HP).
-        const bool reflex_overriding = bb.has_override && bb.threat_urgency > ctx.action_value && !dead && !manual;
+        const bool reflex_overriding = bb.has_override && bb.threat_urgency > ctx.action_value && !dead && !drive_off(0);
         if (reflex_overriding) {
             ctx.command.move_x = bb.override_x;
             ctx.command.move_z = bb.override_z;
@@ -1913,7 +1919,7 @@ int main() {
         // hunger (25) yields to it. Runs only when the reflex did not already take the wheel.
         bool survival_overriding = false;
         bool melee_struck = false;   // OLA-2 combat("melee"): did a combat Fight command a strike this tick?
-        if (ctx.have_perception && !reflex_overriding && !dead && !manual) {   // dead/manual → survival stands down
+        if (ctx.have_perception && !reflex_overriding && !dead && !drive_off(0)) {   // survival drive (bit 0)
             const VitalsDecision vd = survival_vitals_decide(ctx.perception, vitals_state);
             const CombatDecision cd = combat_decide(ctx.perception, combat_state);
             const bool  vitals_win = (vd.act != VitalsAct::None) && (vd.urgency >= cd.urgency);
@@ -1969,7 +1975,7 @@ int main() {
 
         // ── SURVIVAL · Shelter: a night-defence override BELOW combat (only when survival did not
         //    already take the wheel). Night + exposed + no bed + a placeable block → wall up / dig in.
-        if (!survival_overriding && ctx.have_perception && !reflex_overriding && !dead && !manual) {
+        if (!survival_overriding && ctx.have_perception && !reflex_overriding && !dead && !drive_off(1)) {
             const sh::LocalMapPayload* lm_s =
                 (localmap_open && localmap_r.try_read_consistent(&lm_snapshot)) ? &lm_snapshot : nullptr;
             const ShelterDecision sd = shelter_decide(ctx.perception, lm_s, shelter_state);
@@ -2092,12 +2098,14 @@ int main() {
                                     || (stuck.reason == StallReason::MoveIneffective);
             if (stuck.level > 0u && (escape_boxed || honest_frozen)
                     && stuck.escalated_urg > best) { best = stuck.escalated_urg; which = 7; }
-            if (which != 0 && !dead && !manual) {   // dead/manual → homeostat stands down (SEAM 1 pattern)
+            if (which != 0 && !dead && !drive_off(2)) {   // homeostat drives (bit 2)
                 survival_overriding = true;
                 ctx.command.has_move = 0u; ctx.command.walk = 0u; ctx.command.attack = 0u;
                 ctx.command.use = 0u; ctx.command.jump = 0u; ctx.command.inspect = 0u;
                 if (which == 3) {                                   // LIGHT — the keystone
-                    if (ld.act == LightAct::PlaceTorch) {
+                    if (drive_off(3)) {                             // light drive toggled OFF (bit 3):
+                        survival_overriding = false;                // the noisy Seeking-light stands down
+                    } else if (ld.act == LightAct::PlaceTorch) {
                         ctx.command.hold_slot = ld.torch_slot; ctx.command.use = 1u;
                         ctx.command.yaw = ld.yaw; ctx.command.pitch = ld.pitch;
                         light_state.last_torch_x = ld.cx; light_state.last_torch_z = ld.cz; light_state.has_last = true;
@@ -2255,7 +2263,7 @@ int main() {
             // MLG auto-requester → POST to the blackboard ScriptRequest slot (the requester pattern the
             // plan mandates; any drive/LLM-tier requester posts here the same way).
             if (ms_state.active_id == 0u && !bb.script_request.active
-                    && !reflex_overriding && !survival_overriding && !manual
+                    && !reflex_overriding && !survival_overriding && !drive_off(7)
                     && ctx.perception.vitals.fall_distance > motionscript::kMlgArmFall) {
                 std::uint32_t nbuckets = 0u;
                 const int nv = (ctx.perception.inv_count < sh::RawPerception::kMaxInv)
@@ -2502,8 +2510,8 @@ int main() {
         // FSM (ObserveDecideCommit) owns the transition logic; the brain performs the side
         // effects it returns. A hazard interrupts any phase and the cycle restarts at OBSERVE.
         // COCKPIT manual: the whole deliberate cycle stands down (it was the residual driver the
-        // operator caught live — "Inspecting (panorama)..." kept firing in manual).
-        if (!manual) {
+        // operator caught live — "Inspecting (panorama)..." kept firing in manual). Bit 5 = odc.
+        if (!drive_off(5)) {
             OdcTick t{};
             t.have_perception   = ctx.have_perception;
             t.reflex_overriding = reflex_overriding || survival_overriding || script_driving;  // survival + an active MotionScript own the wheel: no inspect/halt over them
@@ -2556,7 +2564,7 @@ int main() {
         // yields to the VLM inspect on every other idle tick (only fires on the cadence boundary).
         bool curated = false;
         static std::uint8_t curate_idx = 0u;
-        if (!reflex_overriding && !survival_overriding && !det_move && !obtain_drove && !manual
+        if (!reflex_overriding && !survival_overriding && !det_move && !obtain_drove && !drive_off(6)
                 && !ctx.command_dirty && inv_rank.n_hotbar > 0u && (loop_n % kCurateEvery) == 0) {
             const std::uint8_t i = static_cast<std::uint8_t>(curate_idx % inv_rank.n_hotbar);
             curate_idx = static_cast<std::uint8_t>(curate_idx + 1u);
@@ -2573,7 +2581,7 @@ int main() {
         // The reflex can still override (life > inspection), so this check is LAST
         // in the arbitration chain (reflex already wrote its command above).
         if (planner.inspect_active() && !reflex_overriding && !survival_overriding
-                && !det_move && !obtain_drove && !build_drove && !curated && !manual) {
+                && !det_move && !obtain_drove && !build_drove && !curated && !drive_off(5)) {
             // A deterministic driver (explore/obtain) outranks the periodic VLM gaze: don't freeze the
             // agent mid-pursuit to capture a frame (a moving frame is stale anyway, and with the VLM/
             // Ollama down inspect_active never clears — that froze the agent for the whole day). The VLM
