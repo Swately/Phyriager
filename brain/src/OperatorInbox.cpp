@@ -223,6 +223,20 @@ bool OperatorInbox::consume_stop() noexcept {
     return true;
 }
 
+void OperatorInbox::complete(std::uint32_t run, const char* routine, std::uint16_t id, bool ok,
+                             const char* why, std::uint8_t step, const char* gate,
+                             float need, float have, std::uint16_t item) noexcept {
+    std::FILE* f = std::fopen(outbox_path_, "ab");
+    if (!f) return;   // an unwritable record must not take the agent down (same rule as ack)
+    std::fprintf(f, "{\"run\":%u,\"routine\":\"%s\",\"id\":%u,\"ok\":%s,\"why\":\"%s\",\"step\":%u,"
+                 "\"detail\":{\"gate\":\"%s\",\"need\":%.3f,\"have\":%.3f,\"item\":%u}}\n",
+                 static_cast<unsigned>(run), routine ? routine : "?", static_cast<unsigned>(id),
+                 ok ? "true" : "false", why ? why : "", static_cast<unsigned>(step),
+                 gate ? gate : "", static_cast<double>(need), static_cast<double>(have),
+                 static_cast<unsigned>(item));
+    std::fclose(f);
+}
+
 }  // namespace phyriad::voyager
 
 // Made with my soul - Swately <3

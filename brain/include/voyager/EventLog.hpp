@@ -122,6 +122,13 @@ public:
     // prim_s/prim_e remain the EXECUTION ground truth; this marks the request that led to them.
     void routine(std::uint64_t tick, std::uint32_t inv, std::uint16_t script,
                  const char* name, const char* src) noexcept;
+    // R2 (ROUTINE_LIBRARY): the routine COMPLETION record — k:"routine_e", d:{id (the same inv as
+    // the dispatch edge), script, ok, why, step, gate, need, have, item}. The semantic detail is
+    // MECHANICAL: the ended step's success-gate spec (what it was waiting for) + the measured
+    // value at end time. This is the typed alphabet the composite automaton transitions on.
+    void routine_end(std::uint64_t tick, std::uint32_t inv, std::uint16_t script, bool ok,
+                     const char* why, std::uint8_t step, const char* gate,
+                     float need, float have, std::uint16_t item) noexcept;
     void stuck(std::uint64_t tick, std::uint8_t level, const char* reason, float urg) noexcept;
     void llm(std::uint64_t tick, const char* tier, const char* in, const char* out,
              std::uint32_t ms) noexcept;

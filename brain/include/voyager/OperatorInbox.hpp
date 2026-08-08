@@ -85,6 +85,17 @@ public:
     // True exactly once per stop op. Firing with no active script is fine — abort is idempotent.
     bool consume_stop() noexcept;
 
+    // R2 (ROUTINE_LIBRARY): append a routine COMPLETION record to the outbox — the typed result
+    // the LLM replans on: {"run":N,"routine":...,"id":...,"ok":...,"why":...,"step":...,
+    // "detail":{"gate":...,"need":...,"have":...,"item":...}}. ok:false carries WHAT was being
+    // waited for (the ended step's success gate) + the MEASURED value — "craft failed: inv_has
+    // item 8 need 1 have 0" is exactly the operator's craft-without-wood example, produced
+    // mechanically from the gate + perception, never invented. No "line" field → the restart
+    // replay guard's watermark scan is unaffected.
+    void complete(std::uint32_t run, const char* routine, std::uint16_t id, bool ok,
+                  const char* why, std::uint8_t step, const char* gate,
+                  float need, float have, std::uint16_t item) noexcept;
+
 private:
     void ack(long line, const char* op, bool ok, const char* extra) noexcept;
 

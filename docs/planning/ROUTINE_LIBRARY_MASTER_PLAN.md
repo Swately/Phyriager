@@ -95,7 +95,12 @@ LLM already reads) and mirrored as telemetry kind `routine_e`:
 This turns the LLM loop from "queued, hope" into the operator's replan cycle: craft fails
 with `{item:9, need:4, have:0}` → the model maps item 9 → planks → runs chop_tree+craft chain.
 
-## §4. Concatenation — the chain op (design)
+## §4. Concatenation — SUPERSEDED by §4.5 (the operator's automaton, 2026-08-07)
+
+> The linear chain below is kept as the degenerate case; the operator brought the general
+> shape from their automata coursework and it is strictly better: see §4.5.
+
+### §4-old. The chain op (now = a linear automaton)
 
 **R3 contract:** one new inbox op, the composite tier landing exactly where the envelope
 already reserved it (`type: composite`):
@@ -122,6 +127,53 @@ Split of labor, stated plainly: **chain = dumb honest sequencing (machine, 20 Hz
 and reaction = the LLM (the operator's stated destination).** The alternative — putting
 conditionals/retries in the chain — rebuilds a worse planner inside the brain and was
 already reasoned against in ROUTINE_AUTOMATA §5.
+
+## §4.5 The composite automaton — the operator's notation, matured (2026-08-07)
+
+The operator's coursework DFA notation — states · alphabet · initial · finals · behavior as
+triples `[current],[symbol],[next]` — maps onto the routine system at BOTH levels:
+
+**Level 1 (already true, invisible):** every RoutineScript v1 routine IS that automaton — steps
+are states, GATES are the alphabet (perception predicates), on_success/on_fail/goto are the
+triples, per-activation budgets bound backward arcs. The cockpit renders none of it (the playbook
+strips the body). UI debt, registered: render each routine's automaton as a state diagram.
+
+**Level 2 (the new shape):** `type: composite`, body shape `routineautomaton.v1` — routines as
+NODES, typed COMPLETION RECORDS (§3/R2) as the alphabet:
+
+```json
+{ "id": 200, "name": "wood_bootstrap", "type": "composite",
+  "body": { "shape": "routineautomaton.v1",
+    "states": [
+      { "name": "find_wood",   "routine": 101, "params": [4] },
+      { "name": "make_planks", "routine": 104, "params": [8, 9, 8] }
+    ],
+    "initial": "find_wood",
+    "transitions": [
+      { "from": "find_wood",   "on": "success",      "to": "make_planks" },
+      { "from": "find_wood",   "on": "fail",         "to": "find_wood", "budget": 3 },
+      { "from": "make_planks", "on": "fail:inv_has", "to": "find_wood", "budget": 2 },
+      { "from": "make_planks", "on": "success",      "to": "done" }
+    ] } }
+```
+
+The triple IS the operator's `0,+,1`. Alphabet vocabulary: `success` · `fail` (any) ·
+`fail:<gate_kind>` (the R2 detail's gate — e.g. planks failing on inv_has = "ran out of logs" →
+back to find_wood). `done`/`abort` are built-in finals. Transition BUDGETS bound every backward
+arc (the executor's deadlock-abort pattern lifted one level; a budget-exhausted automaton ends
+`abort` with the last completion record attached — honest, never silent). Prior art
+acknowledged, not copied: Harel statecharts / SCXML [GK] are the mature "automata of automata";
+our form stays a flat DFA + budgets because the §5-tournament verdict (flat + verifiability
+frozen top) applies one level up unchanged. The LLM remains the OUTER planner: it runs/aborts
+composites and replans on their completion records; the automaton is the machine's dependable
+middle layer between single routines and LLM turns.
+
+Execution: the brain drives the composite through the SAME ScriptRequest slot, one routine at a
+time, consuming R2 completion records as transition symbols. Dependencies: **R2 first** (the
+alphabet), then the composite validator/codegen (state refs, transition symbols against the gate
+vocabulary, reachability, budget presence on backward arcs, worst-path tick bound), then the
+executor, then the cockpit UI (both levels rendered as state diagrams; hand-rolled SVG — no
+external libs on the LAN-only bridge).
 
 ## §5. Phases (each ships + is visible in the cockpit)
 

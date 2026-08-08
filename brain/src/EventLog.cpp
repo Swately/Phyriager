@@ -207,6 +207,22 @@ void EventLog::routine(std::uint64_t tick, std::uint32_t inv, std::uint16_t scri
     commit_(p, w);
 }
 
+void EventLog::routine_end(std::uint64_t tick, std::uint32_t inv, std::uint16_t script, bool ok,
+                           const char* why, std::uint8_t step, const char* gate,
+                           float need, float have, std::uint16_t item) noexcept {
+    if (!f_) return;
+    const std::uint64_t w = now_epoch_ms();
+    std::size_t p = clamp_written(std::snprintf(line_, kMaxLine,
+        "{\"t\":%llu,\"w\":%llu,\"k\":\"routine_e\",\"d\":{\"id\":%u,\"script\":%u,\"ok\":%d,"
+        "\"why\":\"%s\",\"step\":%u,\"gate\":\"%s\",\"need\":%.3f,\"have\":%.3f,\"item\":%u}}\n",
+        static_cast<unsigned long long>(tick), static_cast<unsigned long long>(w),
+        static_cast<unsigned>(inv), static_cast<unsigned>(script), ok ? 1 : 0,
+        why ? why : "", static_cast<unsigned>(step), gate ? gate : "",
+        static_cast<double>(need), static_cast<double>(have),
+        static_cast<unsigned>(item)), kMaxLine);
+    commit_(p, w);
+}
+
 void EventLog::stuck(std::uint64_t tick, std::uint8_t level, const char* reason, float urg) noexcept {
     if (!f_) return;
     const std::uint64_t w = now_epoch_ms();

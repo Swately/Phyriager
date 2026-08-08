@@ -485,6 +485,10 @@ int main() {
                 static_cast<unsigned>(ms_catalog.n), ms_p0_n,
                 static_cast<unsigned>(ms_catalog.n) - ms_p0_n);
     motionscript::MotionScriptState        ms_state{};   // cross-tick executor state (idle at rest)
+    // R2 (ROUTINE_LIBRARY): the CURRENT invocation's identity — set at dispatch, consumed by the
+    // completion record when the script ends (any path: outcome, preempt, operator stop).
+    static std::uint32_t ms_run_inv    = 0u;   // monotonic invocation counter (the routine event's id)
+    static std::uint16_t ms_run_script = 0u;   // script id of the running invocation (0 = none)
     motionscript::DescentGuardState        descent_state{};  // S3.3 safe-descent accumulator
     motionscript::CooldownTable            ms_cooldowns;
     {
@@ -2241,13 +2245,61 @@ int main() {
                     bb.script_request.active = true;
                 }
             }
+            // R2 (ROUTINE_LIBRARY): the typed COMPLETION record — every script end (outcome,
+            // preempt, operator stop) emits routine_e telemetry + an outbox record the LLM replans
+            // on. The semantic detail is MECHANICAL: the ended step's SUCCESS gate (what it was
+            // waiting for) + the value perception measures right now — gate+measurement, never
+            // invention. Params resolve exactly as the executor resolves them (p0-p2 persist after
+            // end_script; move_tx/tz persist for ArrivedWithin distance).
+            auto emit_completion = [&](bool ok, const char* why, std::uint8_t stepi) {
+                const auto* rdef = ms_catalog.find(ms_run_script);
+                const char* gname = ""; float need = 0.0f, have = 0.0f; std::uint16_t item = 0u;
+                if (rdef && stepi < rdef->n_steps) {
+                    const motionscript::GateSpec& g = rdef->steps[stepi].success;
+                    auto pat = [&](std::int8_t i) -> float {
+                        return i == 0 ? ms_state.p0 : i == 1 ? ms_state.p1 : ms_state.p2; };
+                    const float a_eff = (g.a_param >= 0) ? pat(g.a_param) : g.a;
+                    item = (g.item_param >= 0) ? static_cast<std::uint16_t>(pat(g.item_param)) : g.item;
+                    gname = motionscript::gate_name(g.kind);
+                    need  = a_eff;
+                    switch (g.kind) {
+                        case motionscript::GateKind::InvHas:
+                        case motionscript::GateKind::InvLacks:
+                        case motionscript::GateKind::HoldingItem:
+                            have = static_cast<float>(RecipePlanner::count_item(ctx.perception, item));
+                            break;
+                        case motionscript::GateKind::ArrivedWithin: {
+                            const float dx = ctx.perception.px - ms_state.move_tx;
+                            const float dz = ctx.perception.pz - ms_state.move_tz;
+                            have = std::sqrt(dx * dx + dz * dz);
+                            break;
+                        }
+                        case motionscript::GateKind::ScreenIs:
+                        case motionscript::GateKind::ScreenNot:
+                            need = static_cast<float>(g.item);   // the expected screen id rides `item`
+                            have = static_cast<float>(ctx.perception.open_screen);
+                            break;
+                        case motionscript::GateKind::HealthBelow: have = ctx.perception.health; break;
+                        case motionscript::GateKind::FoodAbove:   have = static_cast<float>(ctx.perception.food); break;
+                        default: break;
+                    }
+                }
+                event_log.routine_end(ctx.perception.game_tick, ms_run_inv, ms_run_script, ok,
+                                      why, stepi, gname, need, have, item);
+                op_inbox.complete(ms_run_inv, rdef ? rdef->name : "?", ms_run_script, ok,
+                                  why, stepi, gname, need, have, item);
+                ms_run_script = 0u;   // consumed — one completion per invocation
+            };
             // Operator control bus (inc 8, COCKPIT): stop aborts the active routine (idempotent when
             // idle); run posts to the SAME ScriptRequest slot every requester uses, at urgency 60 —
             // the operator tier: above every planner action value (VAL_* max 55), below survival
             // URG_*. It stays queued (queue of one) while survival overrides or another script runs,
             // so an operator run waits for the wheel instead of being dropped or instantly preempted.
-            if (op_inbox.consume_stop() && ms_state.active_id != 0u)
+            if (op_inbox.consume_stop() && ms_state.active_id != 0u) {
+                const std::uint8_t stop_step = ms_state.step;
                 motionscript::abort_active(ms_state, &event_log, ctx.perception.game_tick, "operator:stop");
+                if (ms_run_script != 0u) emit_completion(false, "operator:stop", stop_step);
+            }
             if (ms_state.active_id == 0u && !bb.script_request.active
                     && !reflex_overriding && !survival_overriding) {
                 std::uint16_t op_rid = 0u; float op_p0 = 0.0f, op_p1 = 0.0f, op_p2 = 0.0f;
@@ -2263,9 +2315,9 @@ int main() {
             if (ms_state.active_id == 0u && bb.script_request.active) {
                 // COCKPIT P2: emit the invocation edge (who asked for what) before the execution
                 // events — prim_s/prim_e stay the ground truth of what RAN; this records the ask.
-                static std::uint32_t routine_inv = 0u;
                 const auto* rdef = ms_catalog.find(bb.script_request.script_id);
-                event_log.routine(ctx.perception.game_tick, ++routine_inv,
+                ms_run_script = bb.script_request.script_id;   // R2: the completion record's identity
+                event_log.routine(ctx.perception.game_tick, ++ms_run_inv,
                                   bb.script_request.script_id, rdef ? rdef->name : "?",
                                   bb.script_request.src == 1u ? "human"
                                   : bb.script_request.src == 2u ? "llm" : "drive");
@@ -2278,13 +2330,23 @@ int main() {
             // script only takes the wheel when its lease outranks the current planner action value.
             if (ms_state.active_id != 0u) {
                 if (reflex_overriding || survival_overriding) {
+                    const std::uint8_t pre_step = ms_state.step;
                     motionscript::abort_active(ms_state, &event_log, ctx.perception.game_tick, "preempt:survival");
+                    if (ms_run_script != 0u) emit_completion(false, "preempt:survival", pre_step);
                 } else if (ms_state.urgency_lease >= ctx.action_value) {
                     const motionscript::StepResult sr = motionscript::step(
                         ms_catalog, ctx.perception, bb.threat_urgency, ms_state, ctx.command, &event_log);
                     if (sr.wrote_command) {
                         script_driving = true;
                         if (sr.bumped_seq) { ++ctx.command.seq; ctx.command_dirty = true; }
+                    }
+                    // R2: terminal outcome → the typed completion record (success and abort alike).
+                    if (ms_run_script != 0u
+                            && (sr.outcome == motionscript::ScriptOutcome::Succeeded
+                                || sr.outcome == motionscript::ScriptOutcome::Aborted
+                                || sr.outcome == motionscript::ScriptOutcome::Preempted)) {
+                        emit_completion(sr.outcome == motionscript::ScriptOutcome::Succeeded,
+                                        motionscript::outcome_name(sr.outcome), sr.end_step);
                     }
                 }
             }
