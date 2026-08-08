@@ -15,7 +15,20 @@
 | **OPEN #3** | SeenMap staleness/eviction policy (2 manual purges this session; removals invisible: air==unknown byte) | |
 | **OPEN #4** | chest_withdraw's open step carries a literal look (works only from parking z≥19.4) — neutralize; face-point op is the general replacement | |
 
-Verified working END-TO-END this phase: withdraw 1024→exact-64 cycles, creep+clamp, brain bridge-step emission (sneak+use+equip), backward stance held. The bot rests SAFE at (-3.4,-56,22.3), manual, 1024 blocks, goto armed-holding.
+Verified working END-TO-END this phase: withdraw 1024→exact-64 cycles, creep+clamp, brain bridge-step emission (sneak+use+equip), backward stance held.
+
+**FINAL MEASURED STATE (session end):** three FULLY AUTONOMOUS attempt cycles ran (die →
+respawn TP → exact restock → re-attempt) and **THIRTEEN bridge blocks were placed** across
+them (128→123, 64→60, 64→60 — quoted from the loop log); the bridge physically grew z=21→~25
+with each attempt inheriting the previous build. The maneuver PLACES and the cycle RECYCLES.
+Final open items: (A) a residual platform-lip no-path (fresh freeze at (-1.18,19.5)
+pre-maneuver — the rolling dump + offline bench are the tools); (B) the mid-bridge fall
+after 4-5 placements with sneak commanded every tick (clamp edge case vs client input gap —
+add fall-instant key-state logging); (C) OPEN #3 seenmap eviction graduated to CRITICAL
+(THREE purges this session; phantom-SOLID ghosts named: removed structures leave
+remembered-solid cells that wall the A* and block place floods). Commits this stretch:
+7b89870, 1b82297(prior), 6f29c60. TEMP instrumentation still in the brain: goto-emit +
+jump_run confessors, n_place/tn_live no-path lines, rolling dump — strip when (A)+(B) close.
 
 | # | tick | hp | new records | new routines | verdict | action |
 |---|---|---|---|---|---|---|
