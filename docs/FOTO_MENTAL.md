@@ -1,6 +1,40 @@
 # FOTO MENTAL — live session thread (write at every compaction boundary)
 
-## LATEST (2026-08-08 night close — ROUND CYCLE STOPPED → SUPERFLAT OBSTACLE-COURSE PHASE)
+## LATEST (2026-08-08 — OBSTACLE COURSES 1-6: the nav/manipulation stack forged by unit tests)
+
+**Where we are:** the operator's superflat obstacle-course phase ran SIX courses; each was a
+unit test that forced real capability into the GENERAL layer (their explicit requirement:
+"los cambios deben ser generales"). Courses 1-4 COMPLETE, 5 partial-by-physics (knight jumps
+deferred by the operator), 6 fully built with ONE open defect. The full ledger with the four
+OPEN items lives in night_audit_state.md ("OBSTACLE COURSE PHASE — session close") — that
+table is the NEXT SESSION'S OPENING QUEUE. Commits this phase: 72a507b, 285f538, d93c6f1,
+d33f270, 221bc6e, 1b82297, f17661a, 455d7fd, 7b89870 (+ docs).
+
+**The capability stack now live (all general):** F_USE placement end-to-end (equip 0x10 +
+same-step jump+use + attack-only pulse cooldown); precision cell walking (arrival 0.35);
+steering (face-before-walk 35°, measure-then-leap 10° for jumps); jump family (1-gap, 2-gap,
+diagonal 2,2, 3-gap vanilla max) with lip-jump + landing brake + live-landing verification +
+jump_run TRUTH from fill_step (never infer jumps from distance — the bunny-hop epidemic cost
+4 deaths); PF1 partial commitment (≥2.5-block progress gate protects Wall/Gap diagnosis);
+ledge guard + sneak exemptions + veto-teaches-nav + near-target mark gate; A* PLACE edges
+(plan §4.5.3: flood cap 2400, cost 20, placeable truth bit from vanilla BlockItem);
+BACKWARD-BRIDGE stance (the operator's "memoria muscular": face away 180°+77°, hold
+sneak+use+keyBack — self-building; keyBack newly wired with safety releases); ops sneak/face
+(+bridge.py whitelist — it silently rejected unknown ops); chest cycle (54-slot double-chest
+sweep + smart EXACT withdrawals via the until-gate, lesson recorded); face-point op
+(live-computed look). Toggles persist across restarts; standing_toggles.json.
+
+**Live state at close:** bot SAFE at (-3.4,-56,22.3), manual, 1024 blocks, goto (0,39)
+armed-holding on the honest no-path. The operator's redstone respawn-TP contraption recycles
+falls. The chest (trapped, (-3,-56,19)) holds the remaining attempt budget. bridge_loop.sh
+(scratchpad) = the supply/bridge state machine (learned-id exact withdrawals).
+
+**Method note that worked all phase:** every fix was preceded by a log confession (the
+command print now carries j/sn/sp; goto-emit + jump_run confessors are TEMP instrumentation
+still in the brain — strip when OPEN #1 closes). Beware: bash timeout caps background loops
+at 10 min; PS 5.1 quoting bites — commit -F files, .bat via the share for OMEN reads.
+
+## (superseded) 2026-08-08 night close — ROUND CYCLE STOPPED → SUPERFLAT OBSTACLE-COURSE PHASE
 
 **Where we are:** the operator ended the round cycle after round 3 ("nos detenemos... hare
 pruebas unitarias de lo basico"). The server world was switched to a FRESH SUPERFLAT

@@ -1,5 +1,22 @@
 # Night audit log — 2026-08-09 (the operator reads this in the morning)
 
+## OBSTACLE COURSE PHASE — session close (2026-08-08, courses 1-6)
+
+| Course | Verdict | What it forced into the general layer |
+|---|---|---|
+| 1 pillar to -56 | **COMPLETE** (6 placements exact) | F_USE full repair: equip bit 0x10, jump+use same step, attack-only pulse cooldown |
+| 2 zigzag 1-wide over void | **COMPLETE** (arrival 1.66) | client arrival radius 0.35, face-before-walk steering, alignment-aware touch, veto-teaches-nav, stale-rebroadcast fix, near-target mark gate, gap-jump flag |
+| 3 continuous crossing | **COMPLETE** (~10.6 s, ZERO stalls) | validated the whole stack; first zero-defect course |
+| 4 jump pads | **COMPLETE** (after 3 ghost vetoes) | jump-gap-2 + diagonal jump edges, lip-jump, live-landing verification, seenmap purge remedy |
+| 5 precision max jumps | **PARTIAL by physics** (max 3-gap landed on the 1×1 pad; the (4,2) knight jumps exceed vanilla standard) | jump-gap-3 (vanilla max), PF1 partial commitment, landing brake, measure-then-leap 10° cone, T14 pinned at its permanent boundary (4-void) |
+| 6 bridge + chest cycle | **ARC BUILT, one defect OPEN** | A* PLACE edges (plan §4.5.3), placeable truth bit, sneak toggle + face-point ops, backward-bridge stance (operator's "memoria muscular"), 54-slot double-chest sweep, smart exact withdrawals, lip-approach sneak, jump_run truth (killed the bunny-hop epidemic: distance heuristic read merged walk targets as jumps — 4 deaths) |
+| **OPEN #1** | A* returns no-path from the operator-patched cell (-3,-56,22) with 1024 placeables — survives seenmap purge. NEXT SESSION: offline replay (goto_nopath_map.bin auto-dump + local_nav_set_place_blocks in the OC bench) | |
+| **OPEN #2** | veto-mark on union-walkable landings does not strip the graph node (edge reborn per tick) — repro offline | |
+| **OPEN #3** | SeenMap staleness/eviction policy (2 manual purges this session; removals invisible: air==unknown byte) | |
+| **OPEN #4** | chest_withdraw's open step carries a literal look (works only from parking z≥19.4) — neutralize; face-point op is the general replacement | |
+
+Verified working END-TO-END this phase: withdraw 1024→exact-64 cycles, creep+clamp, brain bridge-step emission (sneak+use+equip), backward stance held. The bot rests SAFE at (-3.4,-56,22.3), manual, 1024 blocks, goto armed-holding.
+
 | # | tick | hp | new records | new routines | verdict | action |
 |---|---|---|---|---|---|---|
 | 0 (baseline) | 2985620 | 20.0 | — | chop_at, dig_down_hand(✓ran), close_screen, craft_by_result, force_move | PROGRESSING | none — close_screen 3x unknown-routine race, watching |
