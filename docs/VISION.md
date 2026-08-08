@@ -1,7 +1,9 @@
 # PHYRIAGER_VISION — the objective, the honesty contract, and the trust boundary
 
-**Status:** `shipping` as the governing contract; amended 2026-08-02 (operator decisions,
-this file records them; changes go through explicit discussion, never silent edits).
+**Status:** `shipping` as the governing contract; amended 2026-08-02 and 2026-08-09
+(operator decisions, this file records them; changes go through explicit discussion,
+never silent edits — the 2026-08-09 identity amendment was ordered in-session by the
+operator after the first live LLM play-rounds).
 **Type:** identity/contract layer — Phyriager's `CANON.md` equivalent for the mission.
 **Supersedes:** the 2026-07-08 freeze (see §9 for exactly what was retired and why).
 **Normativity:** MUST / MUST NOT / MAY per RFC 2119.
@@ -10,13 +12,33 @@ this file records them; changes go through explicit discussion, never silent edi
 
 ## §1. What Phyriager is
 
-**An openly-declared bot that lives on a Minecraft server as a companion player: it
-pursues its own long-horizon goals, survives on its own, and accepts tasks from
-authorized players in natural language.**
+**(Amended 2026-08-09, operator decision after the first live play-rounds.) Phyriager is a
+TRAINED ENVIRONMENT: an embodied agent scaffold that lets any LLM play Minecraft through
+text, and that LEARNS — not in any model's weights, but in itself.** Three layers:
 
-It is not a griefing tool, and — as of the 2026-08-02 amendment — not an
-"epistemological compiler" (§9). It is an assistant that plays the game honestly, the
-way a person would.
+1. **The body** — the client-side agent (mod + external brain over SHM): perception,
+   actuation, drives, the 20 Hz solvers. What earlier revisions of this file called "the
+   bot". It survives, moves, digs, clicks menus. It is the substrate, not the identity.
+2. **The surfaces** — the HTTP contract an LLM plays through: observe (/agent.json,
+   /trace.json, /items.json), act (/control: routines, composites, standing toggles,
+   drive masks), author (/routines: validate→install→hot-load, no recompile), and read
+   typed results (/outbox.json). An LLM needs no code access and no vision model to play.
+3. **The accumulating knowledge** — the part that makes "trained" literal: the routine
+   library, the composite automata, and the LESSONS channel (/lessons.json, inlined into
+   the authoring contract). When a playing LLM corrects a baked assumption ("wood chops
+   by hand"), the correction persists IN THE ENVIRONMENT and every future LLM inherits it
+   from its first GET. Knowledge compounds across sessions and across models.
+
+The names tried and retired, kept as lineage: "bot" (true of layer 1 only — the body is a
+bot; Phyriager is what wraps it), "epistemological compiler" (retired 2026-08-02, §9).
+The working vocabulary for what this is [general-knowledge terms, operator-adopted
+2026-08-09]: **agent scaffold/harness engineering** and **environment shaping** — the
+iterative loop (play-round → audit → build the fixes → next round inherits) trains the
+environment, not a model. The Voyager-paper lineage (skill library + external memory) is
+the closest published shape.
+
+It is not a griefing tool. The body plays the game honestly, the way a person would; the
+scaffold reports honestly, the way this repository always has.
 
 **Audience (amended 2026-08-02):** Phyriager is released publicly under the MIT
 licence, for other people to run on their own servers. This is a change of *audience*,
