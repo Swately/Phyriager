@@ -92,6 +92,11 @@ public class PhyriagerClient implements ClientModInitializer {
     // ~60 s during a relay, no brain, no human click. If the command seq has not advanced for
     // DEAD_MAN_TICKS client ticks (~2 s) we RELEASE every sustained input (move/atk/use/jump/sneak/
     // sprint); the camera may keep its last look. Re-arms the instant a new seq arrives.
+    // INPUT-TRUTH CONFESSOR state (read-back of the previous tick + the body effects it produced).
+    private static int    ioPrevCount = 0;
+    private static int    ioPlaced    = 0;
+    private static double ioPrevX = 0, ioPrevZ = 0;
+
     private static final int DEAD_MAN_TICKS = 40;   // ~2 s @20 Hz (a healthy brain bumps seq far sooner)
     private static long      lastSeenSeq    = Long.MIN_VALUE;
     private static int       staleTicks     = 0;
@@ -150,6 +155,22 @@ public class PhyriagerClient implements ClientModInitializer {
         // its command are client-side, because Phyriager plays as a client on a dedicated server.
         swately.dev.phyriager.Voyager.register();
         ClientTickEvents.END_CLIENT_TICK.register(PhyriagerClient::onClientTick);
+        // ADDRESSED CHAT (ABI v6): the agent's only ear. PhyriagerChat drops everything that is
+        // not addressed with the activation token, so ambient chat never leaves this process.
+        //   Chat — a real player message: the sender is a GameProfile from the PACKET, which is
+        //          the only speaker identity worth trusting (text can claim anything).
+        //   Game — a system line. Many servers route player chat through a plugin as a system
+        //          message, in which case NO structural sender exists; we record "?" so the
+        //          brain's whitelist rejects it. Degrading to "heard but not obeyed" is the
+        //          safe direction — inventing a sender from the text would not be.
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.CHAT.register(
+            (message, signed, sender, params, ts) ->
+                swately.dev.phyriager.PhyriagerChat.record(
+                    sender != null ? sender.name() : "?", message.getString()));
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register(
+            (message, overlay) -> {
+                if (!overlay) swately.dev.phyriager.PhyriagerChat.record("?", message.getString());
+            });
         // FR-PHYRIAGER-5b: Vista-2 frame capture hook (LevelRenderEvents.END_MAIN).
         // Registers once; fires only while Voyager.active and handle != 0.
         FrameCapture.register();
@@ -192,9 +213,48 @@ public class PhyriagerClient implements ClientModInitializer {
         }
         wasDriving = true;
 
-        // ── DEAD-MAN: if the brain's command seq has not advanced for DEAD_MAN_TICKS, release every
-        // sustained input and stand down until a fresh command arrives (camera keeps its last look). ──
-        final long seqNow = Voyager.cmdSeq;
+        // ── INPUT-TRUTH CONFESSOR (operator question 2026-08-08: "¿puede mantener los inputs
+        // presionados?") ────────────────────────────────────────────────────────────────────────
+        // Read BEFORE this tick writes anything: the state a previous tick's setDown left behind,
+        // i.e. what actually SURVIVED. Vanilla has exactly two clobbers (26.2 bytecode, verified):
+        // Gui.setScreen(non-null) → KeyMapping.releaseAll(), and MouseHandler.grabMouse →
+        // KeyMapping.setAll() (re-samples the PHYSICAL keyboard). Both are one-shot events, not a
+        // per-tick reset — so a hold that dies has a mod-side cause, and this line names it.
+        // Beside the key bits, the BODY effects that prove the hold reached the game:
+        //   crouch  — KeyboardInput.tick() reads keyShift.isDown() every tick
+        //   d       — per-tick displacement (a sneak-walk is ~0.065 blocks/tick)
+        //   placed  — cumulative main-hand decrements; Minecraft.handleKeybinds() fires
+        //             startUseItem() while keyUse.isDown() with rightClickDelay=4 → 5 places/s
+        {
+            final int cnt = p.getMainHandItem().getCount();
+            // A placement consumes EXACTLY one. A death/drop empties the stack in a single tick —
+            // counting that as placements inflated a 4-block run to "placed=64" in the first trial.
+            if (ioPrevCount - cnt == 1) ioPlaced++;
+            final double dstep = Math.abs(p.getX() - ioPrevX) + Math.abs(p.getZ() - ioPrevZ);
+            final boolean loud = bridgeLatch > 0 || Voyager.cmdUse || Voyager.cmdSneak;
+            if (loud || (p.tickCount % 40) == 0) {
+                Phyriager.LOGGER.info(
+                    "[Phyriager] [io] held(sh={} bk={} us={}) cmd(sn={} us={} mv={}) body(crouch={} grd={} d={} using={}) "
+                    + "pos=({},{},{}) hand={}x placed={} seq={} stale={} latch={} ph={} scr={}",
+                    keyShift.isDown(), keyBack.isDown(), keyUse.isDown(),
+                    Voyager.cmdSneak, Voyager.cmdUse, Voyager.hasTarget,
+                    p.isCrouching(), p.onGround(), String.format("%.3f", dstep), p.isUsingItem(),
+                    String.format("%.2f", p.getX()), String.format("%.2f", p.getY()),
+                    String.format("%.2f", p.getZ()),
+                    cnt, ioPlaced, Voyager.cmdSeq, staleTicks, bridgeLatch, bridgePhase,
+                    Voyager.openScreen);
+            }
+            ioPrevCount = cnt; ioPrevX = p.getX(); ioPrevZ = p.getZ();
+        }
+
+        // ── DEAD-MAN: if the brain has published nothing for DEAD_MAN_TICKS, release every sustained
+        // input and stand down until a fresh command arrives (camera keeps its last look). ──
+        // LIVENESS ≠ DECISION (2026-08-08): this watched Voyager.cmdSeq, which only changes when the
+        // brain DECIDES something new. A brain that was alive and simply holding its stance looked
+        // dead 2 s later, so every held key was released on a 3 s cycle — measured as a sneak that
+        // switched itself off mid-stance, which at a ledge is the fall. cmdApplies counts FRESH
+        // payloads (decision or heartbeat @31), which is what "the brain is alive" actually means.
+        final long seqNow = Voyager.cmdApplies;
         if (seqNow != lastSeenSeq) { lastSeenSeq = seqNow; staleTicks = 0; }
         else                       { staleTicks++; }
         if (staleTicks > DEAD_MAN_TICKS) {
@@ -209,18 +269,25 @@ public class PhyriagerClient implements ClientModInitializer {
             if (!deadManActive) {
                 deadManActive = true;
                 Phyriager.LOGGER.info(
-                    "[Phyriager] [dead-man] command seq {} stale > {} ticks — releasing all held inputs",
+                    "[Phyriager] [dead-man] no fresh command (applies={}) for > {} ticks — releasing all held inputs",
                     seqNow, DEAD_MAN_TICKS);
             }
             return;   // apply nothing this tick (camera untouched)
         }
         if (deadManActive) {
             deadManActive = false;
-            Phyriager.LOGGER.info("[Phyriager] [dead-man] command seq advanced ({}) — resuming input", seqNow);
+            Phyriager.LOGGER.info("[Phyriager] [dead-man] fresh command (applies={}) — resuming input", seqNow);
         }
 
         // Sneak (ABI v4): the brain holds shift for edge-safety / sneak-bridge. 0 (v3 brain) = never sneak.
         keyShift.setDown(Voyager.cmdSneak);
+
+        // BRIDGE LATCH — the countdown is WALL-CLOCK, decremented here, once per client tick.
+        // It used to tick only inside BRANCH A, so a maneuver that ended with the move target
+        // cleared froze the latch mid-count (observed live: latch=14 ph=2 held for minutes with
+        // mv=false). A stale armed latch hijacks the NEXT walk command into the backward stance —
+        // a 180° turn and a creep away from the goal instead of a step toward it.
+        if (bridgeLatch > 0 && --bridgeLatch == 0) { bridgeSup = null; bridgePhase = 0; }
 
         // FR-WORLDMODEL B2 — hold_slot mirror: the brain forces a hotbar tool BEFORE mine/attack.
         // The server already set its selectedSlot (authoritative for the drop); here we keep the
@@ -290,7 +357,7 @@ public class PhyriagerClient implements ClientModInitializer {
                 bridgeLatch = 15;
             }
             if (bridgeLatch > 0 && !Voyager.cmdAttack) {
-                bridgeLatch--;
+                // (the countdown itself lives at the top of the tick — wall-clock, not branch-clock)
                 // TP DETECTOR: a >5-block jump in one tick = the operator's respawn contraption
                 // moved the body — release everything (the stance kept backing at the spawn
                 // point and walked off the START platform: two deaths from that).

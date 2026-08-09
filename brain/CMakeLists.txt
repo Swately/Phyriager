@@ -81,6 +81,7 @@ add_library(phyriad_voyager_agent_lib STATIC
 
     # LLM-operator command channel — routine-level actuation over a state-dir JSONL (no ABI)
     src/OperatorInbox.cpp
+    src/ChatGate.cpp
 
     # S2 — action tools (CapabilityTag::GAME_ACTION)
     src/tools/place_block.cpp

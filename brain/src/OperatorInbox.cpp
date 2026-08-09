@@ -95,13 +95,14 @@ void OperatorInbox::save_toggles() noexcept {
     std::FILE* f = std::fopen(toggles_path_, "wb");
     if (!f) return;   // an unwritable state dir must not take the agent down with it
     std::fprintf(f, "{\"manual\":%s,\"drives_off\":%u,\"float_on\":%s,\"sneak_on\":%s,"
-                    "\"goto_active\":%s,\"goto_x\":%.3f,\"goto_z\":%.3f}\n",
+                    "\"goto_active\":%s,\"goto_x\":%.3f,\"goto_z\":%.3f,\"goal_mode\":%u}\n",
                  task_.manual ? "true" : "false",
                  static_cast<unsigned>(task_.drives_off),
                  task_.float_on ? "true" : "false",
                  task_.sneak_on ? "true" : "false",
                  task_.goto_active ? "true" : "false",
-                 static_cast<double>(task_.goto_x), static_cast<double>(task_.goto_z));
+                 static_cast<double>(task_.goto_x), static_cast<double>(task_.goto_z),
+                 static_cast<unsigned>(task_.goal_mode));
     std::fclose(f);
 }
 
@@ -113,6 +114,15 @@ void OperatorInbox::load_toggles() noexcept {
     std::fclose(f);
     if (!got) return;
     task_.manual      = std::strstr(line, "\"manual\":true")      != nullptr;
+    // goal_mode persists like every other standing toggle: the source of the agent's purpose
+    // must survive a brain restart, or a redeploy silently hands it back to the advancement
+    // frontier. Absent key (a file written before this field existed) → Prompt, the new default.
+    {
+        const long gm = json_int(line, "goal_mode", static_cast<long>(GoalMode::Prompt));
+        task_.goal_mode = (gm == 1) ? GoalMode::Advancement
+                        : (gm == 2) ? GoalMode::Off
+                                    : GoalMode::Prompt;
+    }
     task_.drives_off  = static_cast<std::uint16_t>(json_int(line, "drives_off", 0));
     task_.float_on    = std::strstr(line, "\"float_on\":false")   == nullptr;   // default ON
     task_.sneak_on    = std::strstr(line, "\"sneak_on\":true")    != nullptr;   // default OFF
@@ -167,17 +177,60 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
                 char ex[96]; std::snprintf(ex, sizeof(ex), "\"err\":\"unknown item '%s'\"", item);
                 ack(line_no_, op, false, ex); continue;
             }
-            task_.goal_item  = id;
-            task_.goal_count = static_cast<std::uint16_t>(json_int(line, "count", 1));
-            if (task_.goal_count == 0u) task_.goal_count = 1u;
-            task_.active = true;
+            // GOALS BY PROMPT: a goal is now a QUEUED REQUEST carrying its provenance and the
+            // words it was asked in, not a pair of fields overwritten in place. "consigue madera"
+            // followed by "ahora piedra" must produce two goals in order, not one lost one.
+            std::uint16_t want = static_cast<std::uint16_t>(json_int(line, "count", 1));
+            if (want == 0u) want = 1u;
+            char who[18] = {};    (void)json_str(line, "who", who, sizeof(who));
+            char intent[64] = {}; (void)json_str(line, "intent", intent, sizeof(intent));
+            // source: "player" only when explicitly declared; anything else is the operator
+            // channel. Defaulting the OTHER way would silently grant a stranger operator trust.
+            char srcs[16] = {};   (void)json_str(line, "source", srcs, sizeof(srcs));
+            const GoalSource src = (std::strcmp(srcs, "player") == 0) ? GoalSource::Player
+                                                                     : GoalSource::Operator;
+            // "replace":true keeps the old overwrite semantics for a caller that wants exactly
+            // one standing goal (the supervisor scripts rely on it).
+            const bool replace = (std::strstr(line, "\"replace\":true") != nullptr);
+            if (replace) clear_goals();
+            const std::uint32_t gid = push_goal(id, want, src, who, intent, tick_hint_);
+            if (gid == 0u) {
+                ack(line_no_, op, false,
+                    "\"err\":\"goal queue full (4) — clear or let one finish\""); continue;
+            }
             task_.paused = false;   // a new goal implies "go"
-            char ex[128]; std::snprintf(ex, sizeof(ex), "\"item\":\"%s\",\"id\":%u,\"count\":%u",
-                                        item, id, task_.goal_count);
+            char ex[224]; std::snprintf(ex, sizeof(ex),
+                "\"item\":\"%s\",\"id\":%u,\"count\":%u,\"goal_id\":%u,\"queued\":%d,"
+                "\"source\":\"%s\",\"who\":\"%s\"",
+                item, id, want, gid, task_.n_goals,
+                src == GoalSource::Player ? "player" : "operator", who);
             ack(line_no_, op, true, ex);
         } else if (std::strcmp(op, "clear") == 0) {
-            task_.active = false; task_.goal_item = 0u; task_.goal_count = 1u;
-            ack(line_no_, op, true, "\"detail\":\"autonomy resumes\"");
+            clear_goals();
+            ack(line_no_, op, true, "\"detail\":\"goal queue emptied\"");
+        } else if (std::strcmp(op, "goalmode") == 0) {
+            // The restructure's switch: where PURPOSE comes from when the queue is empty.
+            char m[16] = {};
+            if (!json_str(line, "mode", m, sizeof(m))) {
+                ack(line_no_, op, false, "\"err\":\"goalmode needs mode: prompt|advancement|off\"");
+                continue;
+            }
+            if      (std::strcmp(m, "prompt") == 0)      task_.goal_mode = GoalMode::Prompt;
+            else if (std::strcmp(m, "advancement") == 0) task_.goal_mode = GoalMode::Advancement;
+            else if (std::strcmp(m, "off") == 0)         task_.goal_mode = GoalMode::Off;
+            else {
+                ack(line_no_, op, false, "\"err\":\"mode must be prompt|advancement|off\"");
+                continue;
+            }
+            save_toggles();
+            char ex[160]; std::snprintf(ex, sizeof(ex),
+                "\"mode\":\"%s\",\"detail\":\"%s\"", m,
+                task_.goal_mode == GoalMode::Prompt
+                    ? "purpose comes from the prompt queue; self-sustenance still selects"
+                    : task_.goal_mode == GoalMode::Advancement
+                        ? "legacy demo: the advancement frontier picks when the queue is empty"
+                        : "queue only — an empty queue means no objective");
+            ack(line_no_, op, true, ex);
         } else if (std::strcmp(op, "pause") == 0) {
             task_.paused = true;
             ack(line_no_, op, true, "\"detail\":\"goal-level idle; survival drives stay live\"");
@@ -228,6 +281,25 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
             } else {
                 ack(line_no_, op, false, "\"err\":\"face needs x,y,z\"");
             }
+        } else if (std::strcmp(op, "hold") == 0) {
+            // STANCE HOLD: the bridge stance on demand, with the pathfinder OUT of the loop.
+            // {"op":"hold","x":X,"z":Z,"ticks":N} — N ticks of sneak+use+move-toward-(X,Z).
+            const char* hx2 = std::strstr(line, "\"x\":");
+            const char* hz2 = std::strstr(line, "\"z\":");
+            if (hx2 && hz2) {
+                task_.hold_x = static_cast<float>(std::strtod(hx2 + 4, nullptr));
+                task_.hold_z = static_cast<float>(std::strtod(hz2 + 4, nullptr));
+                long tk = json_int(line, "ticks", 100);
+                if (tk < 1)    tk = 1;
+                if (tk > 1200) tk = 1200;          // ≤60 s: a diagnostic, never a standing intent
+                task_.hold_ticks = static_cast<std::uint16_t>(tk);
+                char ex[128]; std::snprintf(ex, sizeof(ex),
+                    "\"x\":%.2f,\"z\":%.2f,\"ticks\":%ld,\"detail\":\"stance held (sneak+use+move), no A*\"",
+                    static_cast<double>(task_.hold_x), static_cast<double>(task_.hold_z), tk);
+                ack(line_no_, op, true, ex);
+            } else {
+                ack(line_no_, op, false, "\"err\":\"hold needs x,z (ticks optional, default 100)\"");
+            }
         } else if (std::strcmp(op, "sneak") == 0) {
             task_.sneak_on = !(std::strstr(line, "\"on\":false") || std::strstr(line, "\"on\":0"));
             save_toggles();
@@ -257,7 +329,24 @@ int OperatorInbox::poll(const ItemTable& items, const motionscript::MotionCatalo
                 ack(line_no_, op, true, "\"detail\":\"standing goto cleared\"");
             }
         } else if (std::strcmp(op, "say") == 0) {
-            if (json_str(line, "text", task_.say, sizeof(task_.say))) {
+            // "public":true → SPEAK to the server (the mouth); otherwise narrate locally.
+            const bool pub = (std::strstr(line, "\"public\":true") != nullptr);
+            if (pub) {
+                if (json_str(line, "text", task_.say_public, sizeof(task_.say_public))) {
+                    // Refuse a slash HERE too, not only in the mod: defence in depth, and the
+                    // refusal is visible in the ack where the caller (an LLM) can read it.
+                    if (task_.say_public[0] == '/') {
+                        task_.say_public[0] = '\0';
+                        ack(line_no_, op, false,
+                            "\"err\":\"a public line may not start with '/' — the agent never types commands\"");
+                    } else {
+                        task_.say_public_pending = true;
+                        ack(line_no_, op, true, "\"detail\":\"queued for public chat\"");
+                    }
+                } else {
+                    ack(line_no_, op, false, "\"err\":\"say without text\"");
+                }
+            } else if (json_str(line, "text", task_.say, sizeof(task_.say))) {
                 task_.say_pending = true;
                 ack(line_no_, op, true, nullptr);
             } else {
@@ -335,6 +424,60 @@ bool OperatorInbox::consume_run(std::uint16_t& id, float& p0, float& p1, float& 
     p0 = task_.run_p0; p1 = task_.run_p1; p2 = task_.run_p2;
     task_.run_pending = false;
     return true;
+}
+
+// ── prompt-goal queue ────────────────────────────────────────────────────────────────────
+// FIFO, depth 4, no eviction. A full queue REFUSES the new request instead of dropping the
+// oldest: an agent that accepts "consigue madera" and then forgets it is worse than one that
+// says it is busy, and the caller (an LLM speaking for a person) can relay the refusal.
+
+std::uint32_t OperatorInbox::push_goal(std::uint16_t item, std::uint16_t count, GoalSource src,
+                                       const char* who, const char* intent,
+                                       std::uint64_t tick) noexcept {
+    if (item == 0u) return 0u;
+    if (task_.n_goals >= OperatorTask::kGoalQueueMax) return 0u;
+    GoalRequest& g = task_.goals[task_.n_goals];
+    g = GoalRequest{};
+    g.item    = item;
+    g.count   = (count == 0u) ? 1u : count;
+    g.id      = task_.next_goal_id++;
+    g.created = tick;
+    g.source  = src;
+    if (who && who[0])       { std::strncpy(g.who, who, sizeof(g.who) - 1u); }
+    if (intent && intent[0]) { std::strncpy(g.intent, intent, sizeof(g.intent) - 1u); }
+    ++task_.n_goals;
+    // Mirror the head onto the legacy fields so every existing consumer keeps working
+    // unchanged (the brain's cascade, the HUD, the telemetry).
+    task_.goal_item  = task_.goals[0].item;
+    task_.goal_count = task_.goals[0].count;
+    task_.active     = true;
+    return g.id;
+}
+
+bool OperatorInbox::pop_goal(const char* why) noexcept {
+    if (task_.n_goals <= 0) return false;
+    const GoalRequest done = task_.goals[0];
+    for (int i = 1; i < task_.n_goals; ++i) task_.goals[i - 1] = task_.goals[i];
+    --task_.n_goals;
+    task_.goals[task_.n_goals] = GoalRequest{};
+    if (task_.n_goals > 0) {
+        task_.goal_item  = task_.goals[0].item;
+        task_.goal_count = task_.goals[0].count;
+        task_.active     = true;
+    } else {
+        task_.goal_item = 0u; task_.goal_count = 1u; task_.active = false;
+    }
+    // The typed result the requester replans on — same shape the routine completions use.
+    complete(done.id, "prompt_goal", done.item, std::strcmp(why ? why : "", "satisfied") == 0,
+             why ? why : "retired", 0u, "goal_count",
+             static_cast<float>(done.count), 0.0f, done.item);
+    return true;
+}
+
+void OperatorInbox::clear_goals() noexcept {
+    for (int i = 0; i < OperatorTask::kGoalQueueMax; ++i) task_.goals[i] = GoalRequest{};
+    task_.n_goals = 0;
+    task_.goal_item = 0u; task_.goal_count = 1u; task_.active = false;
 }
 
 bool OperatorInbox::consume_stop() noexcept {

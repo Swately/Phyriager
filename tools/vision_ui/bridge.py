@@ -1366,7 +1366,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # The op vocabulary the brain's OperatorInbox understands (OperatorInbox.hpp contract).
     CONTROL_OPS = ('run', 'stop', 'goal', 'clear', 'pause', 'resume', 'say', 'manual', 'auto',
-                   'drive', 'float', 'goto', 'sneak', 'face')
+                   'drive', 'float', 'goto', 'sneak', 'face', 'hold', 'goalmode')
     # The brain reads inbox lines into a 512-byte buffer; an over-long line would be TORN into
     # two garbled lines. Reject before the file, loudly.
     CONTROL_LINE_CAP = 500
@@ -1415,6 +1415,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_agent()
         if path == '/lessons.json':
             return self._serve_lessons()
+        if path == '/chat.json':
+            return self._serve_chat()
         if path == '/trace.json':
             qs = self.path.split('?', 1)[1] if '?' in self.path else ''
             tsince = 0
@@ -1481,6 +1483,38 @@ class Handler(BaseHTTPRequestHandler):
     def _serve_lessons(self):
         self._json_reply(200, {'ok': True, 'lessons': self._read_lessons(),
                                'path': self._lessons_path()})
+
+    # ── ADDRESSED CHAT (ABI v6) ──────────────────────────────────────────────────────────
+    # What the mod's @-gate let through and what trust the brain's whitelist gave each line.
+    # Lines with trust "none" are served TOO: the player seat must be able to see that someone
+    # tried, and a rejected attempt hidden from the operator is an incident nobody can read.
+    # ?since=<id> pages forward; the caller tracks the last id it has handled.
+    def _serve_chat(self):
+        qs = self.path.split('?', 1)[1] if '?' in self.path else ''
+        since = 0
+        for part in qs.split('&'):
+            if part.startswith('since='):
+                try: since = int(part[6:])
+                except ValueError: pass
+        p = phyriager_paths.state_dir() / 'chat_inbox.jsonl'
+        rows = []
+        try:
+            with open(p, 'r', encoding='utf-8', errors='replace') as f:
+                for line in f.readlines()[-200:]:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except Exception:
+                        continue
+                    if int(rec.get('id', 0)) > since:
+                        rows.append(rec)
+        except OSError:
+            pass
+        self._json_reply(200, {'ok': True, 'messages': rows, 'path': str(p),
+                               'note': 'trust: owner|request|talk = whitelisted; none = heard, '
+                                       'logged, never obeyed'})
 
     def _serve_lesson_post(self):
         ok, status, err = self._control_authorized()

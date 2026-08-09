@@ -50,12 +50,55 @@ class ItemTable;   // fwd — poll() resolves item names against the brain's loa
 namespace motionscript { struct MotionCatalog; }   // fwd — poll() resolves routine names/ids (inc 8)
 namespace composite { struct CompositeCatalog; }   // fwd — poll() resolves composite names/ids (§4.5)
 
+// ── GOALS BY PROMPT (operator directive 2026-08-08) ──────────────────────────────────────
+// "phyriager esta atado al modo de metas de los logros, esto lo dejaremos como opcional o
+// demo, e implementaremos un sistema de metas por prompts."
+//
+// The advancement frontier used to be the agent's default source of purpose: whenever no
+// operator goal stood, world_graph.next_goal() cost-picked the cheapest reachable
+// advancement. That is now ONE selectable mode, not the floor.
+//
+//   prompt      (default) — purpose comes from the request queue below. Self-sustenance
+//                           (bootstrap tools, maintenance) still selects, because an agent
+//                           that cannot keep a pickaxe cannot honour any prompt either.
+//   advancement (demo)    — the legacy full cascade, frontier + backstop included.
+//   off                   — the queue and nothing else; empty queue = no objective.
+enum class GoalMode : std::uint8_t { Prompt = 0u, Advancement = 1u, Off = 2u };
+
+// Where a goal came from. The chat layer will make this load-bearing: a request typed by a
+// stranger in public chat must be distinguishable from one the operator authorised, and the
+// only way to keep that distinction is to carry it on the goal itself, from the moment of
+// intake. Recording it now costs nothing and makes the guard possible later.
+enum class GoalSource : std::uint8_t { Operator = 0u, Player = 1u, Autonomous = 2u };
+
+struct GoalRequest {
+    std::uint16_t item     = 0u;        // resolved item id (0 = empty slot)
+    std::uint16_t count    = 1u;
+    std::uint32_t id       = 0u;        // monotonic per process — the handle for a completion record
+    std::uint64_t created  = 0u;        // game tick at intake (0 = unknown)
+    GoalSource    source   = GoalSource::Operator;
+    char          who[18]  = {};        // requester name (a MC name is <=16 chars) — "" = the operator
+    char          intent[64] = {};      // the words as asked, kept verbatim for narration and audit
+};
+
 struct OperatorTask {
     bool          active     = false;   // an operator goal is standing
     bool          paused     = false;   // goal-level idle (drives unaffected)
-    std::uint16_t goal_item  = 0u;      // resolved item id (0 = none)
+    std::uint16_t goal_item  = 0u;      // resolved item id (0 = none) — mirrors queue head
     std::uint16_t goal_count = 1u;
+    // The prompt queue. Depth 4 because requests arrive in conversation ("consigue madera",
+    // "ahora piedra") and silently dropping the second is the behaviour a person notices.
+    static constexpr int kGoalQueueMax = 4;
+    GoalRequest   goals[kGoalQueueMax]{};
+    int           n_goals    = 0;       // queue length; goals[0] is the one being pursued
+    std::uint32_t next_goal_id = 1u;
+    GoalMode      goal_mode  = GoalMode::Prompt;
     char          say[64]    = {};      // one-shot narration; consumed by consume_say()
+    // PUBLIC SPEECH (v6): {"op":"say","text":"...","public":true} sends the line to the SERVER
+    // instead of the bot's own client log. Separate buffer because the public line is longer and
+    // because narration must never become speech by sharing a field.
+    char          say_public[236] = {};
+    bool          say_public_pending = false;
     bool          say_pending = false;
     bool          manual     = false;   // COCKPIT manual mode: autonomous layers stand down, routines only
     // Granular drive mask (operator 2026-08-08: "Seeking light causa un ruido extremo") — the
@@ -72,6 +115,13 @@ struct OperatorTask {
     // to any parking spot (a fixed-bearing routine misses when the goto parks one cell off).
     std::uint16_t face_ticks = 0u;
     float face_x = 0.0f, face_y = 0.0f, face_z = 0.0f;
+    // STANCE HOLD ({"op":"hold","x":X,"z":Z,"ticks":N}) — emit the bridge stance command VERBATIM
+    // (sneak + use + a move target, placeable equipped) for N ticks with NO pathfinding. It isolates
+    // the CLIENT's ability to hold inputs from the A* layer that normally produces the stance: when
+    // the maneuver fails, this says whether the three inputs were even held. General diagnostic, not
+    // course-specific — any "the body will not sustain X" question is answered the same way.
+    std::uint16_t hold_ticks = 0u;
+    float hold_x = 0.0f, hold_z = 0.0f;
     bool  goto_active = false;  // standing nav goal: pursue (goto_x,goto_z) every idle tick via
     float goto_x = 0.0f;        // the pathfinder until arrival (auto-clears + outbox record) or
     float goto_z = 0.0f;        // {"op":"goto"} with no coords clears it.
@@ -100,6 +150,14 @@ public:
     // pending flag. Returns true exactly once per say op.
     bool consume_say(char* dst, std::size_t cap) noexcept;
 
+    // PUBLIC SPEECH: fills the command's say_public and returns true exactly once per queued line.
+    bool consume_say_public(char* dst, std::size_t cap) noexcept {
+        if (!task_.say_public_pending || !dst || cap == 0) return false;
+        std::snprintf(dst, cap, "%s", task_.say_public);
+        task_.say_public_pending = false;
+        return true;
+    }
+
     // If a run is pending, copy the resolved script id + params out and clear the flag.
     // Returns true exactly once per run op (the brain posts it to its ScriptRequest slot).
     bool consume_run(std::uint16_t& id, float& p0, float& p1, float& p2) noexcept;
@@ -110,10 +168,37 @@ public:
     // Standing-goto arrival: the brain clears the goal when the bot gets there.
     void clear_goto() noexcept { task_.goto_active = false; save_toggles(); }
 
+    // ── prompt-goal queue ────────────────────────────────────────────────────────────────
+    // Enqueue a request. Returns the assigned id, or 0 if the queue is full (a full queue is
+    // REFUSED loudly rather than silently dropping the oldest — a request the agent accepted
+    // and then forgot is worse than one it declined).
+    std::uint32_t push_goal(std::uint16_t item, std::uint16_t count, GoalSource src,
+                            const char* who, const char* intent, std::uint64_t tick) noexcept;
+
+    // Retire the head (satisfied or abandoned) and promote the next. Returns true if a goal
+    // was actually retired. `why` lands in the outbox record so the LLM can replan on it.
+    bool pop_goal(const char* why) noexcept;
+
+    // The goal being pursued, or nullptr when the queue is empty.
+    [[nodiscard]] const GoalRequest* head_goal() const noexcept {
+        return task_.n_goals > 0 ? &task_.goals[0] : nullptr;
+    }
+    void clear_goals() noexcept;
+
+    // The brain stamps the current game tick before polling, so an intake can record WHEN it
+    // was asked without the inbox reaching for a clock it does not own.
+    void set_tick_hint(std::uint64_t t) noexcept { tick_hint_ = t; }
+
     // FACE-POINT: consume one facing tick; fills the target while active. Transient (no persist).
     bool face_tick(float& fx, float& fy, float& fz) noexcept {
         if (task_.face_ticks == 0u) return false;
         --task_.face_ticks; fx = task_.face_x; fy = task_.face_y; fz = task_.face_z; return true;
+    }
+
+    // STANCE HOLD: consume one hold tick; fills the move target while active. Transient (no persist).
+    bool hold_tick(float& hx, float& hz) noexcept {
+        if (task_.hold_ticks == 0u) return false;
+        --task_.hold_ticks; hx = task_.hold_x; hz = task_.hold_z; return true;
     }
 
     // R2 (ROUTINE_LIBRARY): append a routine COMPLETION record to the outbox — the typed result
@@ -140,6 +225,7 @@ private:
     char inbox_path_[512]  = {};
     char outbox_path_[512] = {};
     char toggles_path_[512] = {};
+    std::uint64_t tick_hint_ = 0u;   // last game tick the brain saw (stamped onto intakes)
     long offset_ = 0;     // byte offset consumed so far (process lifetime only; on restart the
                           // file is re-read from 0 and lines <= skip_until_ are skipped)
     long line_no_ = 0;

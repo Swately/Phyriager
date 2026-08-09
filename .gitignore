@@ -64,3 +64,6 @@ brain/data/routines_compiled/
 
 # ad-hoc offsets dumper (see the build recipe in tools/gen_routine_offsets.cpp)
 gen_routine_offsets.exe
+
+# Claude Code session tooling — not part of the project
+.claude/

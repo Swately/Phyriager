@@ -402,9 +402,155 @@ def test_anthropic_error_fallback():
         asrv.shutdown()
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# T7-T9 — provider table + OpenAI wire (2026-08-08)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# An OpenAI-compatible upstream: chat-completions shape, tool_calls with the
+# arguments as a JSON *string*, and usage under prompt_/completion_tokens.
+OPENAI_REPLY = {
+    "id": "chatcmpl-x",
+    "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+        "role": "assistant", "content": "",
+        "tool_calls": [{"id": "call_1", "type": "function", "function": {
+            "name": "move_to", "arguments": "{\"x\": 25, \"y\": 64, \"z\": 40}"}}]}}],
+    "usage": {"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000},
+}
+_openai_seen = {"body": None, "path": None, "headers": None}
+
+
+class _OpenAIStub(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0") or "0")
+        _openai_seen["body"] = self.rfile.read(n) if n else b""
+        _openai_seen["path"] = self.path
+        _openai_seen["headers"] = {k.lower(): v for k, v in self.headers.items()}
+        body = json.dumps(OPENAI_REPLY).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _table(providers, roles=None, default="local"):
+    """Build an in-memory ProviderTable without touching state/."""
+    t = lr.ProviderTable.__new__(lr.ProviderTable)
+    t.path = None          # injected: no file to watch, reload() must be a no-op
+    t._tbl = {"default": default, "roles": roles or {}, "providers": providers}
+    t._mtime = None
+    t._source = "<test>"
+    t._problems = []
+    return t
+
+
+def test_table_validation():
+    print("[T7] provider table validation")
+    check(lr.validate_table(lr.DEFAULT_TABLE) == [], "T7a built-in default table is valid")
+    bad = {"providers": {"p": {"wire": "telepathy", "base": "http://x", "model": "m"}}}
+    check(any("unknown wire" in p for p in lr.validate_table(bad)), "T7b unknown wire rejected")
+    bad2 = {"providers": {"p": {"wire": "openai", "model": "m"}}}
+    check(any("'base' is required" in p for p in lr.validate_table(bad2)), "T7c missing base rejected")
+    bad3 = {"providers": {"p": {"wire": "ollama"}}, "roles": {"r": "nope"}}
+    check(any("unknown provider" in p for p in lr.validate_table(bad3)), "T7d dangling role rejected")
+    ok = {"default": "local",
+          "providers": {"local": {"wire": "ollama"},
+                        "gpt": {"wire": "openai", "base": "http://h:1", "model": "m",
+                                "key_env": "K", "usd_per_mtok": [1, 2]}},
+          "roles": {"escalate": "gpt"}}
+    check(lr.validate_table(ok) == [], "T7e a realistic operator table validates")
+
+
+def test_openai_wire():
+    print("[T8] OpenAI wire round-trip through the table")
+    lsrv, lbase = _start(_LocalStub)
+    osrv, obase = _start(_OpenAIStub)
+    try:
+        tbl = _table({"local": {"wire": "ollama"},
+                      "gpt": {"wire": "openai", "base": obase,
+                              "path": "/v1/chat/completions", "model": "gpt-test",
+                              "usd_per_mtok": [1.0, 1.0]}},
+                     roles={"escalate": "gpt", "deep": "gpt"})
+        router = lr.Router(local_base=lbase, api_key="sk-fake",
+                           budget_usd_hour=100.0,
+                           log_path=os.path.join(HERE, "_t_router_log.jsonl"),
+                           table=tbl)
+        srv = lr.serve(router, "127.0.0.1", 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        rbase = "http://127.0.0.1:%d" % srv.server_address[1]
+
+        # "stuck" forces an escalation; the table sends it to the OpenAI wire.
+        status, data = _post_router(rbase, {
+            "model": "qwen3:1.7b",
+            "messages": [{"role": "system", "content": "sys"},
+                         {"role": "user", "content": "I am stuck and cannot proceed"}],
+            "tools": [{"type": "function", "function": {
+                "name": "move_to", "description": "walk",
+                "parameters": {"type": "object", "properties": {"x": {"type": "integer"}}}}}],
+        })
+        check(status == 200, "T8a status 200")
+        check(_openai_seen["path"] == "/v1/chat/completions", "T8b posted to the OpenAI path")
+        sent = json.loads(_openai_seen["body"].decode("utf-8"))
+        check(sent.get("model") == "gpt-test", "T8c model came from the TABLE, not the tier")
+        check(sent["messages"][0]["role"] == "system",
+              "T8d system stays in messages on the OpenAI wire")
+        check(sent.get("tools") and sent["tools"][0]["function"]["name"] == "move_to",
+              "T8e tool schema passed through unchanged (already OpenAI shape)")
+        check(_openai_seen["headers"].get("authorization") == "Bearer sk-fake",
+              "T8f bearer auth header (not x-api-key)")
+        resp = json.loads(data.decode("utf-8"))
+        tc = resp["message"]["tool_calls"][0]["function"]
+        check(tc["name"] == "move_to", "T8g tool call survived the round trip")
+        check(isinstance(tc["arguments"], dict) and tc["arguments"]["z"] == 40,
+              "T8h OpenAI string arguments parsed into the NATIVE object the brain reads")
+        srv.shutdown()
+    finally:
+        lsrv.shutdown()
+        osrv.shutdown()
+
+
+def test_usage_normalisation_binds_the_cap():
+    print("[T9] non-Anthropic usage is priced (the cap can actually trip)")
+    # The defect this gates: estimate_usd reads input_tokens/output_tokens, which an
+    # OpenAI reply does not carry — every such call would price at $0.00 and the
+    # rolling-hour cap would never bind for any provider but Anthropic.
+    entry = {"wire": "openai", "usd_per_mtok": [1.0, 1.0]}
+    un = lr.usage_norm_openai(OPENAI_REPLY)
+    check(un == {"input_tokens": 1_000_000, "output_tokens": 1_000_000},
+          "T9a prompt_/completion_tokens normalised")
+    check(lr.estimate_usd(None, OPENAI_REPLY.get("usage")) == 0.0,
+          "T9b the OLD estimator reads $0.00 off an OpenAI reply (the defect, pinned)")
+    check(abs(lr.estimate_usd_entry(entry, un) - 2.0) < 1e-9,
+          "T9c the entry-priced estimator charges $2.00 for 1M+1M at [1,1]")
+
+    lsrv, lbase = _start(_LocalStub)
+    osrv, obase = _start(_OpenAIStub)
+    try:
+        tbl = _table({"local": {"wire": "ollama"},
+                      "gpt": {"wire": "openai", "base": obase, "model": "gpt-test",
+                              "usd_per_mtok": [1.0, 1.0]}},
+                     roles={"escalate": "gpt", "deep": "gpt"})
+        router = lr.Router(local_base=lbase, api_key="sk-fake", budget_usd_hour=0.50,
+                           log_path=os.path.join(HERE, "_t_router_log.jsonl"), table=tbl)
+        check(not router.over_budget(), "T9d not over budget before the call")
+        router.handle_chat(json.dumps({
+            "model": "qwen3:1.7b",
+            "messages": [{"role": "user", "content": "I am stuck and cannot proceed"}],
+        }).encode("utf-8"))
+        check(router.over_budget(),
+              "T9e ONE 1M+1M OpenAI call trips the $0.50/h cap (usage actually priced)")
+    finally:
+        lsrv.shutdown()
+        osrv.shutdown()
+
+
 def main():
     for fn in (test_routing_decisions, test_translation_pure, test_local_passthrough,
-               test_anthropic_roundtrip, test_budget_cap_flip, test_anthropic_error_fallback):
+               test_anthropic_roundtrip, test_budget_cap_flip, test_anthropic_error_fallback,
+               test_table_validation, test_openai_wire, test_usage_normalisation_binds_the_cap):
         fn()
     print("\n%d passed, %d failed" % (_PASS, _FAIL))
     # clean up the temp log
@@ -417,3 +563,5 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+# signature: test_llm_router.py — gates for the LLM tier router + provider table. Made with my soul - Swately <3

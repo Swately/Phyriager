@@ -30,6 +30,33 @@ remembered-solid cells that wall the A* and block place floods). Commits this st
 7b89870, 1b82297(prior), 6f29c60. TEMP instrumentation still in the brain: goto-emit +
 jump_run confessors, n_place/tn_live no-path lines, rolling dump — strip when (A)+(B) close.
 
+## INPUT-HOLD AUDIT (2026-08-08, operator: "el agacharse fluctúa … como 2 segundos y se suelta")
+
+Two instruments built and used: the client's **input-truth confessor** (`[io]` line — key state read
+BEFORE the tick writes, plus the body effects that prove it landed) and **`{"op":"hold","x","z","ticks"}`**
+(the bridge stance emitted verbatim with the pathfinder out of the loop).
+
+| Question | Verdict | Evidence |
+|---|---|---|
+| Can the client HOLD shift+back+use? | **YES** | `held(sh=true bk=true us=true) crouch=true d=0.065 using=false` sustained ~300 ticks; `d` = exact sneak speed; held use placed with no per-block command |
+| Does vanilla 26.2 support held use? | **YES** | `Minecraft.handleKeybinds()`: `if (keyUse.isDown() && rightClickDelay==0 && !isUsingItem()) startUseItem()`, `rightClickDelay=4` → 5 places/s (javap on `minecraft-clientonly-deobf-26.2.jar`) |
+| Why did the operator SEE it flicker? | **The dead-man, root-caused** | brain alive but not deciding → `seq` frozen → `stale>40` → *"releasing all held inputs"* every **3 s** (measured: releases 10:29:44/47/50/53/56/59…) |
+
+**Fix (4 touchpoints, one change):** `RawCommand._pad_jump @31` → `heartbeat`, bumped every brain tick;
+the brain publishes EVERY tick, not only on a decision; native `pollCommand` freshness = seq OR heartbeat;
+the client's dead-man watches `Voyager.cmdApplies` (fresh payloads) instead of `cmdSeq` (decisions).
+`seq` keeps its de-dupe meaning, so every one-shot keyed on it still fires exactly once. sizeof unchanged
+(120); an old brain writes 0 → old behaviour. Also fixed: the bridge latch now counts down on wall-clock
+(it froze armed when the move target cleared — a stale latch hijacks the next walk into the backward stance).
+
+**Verified both ways (EMPIRICAL_TEST §3.3):** GREEN — brain alive, ~2 min, `stale=0/1`, **zero** dead-man
+releases. RED — brain killed → `[10:38:32] [dead-man] no fresh command (applies=1628) for > 40 ticks —
+releasing all held inputs`. Fleet: 84/85 (only the known `voyager_obtain_test`).
+
+**Still open after this:** placements stop at **4** with the three inputs still held and the body still
+creeping (the aim/geometry, not the input); and the body left the platform with `crouch=true` — the sneak
+clamp did not save it (open item B, now reproduced under measurement).
+
 | # | tick | hp | new records | new routines | verdict | action |
 |---|---|---|---|---|---|---|
 | 0 (baseline) | 2985620 | 20.0 | — | chop_at, dig_down_hand(✓ran), close_screen, craft_by_result, force_move | PROGRESSING | none — close_screen 3x unknown-routine race, watching |

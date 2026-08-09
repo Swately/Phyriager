@@ -203,11 +203,14 @@ public final class Voyager {
     // The native pollCommand memcpys sizeof(RawCommand), so this buffer MUST equal it or the copy overruns
     // (it was 104→112→120; a buffer smaller than the struct is a latent heap overrun — keep in LOCKSTEP with
     // ShmChannels.hpp static_assert(sizeof(RawCommand)==120) + kChannelVersion=5).
-    static final ByteBuffer cmdBuf   = ByteBuffer.allocateDirect(120).order(ByteOrder.LITTLE_ENDIAN);  // RawCommand (…smelt@104 + ABI v5 menu_op@112/menu_slot@113/menu_button@114/menu_click@115/menu_arg@116)
+    static final ByteBuffer cmdBuf   = ByteBuffer.allocateDirect(360).order(ByteOrder.LITTLE_ENDIAN);  // RawCommand (…v5 menu@112-119 + ABI v6 say_mode@120 / say_public[236]@124 — the MOUTH)
     // ── WAVE 1b (v3) substrate buffers (mirror the new RawPerception fields) ──────
     static final ByteBuffer gearBuf  = ByteBuffer.allocateDirect(GEAR_SLOTS * 4).order(ByteOrder.LITTLE_ENDIAN);     // {u16 item_id; u8 dura%; u8 slot_kind}
     static final ByteBuffer interBuf = ByteBuffer.allocateDirect(MAX_INTERACT * 16).order(ByteOrder.LITTLE_ENDIAN);  // {f32 dx,dy,dz; u8 kind; u8 state; u16 _pad}
     static final ByteBuffer contBuf  = ByteBuffer.allocateDirect(MAX_CONTAINER * 4).order(ByteOrder.LITTLE_ENDIAN);  // {u16 item_id; u16 count}
+    // ABI v6 — ADDRESSED chat: {char sender[20]; char text[236]} per entry (256 B), kMaxChat=4.
+    static final ByteBuffer chatBuf  = ByteBuffer.allocateDirect(
+            PhyriagerChat.MAX * PhyriagerChat.ENTRY_BYTES).order(ByteOrder.LITTLE_ENDIAN);
     static final byte[]     ZERO_CONTAINER = new byte[MAX_CONTAINER * 4];   // honest clear when no chest is open
     // Reusable scratch for the nearest-N interactable selection (no per-snapshot heap — D-2).
     static final int[]    itKind  = new int[MAX_INTERACT];
@@ -279,6 +282,13 @@ public final class Voyager {
      *  Written server-side in applyCommand; read client-side in PhyriagerClient. Volatile is
      *  sufficient: only one writer (server tick) and one reader (client tick). */
     public static volatile long    cmdSeq    = 0L;
+    /** LIVENESS, not identity: incremented once per applyCommand, i.e. once per FRESH payload the
+     *  brain published (seq change OR heartbeat beat @31). The client's dead-man watches THIS —
+     *  watching cmdSeq made a brain that was alive but not deciding look dead after 2 s, and every
+     *  held input (sneak included, at a ledge) was released on that cycle. */
+    public static volatile long    cmdApplies = 0L;
+    private static long lastLoggedSeq = Long.MIN_VALUE;  // the per-command log line is per DECISION,
+                                                         // not per heartbeat (20 Hz would flood it)
     static String lastSay = "";        // last narration shown in chat (de-dupe)
     static long   lastCraftSeq = -1L; // last command seq for which tryCraft ran (de-dupe, FR-PHYRIAGER-2)
     // INV-C de-dupe counters (one pulse per brain command seq, mirroring craft/smelt).
@@ -721,8 +731,56 @@ public final class Voyager {
             p.onGround() ? 1 : 0, p.isInWater() ? 1 : 0,
             lvl.getGameTime(), biome,
             entBuf, ec, invBuf, ic, visBuf, vitalsBuf, sndBuf, snc,
-            gearBuf, interBuf, itc, contBuf, contOpen,
+            gearBuf, interBuf, itc, contBuf, contOpen, chatBuf, PhyriagerChat.drainInto(chatBuf),
             openScreen);   // ABI v4: what GUI the client shows (RawPerception offset 35, v3 _pad0)
+    }
+
+    // ── PUBLIC SPEECH (ABI v6) ───────────────────────────────────────────────────────────
+    private static long lastSpokeSeq  = -1L;   // one line per brain decision, never per tick
+    private static long lastSpokeMs   = 0L;    // rate limit floor
+    private static String lastSpokeText = "";
+    /** Minimum gap between two public lines. A conversational agent that can out-type a human
+     *  is indistinguishable from a spam bot, and a server will treat it as one. */
+    private static final long SPEAK_MIN_GAP_MS = 1500L;
+    private static final int  SPEAK_MAX_CHARS  = 200;   // MC caps a chat message at 256
+
+    /**
+     * Send the brain's public line to the SERVER, if it commanded one this decision.
+     *
+     * Three refusals live here rather than in the brain, because they are mechanism and not
+     * judgement (PHYRIAGER_CANON §2 — the mod owns no decision logic, but it does own its own
+     * safety interlocks):
+     *   1. never a line starting with '/' — that is a COMMAND, and an agent that can be talked
+     *      into typing one has no security model at all;
+     *   2. never faster than SPEAK_MIN_GAP_MS, and never the same text twice in a row;
+     *   3. never longer than SPEAK_MAX_CHARS (truncated, not dropped — a cut reply still answers).
+     */
+    private static void speakIfCommanded(long seq) {
+        if ((cmdBuf.get(120) & 0xFF) != 1) return;            // say_mode != SPEAK
+        if (seq == lastSpokeSeq) return;                       // one line per decision
+
+        final byte[] sb = new byte[236];
+        for (int i = 0; i < 236; i++) sb[i] = cmdBuf.get(124 + i);
+        int n = 0; while (n < 236 && sb[n] != 0) n++;
+        String line = new String(sb, 0, n, java.nio.charset.StandardCharsets.UTF_8).trim();
+        if (line.isEmpty()) return;
+
+        if (line.startsWith("/")) {
+            Phyriager.LOGGER.warn("[Phyriager] [speak] REFUSED a line starting with '/' — "
+                                + "the mouth never types commands: {}", line);
+            lastSpokeSeq = seq;                                // consume it; do not retry
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        if (now - lastSpokeMs < SPEAK_MIN_GAP_MS) return;      // too soon — try again next tick
+        if (line.equals(lastSpokeText)) { lastSpokeSeq = seq; return; }
+        if (line.length() > SPEAK_MAX_CHARS) line = line.substring(0, SPEAK_MAX_CHARS);
+
+        final Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() == null) return;                // not connected — nothing to say into
+        mc.getConnection().sendChat(line);
+        lastSpokeSeq = seq; lastSpokeMs = now; lastSpokeText = line;
+        Phyriager.LOGGER.info("[Phyriager] [speak] {}", line);
     }
 
     /** Decode the RawCommand in cmdBuf into shared input state (+ log it). */
@@ -747,6 +805,7 @@ public final class Voyager {
         //   →  sizeof==120 (v5; every v4 offset unchanged)
         final long  seq     = cmdBuf.getLong(0);
         cmdSeq = seq;   // BUILD-C: expose to client tick for PLACE de-dupe
+        ++cmdApplies;   // liveness: this call means a FRESH payload arrived (decision or heartbeat)
         final byte  hasMove = cmdBuf.get(28);
         final float yaw     = cmdBuf.getFloat(12);
         final float pitch   = cmdBuf.getFloat(16);
@@ -781,6 +840,12 @@ public final class Voyager {
             lastSay = say;
             p.sendSystemMessage(Component.literal("§a[Phyriager]§r " + say));
         }
+
+        // ── ABI v6 — PUBLIC SPEECH (the MOUTH). say[] above is narration: sendSystemMessage
+        // paints it in the bot's OWN client log and nobody else ever sees it. This is the
+        // channel that actually reaches other players, and it is deliberately separate so
+        // internal narration can never become public by accident.
+        speakIfCommanded(seq);
 
         // Craft, executed once per command seq (gate mirrors the lastSay de-dupe above).
         //   craft_item u16 @100 (FR-PHYRIAGER-11): craft-by-RESULT — an item-table index; if set it
@@ -879,8 +944,13 @@ public final class Voyager {
             applyMenuVerb(menuOp, menuSlot, menuButton, menuClick, menuArg);
         }
 
-        Phyriager.LOGGER.info("[Phyriager] brain seq={} move={} target=({},{}) atk={} use={} say={} craft={} inspect={} hold={} mapR={} curate={} drop={} holdItem={}",
-            seq, hasMove, mx, mz, cmdBuf.get(10), cmdBuf.get(11), say, craftId, cmdInspect ? 1 : 0, holdSlotReq, mapRange, curateItemId, dropItemId, holdItemId);
+        // One line per DECISION. The brain republishes at ~20 Hz for liveness (heartbeat @31); logging
+        // every republish would bury the client log under 20 identical lines a second.
+        if (seq != lastLoggedSeq) {
+            lastLoggedSeq = seq;
+            Phyriager.LOGGER.info("[Phyriager] brain seq={} move={} target=({},{}) atk={} use={} say={} craft={} inspect={} hold={} mapR={} curate={} drop={} holdItem={}",
+                seq, hasMove, mx, mz, cmdBuf.get(10), cmdBuf.get(11), say, craftId, cmdInspect ? 1 : 0, holdSlotReq, mapRange, curateItemId, dropItemId, holdItemId);
+        }
     }
 
     /** ABI v5 — execute ONE atomic menu verb against the CURRENTLY-OPEN menu (MENU_PRIMITIVE_MASTER_PLAN

@@ -43,6 +43,8 @@ struct GrifoBridge {
     bool                  frame_hi_open = false;
     bool                  localmap_open = false;
     std::uint64_t         last_cmd_seq  = 0;
+    std::uint8_t          last_cmd_hb   = 0;   // RawCommand.heartbeat @31 — brain liveness, bumped
+                                               // every brain tick; distinct from seq (= new DECISION).
 };
 
 // Lazily open the command region (the brain CREATES it; it may come up after the mod).
@@ -107,6 +109,7 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_publishPerception(
     jobject sndBuf, jint sndCount,
     jobject gearBuf, jobject interBuf, jint interCount,
     jobject contBuf, jint containerOpen,
+    jobject chatBuf, jint chatCount,
     jint openScreen) {
     auto* gb = reinterpret_cast<GrifoBridge*>(h);
     if (!gb) return;
@@ -119,6 +122,7 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_publishPerception(
     const auto* gear   = gearBuf   ? env->GetDirectBufferAddress(gearBuf)   : nullptr;
     const auto* inter  = interBuf  ? env->GetDirectBufferAddress(interBuf)  : nullptr;
     const auto* cont   = contBuf   ? env->GetDirectBufferAddress(contBuf)   : nullptr;
+    const auto* chat   = chatBuf   ? env->GetDirectBufferAddress(chatBuf)   : nullptr;
 
     int ec = entCount < 0 ? 0 : (entCount > shm::RawPerception::kMaxEnt ? shm::RawPerception::kMaxEnt : entCount);
     int ic = invCount < 0 ? 0 : (invCount > shm::RawPerception::kMaxInv ? shm::RawPerception::kMaxInv : invCount);
@@ -167,6 +171,23 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_publishPerception(
             std::memcpy(p.interactables, inter, static_cast<size_t>(itc) * sizeof(shm::RawPerception::Interact));
         // MP-3 opened-container contents: honest — Java zeroes the buffer unless a chest/barrel is open.
         p.is_container_open = static_cast<std::uint8_t>(containerOpen ? 1 : 0);
+
+        // ABI v6 — ADDRESSED chat. The Java gate already dropped every line that was not
+        // addressed with the activation token, so whatever arrives here IS a request aimed at
+        // the agent. Zero the tail so a shorter drain never leaves a previous tick's message
+        // readable — a stale question answered a minute later reads as the agent hallucinating.
+        {
+            const int cc = chatCount < 0 ? 0
+                         : (chatCount > shm::RawPerception::kMaxChat
+                                ? shm::RawPerception::kMaxChat : chatCount);
+            p.chat_count = static_cast<std::uint8_t>(cc);
+            if (chat && cc > 0) {
+                std::memcpy(p.chat, chat, sizeof(shm::RawPerception::Chat) * static_cast<std::size_t>(cc));
+            }
+            for (int i = cc; i < shm::RawPerception::kMaxChat; ++i) {
+                std::memset(&p.chat[i], 0, sizeof(shm::RawPerception::Chat));
+            }
+        }
         if (cont) std::memcpy(p.container, cont, sizeof(p.container));
         // ABI v4: open_screen — the GUI the client is showing (0=none/1=crafting/2=furnace/3=inventory/
         // 4=chest/5=other). Written into offset 35, the old v3 _pad0 byte (renamed to open_screen in
@@ -195,8 +216,13 @@ Java_swately_dev_phyriager_bridge_VoyagerBridge_pollCommand(
 
     shm::RawCommand tmp{};
     if (!gb->cmd.try_read_consistent(&tmp)) return 0;
-    if (tmp.seq == gb->last_cmd_seq) return 0;          // nothing new since last poll
+    // FRESH = a new DECISION (seq) or a new LIVENESS beat (heartbeat @31, bumped every brain tick).
+    // Filtering on seq alone hid the ~20 Hz republish from the mod, so the client's dead-man saw the
+    // command go stale 2 s after the last decision and released every held input (the flickering
+    // sneak, measured 2026-08-08). A v3/v4 brain writes heartbeat=0 → constant → seq-only, as before.
+    if (tmp.seq == gb->last_cmd_seq && tmp.heartbeat == gb->last_cmd_hb) return 0;
     gb->last_cmd_seq = tmp.seq;
+    gb->last_cmd_hb  = tmp.heartbeat;
 
     auto* out = static_cast<shm::RawCommand*>(env->GetDirectBufferAddress(outBuf));
     if (!out) return 0;

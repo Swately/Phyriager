@@ -16,6 +16,7 @@
 #include "voyager/ProjectPaths.hpp"
 #include "voyager/ItemIds.hpp"          // G-12: symbolic ids resolved by name
 #include "voyager/OperatorInbox.hpp"     // LLM-operator command channel (file JSONL, no ABI)   // paths::* — every default derives from the executable
+#include "voyager/ChatGate.hpp"         // ABI v6: who the agent obeys in public chat
 #include "voyager/CompositeRunner.hpp"   // §4.5: the composite automaton (routines as states)
 #include "voyager/NavSolvers.hpp"        // PF1 v2: solver routines (escape_up / dig_to)
 #include "voyager/ShmDataTap.hpp"
@@ -197,6 +198,8 @@ int main() {
     // LLM-operator inbox (routine-level actuation; see OperatorInbox.hpp for the contract).
     OperatorInbox op_inbox;
     op_inbox.init(state_dir);
+    static ChatGate chat_gate;
+    chat_gate.init(state_dir);
     std::fprintf(stderr, "[brain] operator inbox: %s/operator_inbox.jsonl (goal/clear/pause/resume/say)\n", state_dir);
     // world key = the trailing path component of the world dir (routes_<key>.vN.json filename).
     char world_key[128];
@@ -959,7 +962,13 @@ int main() {
             // have_adv_data so it is BYTE-IDENTICAL to the legacy path in mock/no-save contexts. NOT over the
             // bootstrap-tool phase — a pickaxe is the prerequisite for chasing anything. adv_done is (re)built
             // one slow-cadence tick earlier (the ProgressReader poll below), consumed here with <=1-tick lag.
-            if (have_adv_data && maintenance_content && !bootstrap_pending
+            // GOALS BY PROMPT (operator directive 2026-08-08): the advancement frontier is no
+            // longer the agent's default source of purpose — it is the "advancement" MODE, kept
+            // as a demo of the tech-tree drive. In "prompt" mode the queue supplies purpose and
+            // self-sustenance (bootstrap tools, maintenance) still selects, because an agent that
+            // cannot keep a pickaxe cannot honour a request either. In "off" mode, only the queue.
+            const bool adv_mode = (op_inbox.task().goal_mode == GoalMode::Advancement);
+            if (adv_mode && have_adv_data && maintenance_content && !bootstrap_pending
                 && wg_ok && world_graph.goal_count() > 0u) {
                 // OLA-2: capture the top-3 reachable alternates (cheapest-first) for the "goal" rationale.
                 EventLog::GoalAlt fa[EventLog::kGoalAltMax]; std::uint8_t fan = 0u;
@@ -980,10 +989,16 @@ int main() {
             // anything remains. next_goal_item returns 0 only when nothing unheld is left (literally done) →
             // goal_id unchanged (a genuine Done). Skipped during bootstrap and whenever the goal is still
             // unmet (count < want), so it never disturbs an actionable maintenance/milestone plan.
-            if (!bootstrap_pending && wg_ok && goal_id != 0u
+            // (the backstop is part of the advancement drive — it exists so the tech tree always
+            // offers a next rung, which is exactly the behaviour "prompt" mode retires.)
+            if (adv_mode && !bootstrap_pending && wg_ok && goal_id != 0u
                 && RecipePlanner::count_item(ctx.perception, goal_id) >= goal_want) {
                 const std::uint16_t frontier = world_graph.next_goal_item(ctx.perception);
                 if (frontier != 0u) { goal_id = frontier; goal_want = 1u; goal_why = "backstop"; goal_alt_n = 0u; }
+            }
+            // "off": nothing autonomous may hold the wheel — an empty queue means no objective.
+            if (op_inbox.task().goal_mode == GoalMode::Off) {
+                goal_id = 0u; goal_want = 0u; goal_alt_n = 0u; goal_why = "goals-off";
             }
             // BUILD-B: while a build is active and the last build_step lacked a material, that material
             // becomes the obtain goal (overrides maintenance) so the agent gathers it, then resumes building.
@@ -995,10 +1010,57 @@ int main() {
             // survival: the drives preempt at the arbitration layer exactly as they preempt everything
             // else, which is the role contract ("a preempted plan is not a failure"). Poll is slow
             // cadence; the hot loop never touches disk.
-            if (loop_n % 20 == 0) op_inbox.poll(item_tbl, &ms_catalog, &comp_catalog);
-            if (op_inbox.task().active && op_inbox.task().goal_item != 0u) {
-                goal_id = op_inbox.task().goal_item; goal_want = op_inbox.task().goal_count;
-                goal_why = "operator"; goal_alt_n = 0u;
+            if (loop_n % 20 == 0) {
+                op_inbox.set_tick_hint(ctx.perception.game_tick);
+                op_inbox.poll(item_tbl, &ms_catalog, &comp_catalog);
+                chat_gate.reload_if_changed();   // revoking a nick must not need a restart
+            }
+            // ── ADDRESSED CHAT (ABI v6): drain what the mod's activation gate let through.
+            // Every line is RECORDED with the trust its sender earns — including trust "none",
+            // because an incident nobody wrote down cannot be read afterwards, and the volume is
+            // already bounded upstream by the activation token.
+            // Delivery is best-effort by construction: the mod drains its queue into each
+            // perception publish, so a line survives only until the next one. At 20 Hz on both
+            // sides that is comfortable, but under load a line CAN be missed — this channel is a
+            // conversation, not a transaction log, and it must never be treated as the latter.
+            {
+                static std::uint64_t s_last_chat_tick = 0u;
+                const unsigned cc = ctx.perception.chat_count > sh::RawPerception::kMaxChat
+                                  ? static_cast<unsigned>(sh::RawPerception::kMaxChat)
+                                  : static_cast<unsigned>(ctx.perception.chat_count);
+                if (cc > 0u && ctx.perception.game_tick != s_last_chat_tick) {
+                    s_last_chat_tick = ctx.perception.game_tick;
+                    for (unsigned ci = 0u; ci < cc; ++ci) {
+                        const char* who = ctx.perception.chat[ci].sender;
+                        const char* txt = ctx.perception.chat[ci].text;
+                        if (!txt[0]) continue;
+                        const ChatTrust tr = chat_gate.trust_of(who);
+                        (void)chat_gate.next_id();
+                        chat_gate.record(ctx.perception.game_tick, who, tr, txt);
+                        std::fprintf(stderr, "[chat] <%s> (%s) %s\n", who,
+                                     tr == ChatTrust::Owner   ? "owner"
+                                   : tr == ChatTrust::Request ? "request"
+                                   : tr == ChatTrust::Talk    ? "talk" : "NOT TRUSTED", txt);
+                    }
+                }
+            }
+            // The prompt queue's head outranks every autonomous source. It does NOT outrank
+            // survival: the drives preempt at the arbitration layer exactly as before.
+            if (const GoalRequest* g = op_inbox.head_goal()) {
+                goal_id = g->item; goal_want = g->count; goal_alt_n = 0u;
+                goal_why = (g->source == GoalSource::Player) ? "prompt-player" : "prompt";
+                // RETIREMENT: a satisfied request is popped so the next one is promoted and the
+                // requester gets a typed completion record. Without this the queue would stall on
+                // a finished goal and the agent would look done while three requests waited.
+                if (RecipePlanner::count_item(ctx.perception, g->item) >= g->count) {
+                    op_inbox.pop_goal("satisfied");
+                    if (const GoalRequest* nx = op_inbox.head_goal()) {
+                        goal_id = nx->item; goal_want = nx->count;
+                        goal_why = (nx->source == GoalSource::Player) ? "prompt-player" : "prompt";
+                    } else {
+                        goal_id = 0u; goal_want = 0u; goal_why = "prompt-done";
+                    }
+                }
             }
             if (op_inbox.task().paused || op_inbox.task().manual) {
                 // Goal-level idle: the planner sees no objective, so it emits no obtain/navigate
@@ -1258,6 +1320,17 @@ int main() {
             // Operator say (one-shot): explicit narration from the LLM operator wins over the
             // automatic transition line — it is rarer and it is a deliberate act.
             if (op_inbox.consume_say(ctx.command.say, sizeof(ctx.command.say))) {
+                ++ctx.command.seq;
+                ctx.command_dirty = true;
+            }
+            // PUBLIC SPEECH (v6): say_mode is a ONE-SHOT. It is armed only on the tick a line is
+            // consumed and cleared immediately after, so a sticky command republished at 20 Hz by
+            // the heartbeat can never re-speak — the mod's per-seq guard is the second lock, not
+            // the only one.
+            ctx.command.say_mode = 0u;
+            if (op_inbox.consume_say_public(ctx.command.say_public,
+                                            sizeof(ctx.command.say_public))) {
+                ctx.command.say_mode = 1u;
                 ++ctx.command.seq;
                 ctx.command_dirty = true;
             }
@@ -2571,7 +2644,40 @@ int main() {
                     ++ctx.command.seq; ctx.command_dirty = true;
                 }
             }
-            if (otask.goto_active) {
+            // STANCE HOLD (operator question 2026-08-08: "¿puede mantener los inputs presionados?").
+            // The bridge stance emitted VERBATIM for N ticks with the pathfinder out of the loop —
+            // same three bits the sticky bridge mode sends (sneak + use + goal-ward move) plus the
+            // placeable equipped by id. It answers the input question alone: if the client's held
+            // shift/back/use survive here, a failed bridge is a NAV defect, not an input defect.
+            {
+                float hhx, hhz;
+                if (op_inbox.hold_tick(hhx, hhz)) {
+                    std::uint16_t hold_item = 0u; std::uint32_t hold_n = 0u;
+                    const int icnh = ctx.perception.inv_count < sh::RawPerception::kMaxInv
+                                   ? static_cast<int>(ctx.perception.inv_count) : sh::RawPerception::kMaxInv;
+                    for (int ii = 0; ii < icnh; ++ii)
+                        if (ctx.perception.inv[ii].placeable != 0u && ctx.perception.inv[ii].count > 0u) {
+                            hold_n += ctx.perception.inv[ii].count;
+                            if (hold_item == 0u) hold_item = ctx.perception.inv[ii].item_id;
+                        }
+                    ctx.command.has_move = 1u; ctx.command.walk = 1u;
+                    ctx.command.move_x = hhx; ctx.command.move_z = hhz;
+                    ctx.command.jump = 0u; ctx.command.sprint = 0u; ctx.command.attack = 0u;
+                    ctx.command.sneak = 1u; ctx.command.use = 1u;
+                    ctx.command.hold_item = hold_item;
+                    ctx.command.hold_slot = (hold_item != 0u) ? 0x10u : 0u;
+                    ctx.nav_verified = true;   // operator-authored, not a guessed step
+                    static std::uint32_t s_hold_n = 0u;
+                    if ((s_hold_n++ % 20u) == 0u)
+                        std::fprintf(stderr, "[hold] stance toward (%.1f,%.1f) item=%u blocks=%u pos=(%.2f,%.2f,%.2f)\n",
+                                     static_cast<double>(hhx), static_cast<double>(hhz),
+                                     static_cast<unsigned>(hold_item), static_cast<unsigned>(hold_n),
+                                     static_cast<double>(ctx.perception.px), static_cast<double>(ctx.perception.py),
+                                     static_cast<double>(ctx.perception.pz));
+                    ++ctx.command.seq; ctx.command_dirty = true;
+                }
+            }
+            if (otask.goto_active && !ctx.command_dirty) {
                 const float dgx = otask.goto_x - ctx.perception.px;
                 const float dgz = otask.goto_z - ctx.perception.pz;
                 const float gdist = std::sqrt(dgx * dgx + dgz * dgz);
@@ -3102,10 +3208,6 @@ int main() {
                     }
                 }
             }
-            {
-                auto g = cmd.begin_write();
-                cmd.payload() = ctx.command;
-            }
             ctx.command_dirty = false;
             ++commands_written;
             std::fprintf(stderr,
@@ -3122,6 +3224,24 @@ int main() {
                 static_cast<unsigned>(ctx.command.hold_slot),
                 static_cast<double>(ctx.perception.px), static_cast<double>(ctx.perception.pz),
                 ctx.command.say);
+        }
+
+        // ── HEARTBEAT PUBLISH (2026-08-08, the flickering-sneak defect) ────────────────────────────
+        // The command goes out EVERY loop tick (~20 Hz), decision or not, with a rolling heartbeat
+        // byte. Before this, the payload was published only on a NEW decision, and the client's
+        // dead-man — which watches command freshness — declared the brain dead 40 ticks (2 s) after
+        // the last one. Measured live: with only the standing sneak toggle up, the brain emitted a
+        // decision every ~3 s, so the dead-man released EVERY held input on a 3 s cycle:
+        //   [10:29:56] dead-man: command seq 752 stale > 40 ticks — releasing all held inputs
+        //   [10:29:57] dead-man: command seq advanced (753) — resuming input
+        // The operator saw it as the crouch turning itself on and off; at a ledge, with the sneak
+        // clamp as the only edge safety, that is a fall.
+        // seq is untouched: it still changes ONLY on a real decision, so every one-shot the mod
+        // de-dupes on it (craft/smelt/drop/curate/menu/place) keeps firing exactly once.
+        if (ctx.have_perception) {
+            ++ctx.command.heartbeat;   // u8 rolls over; the mod compares for CHANGE, not order
+            auto g = cmd.begin_write();
+            cmd.payload() = ctx.command;
         }
 
         // ── TOUCH-NAV: honest-touch detector (learned-blocked cells) ──────────────────────────────

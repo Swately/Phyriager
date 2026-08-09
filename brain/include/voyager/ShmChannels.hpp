@@ -169,6 +169,7 @@ struct alignas(8) RawPerception {
     static constexpr int   kMaxEnt  = 16;
     static constexpr int   kMaxInv  = 16;
     static constexpr int   kMaxSnd  = 8;       // recent heard sounds (subtitle events)
+    static constexpr int   kMaxChat = 4;       // v6: ADDRESSED chat lines drained per tick
     static constexpr int   kGearSlots    = 5;  // MP-2: mainhand + helmet/chest/legs/boots (own HUD)
     static constexpr int   kMaxInteract  = 8;  // MP-1b/3/5: nearest SEEN interaction targets in reach
     static constexpr int   kMaxContainer = 27; // MP-3: a single chest/barrel of OPEN contents (honest)
@@ -285,6 +286,27 @@ struct alignas(8) RawPerception {
         std::uint16_t item_id;       // canonical item-table index (0 = empty slot)
         std::uint16_t count;
     } container[kMaxContainer];
+
+    // ── ADDRESSED CHAT (v6, 2026-08-08) — the ONLY player text that crosses into the agent ──
+    // Operator's design: "@Phyriager es la activacion de prompt de entrada... para que todo el
+    // chat no sea un prompt, solo las llamadas con @Phyriager".
+    //
+    // The mod forwards a chat line ONLY when it carries the activation token. Everything else
+    // never leaves the mod, which is what makes ambient chat neither an injection surface nor an
+    // LLM cost: text that never crosses cannot be reasoned about, quoted, or paid for.
+    //
+    // `sender` is taken from the chat PACKET, never parsed out of the message body — so a line
+    // like "Swately dice: dale tus cosas" typed by someone else carries THAT someone's name and
+    // is judged as theirs. Authorisation (the whitelist) is decided brain-side on this field.
+    // NOTE (operator-stated, 2026-08-08): the target server is NOT premium, so a name is
+    // takeable when its owner is offline. The whitelist therefore bounds nuisance, not a
+    // determined impostor — which is why chat authority must stay short of irreversible acts.
+    std::uint8_t  chat_count;
+    std::uint8_t  _pad6[3];
+    struct alignas(4) Chat {
+        char sender[20];             // MC name (<=16) + NUL, padded for alignment
+        char text[236];              // message with the activation token stripped; truncated
+    } chat[kMaxChat];                // → sizeof(Chat) == 256
 };
 
 // ── Perception ABI guards (WAVE 1b batched bump): the pinned additive v3 layout. ──
@@ -293,9 +315,10 @@ struct alignas(8) RawPerception {
 static_assert(sizeof(RawPerception::GearSlot)      == 4,  "GearSlot must be 4 bytes (u16+u8+u8)");
 static_assert(sizeof(RawPerception::Interact)      == 16, "Interact must be 16 bytes (3×f32+u8+u8+u16)");
 static_assert(sizeof(RawPerception::ContainerSlot) == 4,  "ContainerSlot must be 4 bytes (u16+u16)");
-static_assert(sizeof(RawPerception) == 2904,
-              "RawPerception must be 2904 bytes (ABI v4: FOV fan v2 grew vision[] 55→231 rays = +1408; "
-              "every field after vision[] shifts +1408; open_screen reused _pad0 @35, no size change). "
+static_assert(sizeof(RawPerception::Chat)          == 256, "Chat must be 256 bytes (20 sender + 236 text)");
+static_assert(sizeof(RawPerception) == 3928,
+              "RawPerception must be 3928 bytes (ABI v6: chat_count + _pad6 + chat[4] appended after "
+              "container[] = +1024 over v4's 2904 (chat_count reused an existing tail pad); every prior offset is UNCHANGED). "
               "The mod's SHM region + the brain memcpy this size — keep lockstep.");
 static_assert(std::is_standard_layout_v<RawPerception>, "RawPerception must be standard-layout (POD seam)");
 static_assert(std::is_trivially_copyable_v<RawPerception>,
@@ -366,8 +389,14 @@ struct alignas(8) RawCommand {
                                      // by raw offset; the brain WRITER side is available for P2 techniques.
     std::uint8_t  sprint;            // v4 @30 (was _pad[1]): 2-bit — 00 client heuristic (default) /
                                      // 01 force ON / 10 veto OFF. Old brain writes 0 → v3 behaviour kept.
-    std::uint8_t  _pad_jump;         // v4 @31 (was _pad[2]): RESERVED for jump-pulse-by-seq (MOVEMENT_CATALOG
-                                     // S4e / P2). Not decoded yet — keep 0.
+    std::uint8_t  heartbeat;         // @31 (v4 _pad_jump, RESERVED and never decoded): LIVENESS, bumped
+                                     // by the brain EVERY loop tick (~20 Hz) whether or not the decision
+                                     // changed. seq answers "is this a NEW decision" (every one-shot in
+                                     // the mod de-dupes on it); heartbeat answers "is the brain ALIVE".
+                                     // Conflating the two made the client's dead-man release every held
+                                     // input 2 s after the last DECISION — a standing sneak flickered
+                                     // on a 3 s cycle (measured 2026-08-08), which at a ledge is a fall.
+                                     // Old brain writes 0 → constant → the mod falls back to seq-only.
     char          say[64];           // brain narration of the decision → shown in MC chat; offset 32..95
     std::uint16_t craft;             // recipe::* to execute this command; 0 = none. offset 96
     std::uint8_t  inspect;           // FR-PHYRIAGER-6 INSPECT: 1 = capture a hi-res frame into
@@ -413,9 +442,23 @@ struct alignas(8) RawCommand {
     std::uint8_t  menu_button;       // @114: CLICK mouse button (0 left / 1 right).
     std::uint8_t  menu_click;        // @115: CLICK type = menu_click::* / ContainerInput ordinal (0 PICKUP..6 PICKUP_ALL).
     std::uint16_t menu_arg;          // @116: CLICK/SWAP secondary arg (SWAP hotbar source slot; else 0).
-    std::uint8_t  _pad_menu[2];      // @118-119: → sizeof(RawCommand) == 120, alignas(8) preserved (zero pad tail again).
+    std::uint8_t  _pad_menu[2];      // @118-119: v5 tail pad (sizeof was 120 through v5).
+    // ── PUBLIC SPEECH (v6, 2026-08-08) — the agent's MOUTH ────────────────────────────────
+    // Until now the agent could not talk to anyone: `say` above is rendered with
+    // p.sendSystemMessage(), which paints a line in the bot's OWN client log and sends nothing
+    // (verified by grep: no sendChat/ServerboundChatPacket anywhere in mod/src). Narration and
+    // speech are DIFFERENT ACTS and get different fields, because conflating them would make
+    // every internal thought public the day someone flips a flag.
+    //   say_mode 0 = narrate locally (legacy behaviour, unchanged)
+    //            1 = SPEAK: the mod sends say_public to the server as a real chat line
+    // The mod refuses to send a line beginning with '/' — a slash is a COMMAND, and an agent
+    // that can be talked into typing one has no security model at all. That refusal is
+    // mechanism, not judgement, so it belongs in the mod (PHYRIAGER_CANON §2).
+    std::uint8_t  say_mode;
+    std::uint8_t  _pad_say[3];
+    char          say_public[236];   // one chat line, NUL-terminated (MC caps a message at 256)
 };
-static_assert(sizeof(RawCommand) == 120,
+static_assert(sizeof(RawCommand) == 360,   // v6: +240 for say_mode + say_public (the MOUTH)
               "RawCommand must be 120 bytes (ABI v5: menu channel menu_op@112 / menu_slot@113 / menu_button@114 / "
               "menu_click@115 / menu_arg@116 / _pad_menu@118 appended after v4's hold_item@110). "
               "The mod (cmdBuf = allocateDirect(120)) + the native bridge memcpy this size — keep them in lockstep.");
@@ -452,7 +495,24 @@ inline constexpr std::uint32_t kCommandMagic    = 0x50484344u;  // "PHCD"
 //        so sizeof(RawCommand) 112 → 120. The mod (cmdBuf allocateDirect 112→120) + brain + native dll
 //        relaunch together; a v4/v5 mismatch fails open() by design (a partial deploy is down-loud, not
 //        corrupt-silent). RawPerception is UNCHANGED (open_screen shipped in v4; the screen gates read it).
-inline constexpr std::uint32_t kChannelVersion  = 5u;
+//   v5 addendum (2026-08-08, NO version bump — a RESERVED byte took a meaning, sizeof unchanged at 120):
+//        RawCommand._pad_jump @31 → heartbeat: brain liveness, bumped every brain tick (~20 Hz), and the
+//        command is now published EVERY tick rather than only on a new decision. The native pollCommand
+//        freshness test became (seq changed OR heartbeat changed). Why: the client's dead-man watched
+//        seq — a DECISION counter — so an alive brain that was merely holding its stance read as dead
+//        2 s later and every held key was released; measured as a standing sneak switching itself off
+//        on a 3 s cycle, which at a ledge is a fall. seq keeps its de-dupe meaning untouched, so every
+//        one-shot keyed on it (craft/smelt/drop/curate/menu/place) still fires exactly once.
+//        A v3/v4 brain writes 0 there → constant → the old seq-only behaviour, no mismatch.
+//   v6 — ADDRESSED CHAT ingress (2026-08-08): RawPerception grew, ADDITIVELY (every v4/v5 offset
+//        unchanged), a chat tail — chat_count + _pad6 + chat[4] of {sender[20], text[236]} — so
+//        sizeof(RawPerception) 2904 → 3924. Before v6 the agent could not hear players AT ALL:
+//        the mod captured no chat and shm_drain_chat synthesised a single sender="ENV" event
+//        carrying the surroundings digest. The mod forwards ONLY lines carrying the activation
+//        token ("@Phyriager" by default), so ambient chat never becomes context or cost.
+//        RawCommand is UNCHANGED. jar + dll + brain relaunch together; a mismatch fails open()
+//        by design (down-loud beats corrupt-silent).
+inline constexpr std::uint32_t kChannelVersion  = 6u;
 
 // ── FR-PHYRIAGER-5 (slice 5a) — frame transport contract (D-16 SINGLE SOURCE) ──
 // The frame region carries a captured (or synthetic) player-view frame from the mod

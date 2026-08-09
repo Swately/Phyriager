@@ -63,6 +63,7 @@ public final class VoyagerBridge {
             java.nio.ByteBuffer gear,
             java.nio.ByteBuffer interactables, int interactCount,
             java.nio.ByteBuffer container, int containerOpen,
+            java.nio.ByteBuffer chat, int chatCount,
             int openScreen);
 
     /**
